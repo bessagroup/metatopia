@@ -1,10 +1,9 @@
 """
-Example of MAML training with Optimistix on a simple sinusoidal regression task
-from the original paper.
+This file is almost identical to maml_sine.py, but uses the optimistix library
+to perform the optimization. The goal of this modification is to enable
+implicit differentiation throught the solver. 
 """
 
-# Modules
-# =============================================================================
 import equinox as eqx
 import optimistix as optx
 import lineax as lx
@@ -13,35 +12,22 @@ import jax.random as jr
 import jax.numpy as jnp
 import jax
 
-
 from functools import partial
 import time
-from typing import Optional, Tuple
-import numpy as np
 import optimistix as optmx
 
-import matplotlib.pyplot as plt
+from plot_utils import plot_sinusoid_validation, plot_meta_losses
+
+# NOTE: Debugging nans makes the code run 3 times slower! Use sparingly!
+# config.update("jax_debug_nans", True)
+jax.config.update("jax_enable_x64", True)
 
 # Local imports
-from metatopia import (
-    generate_sinusoids,
-    generate_sin_tasks,
-    create_simple_mlp_model,
-)
+from metatopia import (generate_sinusoids, generate_sin_tasks,
+                       create_simple_mlp_model, logger)
 
 from typing import NamedTuple
 
-# Authorship and Credits
-# =============================================================================
-__author__ = 'Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)'
-__credits__ = ['Igor Kuszczak']
-__status__ = 'WIP'
-# =============================================================================
-#
-
-# Configuration - ensure double precision and NaN debugging
-jax.config.update("jax_debug_nans", True)
-jax.config.update("jax_enable_x64", True)
 
 class MAMLConfig(NamedTuple):
     inner_lr: float
@@ -53,12 +39,14 @@ class MAMLConfig(NamedTuple):
 
 
 def default_cfg():
-    return MAMLConfig(inner_lr=1e-2,
-                      outer_lr=1e-3,
-                      inner_steps=2,
-                      outer_steps=4_000,
-                      batch_size=10,
-                      n_points=10)
+    return MAMLConfig(
+        inner_lr=1e-2,
+        outer_lr=1e-3,
+        inner_steps=2,
+        outer_steps=4_000,
+        batch_size=10,
+        n_points=10,
+    )
 
 
 def main(cfg: MAMLConfig = default_cfg()):
@@ -118,21 +106,23 @@ def main(cfg: MAMLConfig = default_cfg()):
         #                     throw=False)
 
         # Recursive adjoint
-        sol = optx.minimise(inner_loss_fn,
-                    inner_opt,
-                    y0=init_params,
-                    args=sample,
-                    adjoint=optx.RecursiveCheckpointAdjoint(),
-                    tags = lx.positive_semidefinite_tag,
-                    max_steps=inner_steps,
-                    throw=False)
+        sol = optx.minimise(
+            inner_loss_fn,
+            inner_opt,
+            y0=init_params,
+            args=sample,
+            adjoint=optx.RecursiveCheckpointAdjoint(),
+            tags=lx.positive_semidefinite_tag,
+            max_steps=inner_steps,
+            throw=False,
+        )
 
         # Extract and return the final params
         fin_params = sol.value
         return fin_params
 
-    @jax.jit
     def single_task_loss(init_params, train_sample, test_sample):
+
         def task_rollout_and_eval(init_params):
             fin_params = single_task_rollout(init_params, train_sample)
             outer_loss = outer_loss_fn(fin_params, test_sample)
@@ -141,10 +131,8 @@ def main(cfg: MAMLConfig = default_cfg()):
         meta_loss = task_rollout_and_eval(init_params)
         return meta_loss
 
-    @jax.jit
     def multi_task_loss(init_params, batch):
         train_batch, test_batch = batch
-
         meta_losses = jax.vmap(single_task_loss,
                                in_axes=(None, 0, 0))(init_params, train_batch,
                                                      test_batch)
@@ -152,52 +140,47 @@ def main(cfg: MAMLConfig = default_cfg()):
         meta_loss = jax.tree_util.tree_map(lambda g: g.mean(axis=0),
                                            meta_losses)
 
-        # Return meta-loss twice - the copy is read as aux output
         return meta_loss, meta_loss
+
+    @jax.jit
+    def outer_step_scan_fn(carry, _):
+        # Written to be compatible with jax.lax.scan
+        meta_params, key = carry
+        # Split the key
+        key, _ = jr.split(key, 2)
+        # Generate a batch of tasks
+        train_batch, test_batch = generate_sin_tasks(batch_size,
+                                                     n_points,
+                                                     key=key)
+        # Single descent step
+        sol = optx.minimise(
+            multi_task_loss,
+            solver=meta_opt,
+            y0=meta_params,
+            args=(train_batch, test_batch),
+            max_steps=1,
+            has_aux=True,
+            throw=False,
+        )
+
+        # Return the updated meta-parameters and key, and corresponding losses        
+        return (sol.value, key),sol.aux
 
     ###########################################################################
     # Training loop
     ###########################################################################
+    # IInitialize the random key
     key = jr.PRNGKey(2)
 
-    data, labels, amp, phase = generate_sinusoids(batch_size,
-                                                  n_points,
-                                                  key=key)
-
-    batch = (data, labels)
-
-    # Initial parameters of the model become the meta parameters
-    meta_params = params
-
-    meta_losses = []
     # Each outer batch should have its own key - how can we ensure this?
-    for i in range(outer_steps):
-        key, subkey = jr.split(key, 2)
-
-        train_batch, test_batch = generate_sin_tasks(batch_size,
-                                                     n_points,
-                                                     key=key)
-
-        # Single descent step
-        sol = optx.minimise(multi_task_loss,
-                            solver=meta_opt,
-                            y0=meta_params,
-                            args=(train_batch, test_batch),
-                            max_steps=1,
-                            has_aux=True,
-                            throw=False)
-
-        meta_loss = sol.aux
-        meta_losses.append(meta_loss)
-
-        print(f"Step: {i}\tMeta-loss: {meta_loss:.4f}")
-
-        # Update the meta_params
-        meta_params = sol.value
-
-    # Final loss and params
-    meta_loss = sol.aux
-    meta_params = sol.value
+    logger.info(f"Starting a meta-training loop with {outer_steps} steps.")
+    t0 = time.time()
+    (meta_params, key), meta_losses = jax.lax.scan(outer_step_scan_fn,
+                                                   init=(params, key),
+                                                   xs=None,
+                                                   length=outer_steps)
+    t1 = time.time()
+    logger.info(f"Finished in {t1 - t0:.2f}s")
 
     ###########################################################################
     # Fitting a random example
@@ -227,38 +210,10 @@ def main(cfg: MAMLConfig = default_cfg()):
     Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
                                                          state, X)
 
-    fig, ax = plt.subplots(Ys.shape[0], 1, figsize=(8, 6))
-
-    tanhs = lambda x, amp, phase: amp * np.tanh(x + phase)
-    sines = lambda x, amp, phase: amp * np.sin(x + phase)
-
-    for id, (Y, Y0) in enumerate(zip(Ys, Ys0)):
-        ax[id].set_title(f"Task {id + 1}", fontsize=12)
-        ax[id].plot(X, Y, color='r', label="MAML", linewidth=2)
-        ax[id].plot(X, Y0, color='b', label=f"Standard", linewidth=2)
-        ax[id].plot(X,
-                    sines(X, amp[id], phase[id]),
-                    linestyle='--',
-                    color='k',
-                    label="Ground Truth",
-                    linewidth=1)
-        ax[id].scatter(data[id],
-                       labels[id],
-                       color='k',
-                       s=50,
-                       label="Observations",
-                       zorder=3)
-        ax[id].legend(framealpha=0.5, fontsize=8)
-
-    fig.suptitle(
-        f"Model fit - MAML vs. standard initialisation ($m=${inner_steps}, $m'=${inner_steps_val})",
-        fontweight='bold')
-    plt.tight_layout()
-    plt.show()
-
-    plt.plot(meta_losses, label="Meta-losses")
-    plt.title("Evolution of meta-losses")
-    plt.show()
+    # Visualize the results
+    plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
+                             inner_steps_val)
+    plot_meta_losses(meta_losses)
 
 
 if __name__ == "__main__":

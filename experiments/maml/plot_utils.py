@@ -1,0 +1,58 @@
+import matplotlib.pyplot as plt
+import numpy as np
+
+import seaborn as sns
+
+sns.set_style("ticks")
+sns.set_context("paper")
+sns.set_palette("Dark2")
+
+
+def plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
+                             inner_steps_val):
+    fig, ax = plt.subplots(Ys.shape[0], 1, figsize=(8, 6))
+    sines = lambda x, amp, phase: amp * np.sin(x + phase)
+
+    for id, (Y, Y0) in enumerate(zip(Ys, Ys0)):
+        ax[id].set_title(f"Task {id + 1}", fontsize=12)
+        ax[id].plot(X, Y, label="MAML", linewidth=2)
+        ax[id].plot(X, Y0, label=f"Standard", linewidth=2)
+        ax[id].plot(
+            X,
+            sines(X, amp[id], phase[id]),
+            linestyle="--",
+            color="k",
+            label="Ground Truth",
+            linewidth=1,
+        )
+        ax[id].scatter(
+            data[id],
+            labels[id],
+            color="k",
+            s=50,
+            label="Observations",
+            zorder=3,
+        )
+        ax[id].legend(framealpha=0.5, fontsize=8)
+
+    fig.suptitle(
+        f"Model fit - MAML vs. standard initialisation ($m=${inner_steps}, $m'=${inner_steps_val})", fontsize=14)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_meta_losses(meta_losses, window_size=50):
+    # Calculate moving average
+    moving_avg = np.convolve(meta_losses,
+                             np.ones(window_size) / window_size,
+                             mode='valid')
+
+    plt.figure(figsize=(8, 5))
+    plt.plot(meta_losses, label="Meta-losses", linewidth=1, alpha=0.5)
+    plt.plot(np.arange(window_size - 1, len(meta_losses)),
+             moving_avg,
+             label=f"Moving average (window size: {window_size})",
+             linewidth=2)
+    plt.title("Evolution of meta-losses", fontsize=14)
+    plt.legend()
+    plt.show()

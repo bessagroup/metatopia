@@ -49,7 +49,7 @@ class LearnerConfig(NamedTuple):
 
 def default_cfg():
     return LearnerConfig(
-        algo_name="MAML",
+        algo_name="Reptile",
         inner_lr=1e-2,
         outer_lr=1e-3,
         inner_steps=32,

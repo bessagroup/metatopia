@@ -9,8 +9,8 @@ sns.set_palette("Dark2")
 
 
 def plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
-                             inner_steps_val):
-    fig, ax = plt.subplots(Ys.shape[0], 1, figsize=(8, 6))
+                             inner_steps_val, n_plots=2):
+    fig, ax = plt.subplots(n_plots, 1, figsize=(8, 6))
     sines = lambda x, amp, phase: amp * np.sin(x + phase)
 
     for id, (Y, Y0) in enumerate(zip(Ys, Ys0)):
@@ -34,6 +34,8 @@ def plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
             zorder=3,
         )
         ax[id].legend(framealpha=0.5, fontsize=8)
+        if id == n_plots - 1:
+            break
 
     fig.suptitle(
         f"Model fit - MAML vs. standard initialisation ($m=${inner_steps}, $m'=${inner_steps_val})", fontsize=14)

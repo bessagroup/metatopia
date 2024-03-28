@@ -36,6 +36,7 @@ class MAMLConfig(NamedTuple):
     outer_steps: int
     batch_size: int
     n_points: int
+    inner_steps_val: int
 
 
 def default_cfg():
@@ -46,6 +47,7 @@ def default_cfg():
         outer_steps=4_000,
         batch_size=10,
         n_points=10,
+        inner_steps_val=2,
     )
 
 
@@ -55,6 +57,7 @@ def main(cfg: MAMLConfig = default_cfg()):
     outer_steps = cfg.outer_steps
     batch_size = cfg.batch_size
     n_points = cfg.n_points
+    inner_steps_val = cfg.inner_steps_val
 
     # Define the inner and outer (meta) optimizers
     # NOTE: Don't set the init to default adam, it doesn't work because
@@ -90,28 +93,12 @@ def main(cfg: MAMLConfig = default_cfg()):
     outer_loss_fn = inner_loss_fn
 
     def single_task_rollout(init_params, sample, inner_steps=inner_steps):
-        # NOTE: Currently, we roll out the inner loop when differentiating
-        # through the solver.
-
-        # # Implicit adjoint
-        # sol = optx.minimise(inner_loss_fn,
-        #                     inner_opt,
-        #                     y0=init_params,
-        #                     args=sample,
-        #                     adjoint=optx.ImplicitAdjoint(linear_solver=lx.CG(rtol=1e-8,
-        #                                                                      atol=1e-8,
-        #                                                                      max_steps=20)),
-        #                     tags = lx.positive_semidefinite_tag,
-        #                     max_steps=inner_steps,
-        #                     throw=False)
-
-        # Recursive adjoint
+        # Recursive checkpoint adjoint
         sol = optx.minimise(
             inner_loss_fn,
             inner_opt,
             y0=init_params,
             args=sample,
-            adjoint=optx.RecursiveCheckpointAdjoint(),
             tags=lx.positive_semidefinite_tag,
             max_steps=inner_steps,
             throw=False,
@@ -180,7 +167,7 @@ def main(cfg: MAMLConfig = default_cfg()):
                                                    xs=None,
                                                    length=outer_steps)
     t1 = time.time()
-    logger.info(f"Finished in {t1 - t0:.2f}s")
+    logger.info(f"Finished in {t1 - t0:.2f}s. Final meta-loss: {meta_losses[-1]:.5f}.")
 
     ###########################################################################
     # Fitting a random example
@@ -194,7 +181,6 @@ def main(cfg: MAMLConfig = default_cfg()):
                                                   key=key)
     val_batch = (data, labels)
 
-    inner_steps_val = 10  # More steps, causse we are doing out of distribution
     val_task_rollout = partial(single_task_rollout,
                                inner_steps=inner_steps_val)
 

@@ -127,8 +127,8 @@ def main(cfg: iMAMLConfig = default_cfg()):
             inner_opt,
             y0=meta_params,
             args=(jax.lax.stop_gradient(meta_params), sample),
-            adjoint=optx.RecursiveCheckpointAdjoint(),
             max_steps=inner_steps,
+            adjoint=optx.RecursiveCheckpointAdjoint(),
             throw=False,
         )
 
@@ -147,18 +147,17 @@ def main(cfg: iMAMLConfig = default_cfg()):
 
         return meta_loss, meta_grad
 
-    @jax.jit
     def multi_task_loss_and_grad(meta_params, batch):
         train_batch, test_batch = batch
         meta_losses, meta_grads = jax.vmap(single_task_loss_and_grad,
                                            in_axes=(None, 0, 0))(meta_params,
                                                                  train_batch,
                                                                  test_batch)
+
         # Average the meta-losses and gradients across the batch
         meta_loss = tree_mean(meta_losses, axis=0)
         meta_grad = tree_mean(meta_grads, axis=0)
 
-        # Return the meta-loss twice - once as aux
         return meta_loss, meta_grad
 
     @jax.jit
@@ -172,9 +171,10 @@ def main(cfg: iMAMLConfig = default_cfg()):
                                                      n_points,
                                                      key=key)
         # Get current meta loss and gradients
-        meta_loss, meta_grad = multi_task_loss_and_grad(
-            meta_params, (train_batch, test_batch))
-        
+        meta_loss, meta_grad = multi_task_loss_and_grad(meta_params,
+                                                        (train_batch,
+                                                         test_batch))
+
         # Calculate the update
         updates, meta_opt_state = meta_opt.update(meta_grad, meta_opt_state)
         # Apply the update

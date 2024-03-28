@@ -33,7 +33,7 @@ from tree_utils import tree_add_scalar_mul, tree_l2_norm, tree_mean
 from typing import NamedTuple
 
 
-class iMAMLConfig(NamedTuple):
+class LearnerConfig(NamedTuple):
     inner_lr: float
     outer_lr: float
     inner_steps: int
@@ -44,24 +44,26 @@ class iMAMLConfig(NamedTuple):
     n_points: int
     n_points_val: int
     regularization_strength: float
+    algo_name: str
 
 
 def default_cfg():
-    return iMAMLConfig(
+    return LearnerConfig(
+        algo_name="Reptile",
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=2,
-        inner_steps_val=2,
+        inner_steps=32,
+        inner_steps_val=32,
         outer_steps=4_000,
         batch_size=10,
         batch_size_val=100,
         n_points=10,
         n_points_val=10,
-        regularization_strength=2.0,
+        regularization_strength=-2.0,
     )
 
 
-def main(cfg: iMAMLConfig = default_cfg()):
+def main(cfg: LearnerConfig = default_cfg()):
     # Unpack the configuration parameters
     inner_steps = cfg.inner_steps
     outer_steps = cfg.outer_steps
@@ -71,6 +73,7 @@ def main(cfg: iMAMLConfig = default_cfg()):
     regularization_strength = cfg.regularization_strength
     inner_steps_val = cfg.inner_steps_val
     batch_size_val = cfg.batch_size_val
+    algo_name = cfg.algo_name
 
     # Define the inner and outer (meta) optimizers
     # NOTE: Don't set the init to default adam, it doesn't work because
@@ -120,7 +123,7 @@ def main(cfg: iMAMLConfig = default_cfg()):
         mse = mse_loss_fn(X, Y, params)
         return mse
 
-    def single_task_rollout(meta_params, sample, inner_steps):
+    def single_task_rollout(meta_params, sample, inner_steps, loss_fn=inner_loss_fn):
         # Recursive checkpoint adjoint - works for now
         sol = optx.minimise(
             inner_loss_fn,
@@ -136,6 +139,7 @@ def main(cfg: iMAMLConfig = default_cfg()):
         return sol.value
 
     def single_task_loss_and_grad(meta_params, train_sample, test_sample):
+
         def task_rollout_and_eval(meta_params):
             adapted_params = single_task_rollout(meta_params, train_sample,
                                                  inner_steps)
@@ -161,7 +165,7 @@ def main(cfg: iMAMLConfig = default_cfg()):
         return meta_loss, meta_grad
 
     @jax.jit
-    def outer_step_scan_fn(carry, _):
+    def maml_outer_step_fn(carry, _):
         # Written to be compatible with jax.lax.scan
         meta_params, meta_opt_state, key = carry
         # Split the key
@@ -171,9 +175,8 @@ def main(cfg: iMAMLConfig = default_cfg()):
                                                      n_points,
                                                      key=key)
         # Get current meta loss and gradients
-        meta_loss, meta_grad = multi_task_loss_and_grad(meta_params,
-                                                        (train_batch,
-                                                         test_batch))
+        meta_loss, meta_grad = multi_task_loss_and_grad(
+            meta_params, (train_batch, test_batch))
 
         # Calculate the update
         updates, meta_opt_state = meta_opt.update(meta_grad, meta_opt_state)
@@ -182,6 +185,53 @@ def main(cfg: iMAMLConfig = default_cfg()):
 
         # Return the updated meta-parameters and key, and corresponding losses
         return (meta_params, meta_opt_state, key), meta_loss
+
+    def reptile_outer_step_fn(carry, _):
+        # Written to be compatible with jax.lax.scan
+        meta_params, meta_opt_state, key = carry
+        # Split the key
+        key, _ = jr.split(key, 2)
+        # Generate a batch of tasks
+        train_batch, test_batch = generate_sin_tasks(batch_size,
+                                                     n_points,
+                                                     key=key)
+        # Rollout the tasks to obtain the adapted parameters
+
+        adapted_params = jax.vmap(single_task_rollout,
+                                  in_axes=(None, 0, None))(meta_params,
+                                                           train_batch,
+                                                           inner_steps)
+
+        meta_losses = jax.vmap(outer_loss_fn, in_axes=(0, 0))(adapted_params,
+                                                              test_batch)
+
+        meta_loss = tree_mean(meta_losses, axis=0)
+
+        adapted_params = tree_mean(adapted_params, axis=0)
+
+        # Here, diff approximates the gradient of the meta-loss
+        meta_diff = tree_add_scalar_mul(meta_params, -1, adapted_params)
+
+        # Calculate the update
+        updates, meta_opt_state = meta_opt.update(meta_diff, meta_opt_state)
+
+        # Apply the update
+        meta_params = eqx.apply_updates(meta_params, updates)
+
+        return (meta_params, meta_opt_state, key), meta_loss
+
+    def update_fn_from_algo_name(algo_name: str):
+        available_algos = {
+            "MAML": maml_outer_step_fn,
+            "Reptile": reptile_outer_step_fn
+        }
+
+        if algo_name in available_algos:
+            return available_algos[algo_name]
+        else:
+            raise NotImplementedError(
+                f"Algorithm {algo_name} not implemented."
+                f" Available algorithms: {available_algos.keys()}")
 
     ###########################################################################
     # Training loop
@@ -193,13 +243,15 @@ def main(cfg: iMAMLConfig = default_cfg()):
     meta_opt_state = meta_opt.init(params)
 
     # Each outer batch should have its own key - how can we ensure this?
-    logger.info(f"Starting a meta-training loop with {outer_steps} outer "
+    logger.info(f"Starting the {algo_name} training loop with {outer_steps} outer "
                 f"and {inner_steps} inner steps.")
 
     t0 = time.time()
 
+    update_fn = update_fn_from_algo_name(cfg.algo_name)
+
     (meta_params, meta_opt_state,
-     key), meta_losses = jax.lax.scan(outer_step_scan_fn,
+     key), meta_losses = jax.lax.scan(update_fn,
                                       init=(params, meta_opt_state, key),
                                       xs=None,
                                       length=outer_steps)
@@ -218,11 +270,11 @@ def main(cfg: iMAMLConfig = default_cfg()):
     adapted_meta_params = jax.vmap(single_task_rollout,
                                    in_axes=(None, 0, None))(meta_params,
                                                             val_batch,
-                                                            inner_steps_val)
+                                                            inner_steps_val, loss_fn=outer_loss_fn)
 
     adapted_init_params = jax.vmap(single_task_rollout,
                                    in_axes=(None, 0, None))(params, val_batch,
-                                                            inner_steps_val)
+                                                            inner_steps_val, loss_fn=outer_loss_fn)
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
@@ -243,7 +295,7 @@ def main(cfg: iMAMLConfig = default_cfg()):
                                                            val_batch).mean()
 
     logger.info(f"Average performance on the regression task (validation set):"
-                f" MAML: {avg_loss_meta:.5f},"
+                f" {algo_name}: {avg_loss_meta:.5f},"
                 f" Standard: {avg_loss_std:.5f}")
 
     # Visualize the results
@@ -259,7 +311,8 @@ def main(cfg: iMAMLConfig = default_cfg()):
         labels,
         inner_steps,
         inner_steps_val,
-        n_plots=2,
+        n_plots=3,
+        algo_name=algo_name,
     )
 
     plot_meta_losses(meta_losses)

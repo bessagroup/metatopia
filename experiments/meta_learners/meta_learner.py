@@ -49,7 +49,7 @@ class LearnerConfig(NamedTuple):
 
 def default_cfg():
     return LearnerConfig(
-        algo_name="Reptile",
+        algo_name="MAML",
         inner_lr=1e-2,
         outer_lr=1e-3,
         inner_steps=32,
@@ -59,7 +59,7 @@ def default_cfg():
         batch_size_val=100,
         n_points=10,
         n_points_val=10,
-        regularization_strength=-2.0,
+        regularization_strength=0.0,
     )
 
 
@@ -123,7 +123,7 @@ def main(cfg: LearnerConfig = default_cfg()):
         mse = mse_loss_fn(X, Y, params)
         return mse
 
-    def single_task_rollout(meta_params, sample, inner_steps, loss_fn=inner_loss_fn):
+    def single_task_rollout(meta_params, sample, inner_steps):
         # Recursive checkpoint adjoint - works for now
         sol = optx.minimise(
             inner_loss_fn,
@@ -137,9 +137,24 @@ def main(cfg: LearnerConfig = default_cfg()):
 
         # Return the adapted params
         return sol.value
+    
+    def val_task_rollout(meta_params, sample):
+        # The only difference is in the loss function - here we use the outer loss
+        sol = optx.minimise(
+            outer_loss_fn,
+            inner_opt,
+            y0=meta_params,
+            args=sample,
+            max_steps=inner_steps_val,
+            adjoint=optx.RecursiveCheckpointAdjoint(),
+            throw=False,
+        )
+
+        # Return the adapted params
+        return sol.value
+
 
     def single_task_loss_and_grad(meta_params, train_sample, test_sample):
-
         def task_rollout_and_eval(meta_params):
             adapted_params = single_task_rollout(meta_params, train_sample,
                                                  inner_steps)
@@ -267,14 +282,12 @@ def main(cfg: LearnerConfig = default_cfg()):
                                                   key=key)
     val_batch = (data, labels)
 
-    adapted_meta_params = jax.vmap(single_task_rollout,
-                                   in_axes=(None, 0, None))(meta_params,
-                                                            val_batch,
-                                                            inner_steps_val, loss_fn=outer_loss_fn)
+    adapted_meta_params = jax.vmap(val_task_rollout,
+                                   in_axes=(None, 0))(meta_params,
+                                                            val_batch)
 
-    adapted_init_params = jax.vmap(single_task_rollout,
-                                   in_axes=(None, 0, None))(params, val_batch,
-                                                            inner_steps_val, loss_fn=outer_loss_fn)
+    adapted_init_params = jax.vmap(val_task_rollout,
+                                   in_axes=(None, 0))(params, val_batch)
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 

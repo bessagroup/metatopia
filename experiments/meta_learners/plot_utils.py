@@ -14,8 +14,8 @@ def plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
     sines = lambda x, amp, phase: amp * np.sin(x + phase)
 
     for id, (Y, Y0) in enumerate(zip(Ys, Ys0)):
-        ax[id].set_title(f"Task {id + 1}", fontsize=12)
-        ax[id].plot(X, Y, label="MAML", linewidth=2)
+        ax[id].set_title(f"task #{id + 1}", fontsize=9)
+        ax[id].plot(X, Y, label=f"{algo_name}", linewidth=2)
         ax[id].plot(X, Y0, label=f"Standard", linewidth=2)
         ax[id].plot(
             X,
@@ -33,6 +33,8 @@ def plot_sinusoid_validation(X, Ys, Ys0, amp, phase, data, labels, inner_steps,
             label="Observations",
             zorder=3,
         )
+        ax[id].set_xlim(-5.0, 5.0)
+        ax[id].set_ylim(X.min(), 1.5*X.max())
         ax[id].legend(framealpha=0.5, fontsize=8)
         if id == n_plots - 1:
             break

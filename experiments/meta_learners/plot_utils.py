@@ -57,6 +57,7 @@ def plot_meta_losses(meta_losses, window_size=50):
              moving_avg,
              label=f"Moving average (window size: {window_size})",
              linewidth=2)
+    plt.xlim(0, len(meta_losses))
     plt.title("Evolution of meta-losses", fontsize=14)
     plt.legend()
     plt.show()

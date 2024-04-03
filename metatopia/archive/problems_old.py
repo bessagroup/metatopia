@@ -2,7 +2,8 @@ from typing import Optional, Union
 
 import dataclasses
 
-import numpy as onp
+import numpy as np
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 
 X, Y = 0, 1
@@ -28,10 +29,10 @@ class Problem:
       mirror_left: should the design be mirrored to the left when displayed?
       mirror_right: should the design be mirrored to the right when displayed?
     """
-    normals: onp.ndarray
-    forces: onp.ndarray
+    normals: np.ndarray
+    forces: np.ndarray
     density: float
-    mask: Union[onp.ndarray, float] = 1
+    mask: Union[np.ndarray, float] = 1
     name: Optional[str] = None
     width: int = dataclasses.field(init=False)
     height: int = dataclasses.field(init=False)
@@ -46,7 +47,7 @@ class Problem:
             raise ValueError(f'normals has wrong shape: {self.normals.shape}')
         if self.forces.shape != (self.width + 1, self.height + 1, 2):
             raise ValueError(f'forces has wrong shape: {self.forces.shape}')
-        if (isinstance(self.mask, onp.ndarray)
+        if (isinstance(self.mask, np.ndarray)
                 and self.mask.shape != (self.height, self.width)):
             raise ValueError(f'mask has wrong shape: {self.mask.shape}')
 
@@ -60,11 +61,38 @@ class Problem:
 
 def random_nodes(n, height, width, mask, prob_factor=10., p_matrix=None,
                  r_scale=0.5):
-    shape = (width+1, height+1)
-    n_max = shape[0] * shape[1]
-    node_args = onp.arange(n_max)
+    """_summary_f
 
-    mask_n = onp.zeros(shape)
+    Parameters
+    ----------
+    n : _type_
+        Number of nodes to generate
+    height : _type_
+        Domain height
+    width : _type_
+        Domain width
+    mask : _type_
+        Mask applied onto the domain
+    prob_factor : _type_, optional
+        Probability factor, by default 10.
+    p_matrix : _type_, optional
+        _description_, by default None
+    r_scale : float, optional
+        _description_, by default 0.5
+
+    Returns
+    -------
+    _type_
+        _description_
+    """
+    # Node grid shape
+    shape = (width + 1, height + 1)
+    n_max = shape[0] * shape[1]
+    node_args = np.arange(n_max) # Node indices
+
+    # Preallocate the nodal mask with zeros
+    mask_n = np.zeros(shape)
+
     mask_n[1:, 1:] = mask_n[1:, 1:] + 1 - mask.T
     mask_n[:-1, :-1] = mask_n[:-1, :-1] + 1 - mask.T
     mask_n[1:, :-1] = mask_n[1:, :-1] + 1 - mask.T
@@ -72,29 +100,29 @@ def random_nodes(n, height, width, mask, prob_factor=10., p_matrix=None,
     mask_n[mask_n > 0] = 1
 
     if p_matrix is None:
-        p_matrix = onp.full(shape=shape, fill_value=prob_factor)
+        p_matrix = np.full(shape=shape, fill_value=prob_factor)
         p_matrix[1:-1, 1:-1] = 1.0
         p_matrix = p_matrix * (1 - mask_n)
 
-    coords = onp.indices(onp.array(shape))  # .T
+    coords = np.indices(np.array(shape))  # .T
     coords = coords.reshape(
-        2, -1) / onp.array([width, height]).reshape(2, 1) - 0.5
+        2, -1) / np.array([width, height]).reshape(2, 1) - 0.5
 
     coords = coords.T
     nodes = []
     for i in range(n):
         p_matrix /= p_matrix.sum()
         probs = p_matrix.ravel()
-        node_i = onp.random.choice(node_args, size=1,
+        node_i = np.random.choice(node_args, size=1,
                                   replace=False, p=probs)
         nodes.append(node_i)
-        R = 0.5 / onp.sqrt(n)
-        rbf = onp.exp(-onp.sum((coords -
+        R = 0.5 / np.sqrt(n)
+        rbf = np.exp(-np.sum((coords -
                               coords[node_i])**2, axis=1) / (r_scale*R)**2)
         rbf = rbf.reshape(shape)
         p_matrix = p_matrix * (1-rbf)
 
-    nodes = onp.array(nodes)
+    nodes = np.array(nodes)
 
     return nodes, p_matrix
 
@@ -104,9 +132,9 @@ def random_mask(height, width, aspect_ratio):
     of a height and width, = height * aspect ratio and width * aspect ratio
     '''
 
-    mask = onp.ones((height, width))
+    mask = np.ones((height, width))
 
-    if onp.random.rand(1) > 0.5:
+    if np.random.rand(1) > 0.5:
         # starting at the corner of the image
         mask[0:int(aspect_ratio * height), 0:int(aspect_ratio * width)] = 0
     else:
@@ -117,7 +145,7 @@ def random_mask(height, width, aspect_ratio):
     return mask
 
 
-def random_problem(width=60, height=60, density=0.5,
+def generate_random_2D_problem(width=60, height=60, density=0.5,
                    mask_prob=0.25,
                    debug_plot=False,
                    r_scale=0.5,
@@ -144,26 +172,27 @@ def random_problem(width=60, height=60, density=0.5,
         close the forces/supports can be to each other
     '''
 
-    if onp.random.rand(1) < mask_prob:
-        mask = random_mask(height, width, onp.random.uniform(0.2, 0.5))
+    if np.random.rand(1) < mask_prob:
+        mask = random_mask(height, width, np.random.uniform(0.2, 0.5))
     else:
-        mask = onp.ones((height, width))
+        mask = np.ones((height, width))
 
-    normals = onp.zeros((width + 1, height + 1, 2))
+    normals = np.zeros((width + 1, height + 1, 2))
     normals = normals.reshape(-1, 2)
 
-    forces = onp.zeros((width + 1, height + 1, 2))
+    forces = np.zeros((width + 1, height + 1, 2))
     forces = forces.reshape(-1, 2)
 
     # choices:
-    if onp.random.rand(1) < 0.5:
+    if np.random.rand(1) < 0.5:
         # at least 1 support x, y, + at least 1 support x or y
-        n_xy_nodes = max(1, onp.random.poisson(1))
-        n_x_or_y_nodes = max(1, onp.random.poisson(1))
+        n_xy_nodes = max(1, np.random.poisson(1))
+        n_x_or_y_nodes = max(1, np.random.poisson(1))
 
         xy_node, p_matrix = random_nodes(n_xy_nodes, height, width, mask,
                                          prob_factor=prob_factor,
                                          r_scale=r_scale)
+        print("xy_node", xy_node.shape)
         normals[:, 0][xy_node] = 1.0
         normals[:, 1][xy_node] = 1.0
 
@@ -173,15 +202,15 @@ def random_problem(width=60, height=60, density=0.5,
                                              r_scale=r_scale)
 
         for node in x_or_y_node:
-            if onp.random.rand(1) > 0.5:
+            if np.random.rand(1) > 0.5:
                 normals[:, 0][node] = 1.0
             else:
                 normals[:, 1][node] = 1.0
     else:
         # at least 2 ux + uy or 2uy + ux
-        dir1 = onp.random.choice([0, 1])
-        nodes_dir1 = max(2, onp.random.poisson(1))
-        nodes_dir2 = max(1, onp.random.poisson(1))
+        dir1 = np.random.choice([0, 1])
+        nodes_dir1 = max(2, np.random.poisson(1))
+        nodes_dir2 = max(1, np.random.poisson(1))
 
         node_dir1, p_matrix = random_nodes(nodes_dir1, height, width, mask,
                                            prob_factor=prob_factor,
@@ -196,16 +225,16 @@ def random_problem(width=60, height=60, density=0.5,
 
     normals = normals.reshape(width + 1, height + 1, 2)
 
-    n_load = max(1, onp.random.poisson(2))
-    random_angle = onp.random.choice([0, onp.pi * 0.5, onp.pi, 1.5*onp.pi])
+    n_load = max(1, np.random.poisson(2))
+    random_angle = np.random.choice([0, np.pi * 0.5, np.pi, 1.5*np.pi])
 
     load_nodes, p_matrix = random_nodes(
         n_load, height, width, mask, p_matrix=p_matrix,
         prob_factor=prob_factor,
         r_scale=r_scale)
 
-    forces[:, 0][load_nodes] = onp.cos(random_angle)
-    forces[:, 1][load_nodes] = onp.sin(random_angle)
+    forces[:, 0][load_nodes] = np.cos(random_angle)
+    forces[:, 1][load_nodes] = np.sin(random_angle)
     forces = forces.reshape(width + 1, height + 1, 2)
 
     # create 5 subplots to visualize mask, forces and supports
@@ -235,11 +264,11 @@ def random_problem(width=60, height=60, density=0.5,
 
 def mbb_beam(width=60, height=20, density=0.5):
     """Textbook beam example."""
-    normals = onp.zeros((width + 1, height + 1, 2))
+    normals = np.zeros((width + 1, height + 1, 2))
     normals[-1, -1, Y] = 1
     normals[0, :, X] = 1
 
-    forces = onp.zeros((width + 1, height + 1, 2))
+    forces = np.zeros((width + 1, height + 1, 2))
     forces[0, 0, Y] = -1
 
     return Problem(normals, forces, density)

@@ -1,139 +1,152 @@
-import jax 
+import jax
 import jax.numpy as jnp
+import numpy as np
 import equinox as eqx
 import time
 import matplotlib.pyplot as plt
 
-from metatopia.solver.fem_cvxopt import setup_problem_solver_cvxopt
-from metatopia.solver.problems import mbb_beam
-from metatopia.solver.topopt_utils import get_filters, Siren 
+import metatopia as mtp
+from typing import NamedTuple
 
 jax.config.update("jax_enable_x64", True)
 
-nelx, nely = 64, 64
-volfrac = 0.5
-rmin = 2
+default_topopt_config = lambda: mtp.TopOptConfig(Nx=64,
+                                                 Ny=64,
+                                                 target_vf=0.5,
+                                                 young=1.0,
+                                                 poisson=0.3,
+                                                 young_min=1e-9,
+                                                 penalty=3.0)
 
-filter_args = {
-    'nelx': nelx,
-    'nely': nely,
-    'volfrac': volfrac,
-    'rmin': rmin,
-    'mask': 1
-}
 
-rho = jnp.ones((nely, nelx))
+def main(cfg: mtp.TopOptConfig = default_topopt_config()):
+    # Problem setup
+    problem = mtp.problems.mbb_beam(Nx=cfg.Nx,
+                                    Ny=cfg.Ny,
+                                    target_vf=cfg.target_vf)
+    # Hoyer filter
+    hoyer_filter = mtp.filters.get_hoyer_filter(cfg)
 
-loss_getter = setup_problem_solver_cvxopt(nelx, nely)
+    # Set up the FEA solver
+    loss_getter = mtp.solver.setup_problem_solver_cvxopt(cfg)
+
+    # Get the loss function for the problem at hand
+    loss_fn = loss_getter(problem)
+
+    # Reference solve
+    init_guess = cfg.target_vf * jnp.ones((cfg.Nx, cfg.Ny))
+    print(loss_fn(init_guess.ravel()))
+
+    
+
+
+
+
+
+# loss_getter = setup_problem_solver_cvxopt(Nx, Ny)
 
 if __name__ == '__main__':
-    t0 = time.time()
-    # # Create a random problem
-    # random_problem = problems.random_problem(width=nelx,
-    #                                          height=nely,
-    #                                          density=volfrac,
-    #                                          mask_prob=0,
-    #                                          debug_plot=False,
-    #                                          r_scale=0.7,
-    #                                          prob_factor=100)
+    main()
 
-    problem = mbb_beam(width=nelx, height=nely, density=volfrac)
+    # cfg = default_topopt_config()
 
-    # Get the filters for the problem
-    hoyer_filter = get_filters(filter_args)
+    # problem = mbb_beam(width=Nx, height=Ny, density=target_vf)
 
-    # Create a filter
-    def apply_filters(rho):
-        return hoyer_filter(rho)
+    # # Get the filters for the problem
+    # hoyer_filter = get_filters(filter_args)
 
-    # loss_fn =  get_loss_fn(forces, normals)
-    # c = loss_fn(rho)
+    # # Create a filter
+    # def apply_filters(rho):
+    #     return hoyer_filter(rho)
 
-    # loss_fn = to_solver.get_loss(problem.forces.flatten(),
-    #                              problem.normals.flatten())
-    forces = problem.forces.flatten()
-    normals = problem.normals.flatten()
+    # # loss_fn =  get_loss_fn(forces, normals)
+    # # c = loss_fn(rho)
 
-    loss_fn = loss_getter(problem.forces.flatten(),
-                          problem.normals.flatten())
+    # # loss_fn = to_solver.get_loss(problem.forces.flatten(),
+    # #                              problem.normals.flatten())
+    # forces = problem.forces.flatten()
+    # normals = problem.normals.flatten()
 
-    loss_fn_jit = eqx.filter_jit(loss_fn)
+    # loss_fn = loss_getter(problem.forces.flatten(),
+    #                       problem.normals.flatten())
 
-    n_problems = 10
+    # loss_fn_jit = eqx.filter_jit(loss_fn)
 
-    def pipeline_fn(key):
-        key, subkey = jax.random.split(key)
-        rho = jax.random.uniform(subkey, shape=(nely, nelx), dtype=jnp.float64)
-        loss = loss_fn_jit(rho)
-        return loss
+    # n_problems = 10
 
-    key = jax.random.PRNGKey(0)
-    def loop_timer(): return jax.block_until_ready(pipeline_fn(key))
+    # def pipeline_fn(key):
+    #     key, subkey = jax.random.split(key)
+    #     rho = jax.random.uniform(subkey, shape=(Ny, Nx), dtype=jnp.float64)
+    #     loss = loss_fn_jit(rho)
+    #     return loss
 
-    import optimistix as optx
-    import optax
+    # key = jax.random.PRNGKey(0)
+    # def loop_timer(): return jax.block_until_ready(pipeline_fn(key))
 
-    # Perform an initial solve
-    init_guess = volfrac * jnp.ones((nely, nelx))
-    loss_0 = loss_fn_jit(init_guess)
+    # import optimistix as optx
+    # import optax
 
-    model = Siren(in_features=2,
-                  hidden_features=128,
-                  hidden_layers=3,
-                  out_features=1,
-                  outermost_linear=True,
-                  omega_0=5.0)
+    # # Perform an initial solve
+    # init_guess = target_vf * jnp.ones((Ny, Nx))
+    # loss_0 = loss_fn_jit(init_guess)
 
-    # Partition the model into a set of parameters, and static arguments
-    params, static = eqx.partition(model, eqx.is_array)
+    # model = Siren(in_features=2,
+    #               hidden_features=256,
+    #               hidden_layers=3,
+    #               out_features=1,
+    #               outermost_linear=True,
+    #               omega_0=5.0)
 
-    # Establish the coordinates for evaluation
-    coords = jnp.meshgrid(jnp.linspace(0, 1, nelx), jnp.linspace(0, 1, nely))
-    coords = jnp.stack(coords, axis=-1)
-    coords = coords.reshape(-1, 2)
+    # # Partition the model into a set of parameters, and static arguments
+    # params, static = eqx.partition(model, eqx.is_array)
 
-    def apply_model(model):
-        rho = jax.vmap(model)(coords)
-        rho = rho.reshape((nelx, nely))
-        rho = hoyer_filter(rho)
-        return rho
+    # # Establish the coordinates for evaluation
+    # coords = jnp.meshgrid(jnp.linspace(0, 1, Nx), jnp.linspace(0, 1, Ny))
+    # coords = jnp.stack(coords, axis=-1)
+    # coords = coords.reshape(-1, 2)
 
-    # @jax.jit(backend="cpu")
-    def compute_loss(params, args):
-        static = args[0]
-        model = eqx.combine(params, static)
-        rho = apply_model(model)
-        loss = loss_fn_jit(rho)
-        return loss / loss_0
+    # def apply_model(model):
+    #     rho = jax.vmap(model)(coords)
+    #     rho = rho.reshape((Nx, Ny))
+    #     rho = hoyer_filter(rho)
+    #     return rho
 
-    compute_loss_jit = jax.jit(compute_loss, backend="cpu")
+    # # @jax.jit(backend="cpu")
+    # def compute_loss(params, args):
+    #     static = args[0]
+    #     model = eqx.combine(params, static)
+    #     rho = apply_model(model)
+    #     loss = loss_fn_jit(rho)
+    #     return loss / loss_0
 
-    optimizer = optx.OptaxMinimiser(optax.adam(1e-4),
-                                    rtol=1e-5,
-                                    atol=1e-5,
-                                    verbose=frozenset({"step", "loss"}))
-    t1 = time.time()
-    best_params = optx.minimise(fn=compute_loss,
-                                solver=optimizer,
-                                y0=params,
-                                args=(static, ),
-                                max_steps=100,
-                                throw=False)
+    # compute_loss_jit = jax.jit(compute_loss, backend="cpu")
 
-    t2 = time.time()
-    print("Total time:", t2 - t0)
-    print("Optimisation time:", t2 - t1)
-    print("Avg per iteration:", (t2 - t1) / 100)
+    # optimizer = optx.OptaxMinimiser(optax.adam(1e-4),
+    #                                 rtol=1e-5,
+    #                                 atol=1e-5,
+    #                                 verbose=frozenset({"step", "loss"}))
+    # t1 = time.time()
+    # best_params = optx.minimise(fn=compute_loss,
+    #                             solver=optimizer,
+    #                             y0=params,
+    #                             args=(static, ),
+    #                             max_steps=100,
+    #                             throw=False)
 
-    best_model = eqx.combine(best_params.value, static)
+    # t2 = time.time()
+    # print("Total time:", t2 - t0)
+    # print("Optimisation time:", t2 - t1)
+    # print("Avg per iteration:", (t2 - t1) / 100)
 
-    # Best is the optimised model
-    rho_best = apply_model(best_model)
+    # best_model = eqx.combine(best_params.value, static)
 
-    fig, ax = plt.subplots()
-    cax = ax.imshow(rho_best, vmin=0.0, vmax=1.0)
-    fig.colorbar(cax, ax=ax)
+    # # Best is the optimised model
+    # rho_best = apply_model(best_model)
 
-    print("Constraint violation:", hoyer_filter(rho_best).mean() - volfrac)
+    # fig, ax = plt.subplots()
+    # cax = ax.imshow(rho_best, vmin=0.0, vmax=1.0)
+    # fig.colorbar(cax, ax=ax)
 
-    plt.show()
+    # print("Constraint violation:", hoyer_filter(rho_best).mean() - target_vf)
+
+    # plt.show()

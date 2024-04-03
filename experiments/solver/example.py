@@ -34,8 +34,11 @@ def main(cfg: mtp.TopOptConfig = default_topopt_config()):
     loss_fn = loss_getter(problem)
 
     # Reference solve
-    init_guess = cfg.target_vf * jnp.ones((cfg.Nx, cfg.Ny))
-    print(loss_fn(init_guess.ravel()))
+    init_guess = cfg.target_vf * jnp.ones((cfg.Ny, cfg.Nx))
+    loss_0 = loss_fn(init_guess)
+
+    mtp.logger.info(f"Reference compliance: {loss_0:.3f}")
+    
 
     
 

@@ -9,7 +9,7 @@ from metatopia import TopOptConfig, Problem
 
 def get_stiffness_matrix(young, poisson):
     # Element stiffness matrix
-    e, nu = young, poisson
+    E, nu = young, poisson
     k = np.array([
         1 / 2 - nu / 6,
         1 / 8 + nu / 8,
@@ -20,7 +20,7 @@ def get_stiffness_matrix(young, poisson):
         nu / 6,
         1 / 8 - 3 * nu / 8,
     ])
-    return (e / (1 - nu**2) * np.array([
+    return (E / (1 - nu**2) * np.array([
         [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
         [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
         [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
@@ -60,8 +60,7 @@ def get_k(stiffness, ke):
     ])
     edof = edof.T[0]
 
-    x_list = np.repeat(edof,
-                        8)  # flat list pointer of each node in an element
+    x_list = np.repeat(edof, 8)  # flat list pointer of each node in an element
     # flat list pointer of each node in elem
     y_list = np.tile(edof, 8).flatten()
 
@@ -79,7 +78,6 @@ def inverse_permutation(indices):
     return inverse_perm
 
 
-# @caching.ndarray_safe_lru_cache(1)
 def _get_dof_indices(freedofs, fixdofs, k_xlist, k_ylist):
     index_map = inverse_permutation(np.concatenate([freedofs, fixdofs]))
     keep = np.isin(k_xlist, freedofs) & np.isin(k_ylist, freedofs)
@@ -104,9 +102,6 @@ def displace_cvxopt(x_phys,
 
     index_map, keep, indices = _get_dof_indices(freedofs, fixdofs, k_ylist,
                                                 k_xlist)
-    # K = cvxopt.spmatrix(np.array(k_entries[np.array(keep)]), np.array(
-    #    indices[0, :]), np.array(indices[1, :]))
-
     K = cvxopt.spmatrix(k_entries[keep], indices[0, :], indices[1, :])
     B = cvxopt.matrix(forces[freedofs])
     cvxopt.cholmod.linsolve(K, B)
@@ -154,13 +149,9 @@ def compliance(x_phys,
 
 
 def setup_problem_solver_cvxopt(cfg: TopOptConfig):
-    # Unpack the configuration
-    Nx, Ny = cfg.Nx, cfg.Ny
-    young, young_min, poisson = cfg.young, cfg.young_min, cfg.poisson
-    p = cfg.penalty
 
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(young, poisson)
+    ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
     def compliance_loss_cvxopt(x_np, freedofs, fixdofs, forces):
         """Objective function (compliance) for topology optimization."""
@@ -170,17 +161,17 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
             forces,
             freedofs,
             fixdofs,
-            penalty=p,
-            E_min=young_min,
-            E_0=young,
+            penalty=cfg.penalty,
+            E_min=cfg.young_min,
+            E_0=cfg.young,
         )
 
         ce = compliance(x_np,
                         u,
                         ke,
-                        penalty=p,
-                        E_min=young_min,
-                        E_0=young)
+                        penalty=cfg.penalty,
+                        E_min=cfg.young_min,
+                        E_0=cfg.young)
         return ce
 
     def get_loss_fn(problem: Problem):
@@ -188,17 +179,22 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
         Returns JAX function for compliance,
         supports jitting, and AD
 
-        """
+        # """
+
+        # Map to numpy
+        problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
+        
         # Preprocess the inputs
         forces = problem.forces.flatten()
         normals = problem.normals.flatten()
 
         fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
+        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
 
         @jax.custom_jvp
         def compliance_fn(x):
+
             def _compliance_loss(x):
                 return compliance_loss_cvxopt(x, freedofs, fixdofs,
                                               forces).astype(x.dtype)

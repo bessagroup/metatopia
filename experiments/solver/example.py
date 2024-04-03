@@ -38,15 +38,35 @@ def main(cfg: mtp.TopOptConfig = default_topopt_config()):
     loss_0 = loss_fn(init_guess)
 
     mtp.logger.info(f"Reference compliance: {loss_0:.3f}")
+
+    # Set up the model for generating the design field
+    model = mtp.models.Siren(in_features=2,
+                             hidden_features=256,
+                             hidden_layers=3,
+                             out_features=1,
+                             outermost_linear=True,
+                             omega_0=5.0)
+    # Partition the model into a set of parameters, and static arguments
+    params, static = eqx.partition(model, eqx.is_inexact_array)
+
+    # Establish the coordinates for evaluation
+    coords = jnp.meshgrid(jnp.linspace(0, 1, cfg.Nx),
+                          jnp.linspace(0, 1, cfg.Ny))
+    coords = jnp.stack(coords, axis=-1)
+    coords = coords.reshape(-1, 2)
+
+    def generate_design(model):
+        rho = jax.vmap(model)(coords)
+        rho = rho.reshape((cfg.Ny, cfg.Nx))
+        rho = hoyer_filter(rho)
+        return rho
     
+    rho_one = generate_design(model)
+    print(rho_one)
 
-    
+    plt.imshow(rho_one)
+    plt.show()
 
-
-
-
-
-# loss_getter = setup_problem_solver_cvxopt(Nx, Ny)
 
 if __name__ == '__main__':
     main()

@@ -10,6 +10,7 @@ def get_hoyer_filter(cfg):
     # Adjusts the filter to the TopOptConfig
     hoyer_filter_fn = partial(hoyer_volume_enforcing_filter,
                               target_vf=cfg.target_vf)
+    return hoyer_filter_fn
 
 
 def hoyer_volume_enforcing_filter(

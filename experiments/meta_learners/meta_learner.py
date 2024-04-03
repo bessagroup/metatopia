@@ -15,21 +15,17 @@ from functools import partial
 import time
 import optimistix as optx
 
-from plot_utils import plot_sinusoid_validation, plot_meta_losses
+
 
 # NOTE: Debugging nans makes the code run 3 times slower! Use sparingly!
 # jax.config.update("jax_debug_nans", True)
 jax.config.update("jax_enable_x64", True)
 
 # Local imports
-from metatopia import (
-    generate_sinusoids,
-    generate_sin_tasks,
-    create_simple_mlp_model,
-    logger,
-)
-
+from metatopia import logger, models
+from dataset import generate_sin_tasks, generate_sinusoids
 from tree_utils import tree_add_scalar_mul, tree_l2_norm, tree_mean
+from plot_utils import plot_sinusoid_validation, plot_meta_losses
 from typing import NamedTuple
 
 
@@ -49,11 +45,11 @@ class LearnerConfig(NamedTuple):
 
 def default_cfg():
     return LearnerConfig(
-        algo_name="Reptile",
+        algo_name="MAML",
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=32,
-        inner_steps_val=32,
+        inner_steps=2,
+        inner_steps_val=2,
         outer_steps=4_000,
         batch_size=10,
         batch_size_val=100,
@@ -90,7 +86,7 @@ def main(cfg: LearnerConfig = default_cfg()):
     meta_opt = optax.adam(cfg.outer_lr)
 
     # Create the prediction model
-    model = create_simple_mlp_model()
+    model = models.create_simple_mlp_model()
 
     # Partition the model - parameters  + state
     params, state = eqx.partition(model, eqx.is_inexact_array)

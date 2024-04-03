@@ -7,6 +7,7 @@ import equinox as eqx
 from functools import partial
 from metatopia import Domain, Problem
 
+
 ###############################################################################
 # Example problem factory
 ###############################################################################
@@ -25,9 +26,11 @@ def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
 
     return Problem(normals, forces, target_vf, domain, name="MBB_beam")
 
+
 ###############################################################################
 # Random boundary conditions
 ###############################################################################
+
 
 def random_nodes(n_samples: int, domain: Domain, p_edge: float,
                  key: jr.PRNGKey):
@@ -67,19 +70,20 @@ def random_nodes(n_samples: int, domain: Domain, p_edge: float,
     return random_coords
 
 
-def generate_random_2D_problem(domain: Domain, p_edge: float, key: jr.PRNGKey):
+def generate_random_2D_problem(domain: Domain, target_vf: float, p_edge: float,
+                               key: jr.PRNGKey):
     '''
     Generates a random problem with random supports and random point loads.
     '''
     Nx, Ny = domain.shape
-    
+
     normals = jnp.zeros((2, Nx + 1, Ny + 1))
     normals_x, normals_y = normals[0], normals[1]
 
     forces = jnp.zeros((2, Nx + 1, Ny + 1))
     forces_x, forces_y = forces[0], forces[1]
 
-    # Sample 3 nodes randomly - one for xy support, one for x or y support, 
+    # Sample 3 nodes randomly - one for xy support, one for x or y support,
     # and one for the load
     sampled_nodes = random_nodes(3, domain, p_edge, key=key)
 
@@ -101,14 +105,22 @@ def generate_random_2D_problem(domain: Domain, p_edge: float, key: jr.PRNGKey):
 
     angles = jnp.array([0, jnp.pi * 0.5, jnp.pi, 1.5 * jnp.pi])
     load_angles = jr.choice(key, angles, (), replace=False)
-    
+
     forces_x = forces_x.at[tuple(load_nodes.T)].set(jnp.cos(load_angles))
     forces_y = forces_y.at[tuple(load_nodes.T)].set(jnp.sin(load_angles))
-    
+
     normals = jnp.stack([normals_x, normals_y], axis=2)
     forces = jnp.stack([forces_x, forces_y], axis=2)
 
-    return normals, forces
+    return Problem(normals, forces, target_vf, domain)
+
+
+def generate_random_2D_problem_batch(batch_size: int, domain: Domain, target_vf: float,
+                                     p_edge: float,
+                                     key: jr.PRNGKey):
+    keys = jr.split(key, batch_size)
+    return jax.vmap(
+        partial(generate_random_2D_problem, domain, target_vf, p_edge))(keys)
 
 
 if __name__ == "__main__":
@@ -132,17 +144,15 @@ if __name__ == "__main__":
 
     # ax[0, 0].imshow(normals[0, 0])
     # ax[0, 0].set_title("Normals x")
-    
+
     # ax[0, 1].imshow(normals[0, 1])
     # ax[0, 1].set_title("Normals y")
 
     # ax[1, 0].imshow(forces[0, 0])
     # ax[1, 0].set_title("Forces x")
-    
+
     # ax[1, 1].imshow(forces[0, 1])
     # ax[1, 1].set_title("Forces y")
-    
+
     # plt.tight_layout()
     # plt.show()
-
-

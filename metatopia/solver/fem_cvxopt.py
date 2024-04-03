@@ -153,7 +153,15 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
     # Create the element stiffness matrix
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
-    def compliance_loss_cvxopt(x_np, freedofs, fixdofs, forces):
+    def compliance_loss_cvxopt(x_np, problem: Problem):
+        # # Ensure the input is numpy
+        problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
+        normals = problem.normals.flatten()
+        forces = problem.forces.flatten()
+
+        fixdofs = np.flatnonzero(normals.ravel())
+        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
         """Objective function (compliance) for topology optimization."""
         u = displace_cvxopt(
             x_np,
@@ -181,27 +189,15 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
 
         # """
 
-        # Map to numpy
-        problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
-        
-        # Preprocess the inputs
-        forces = problem.forces.flatten()
-        normals = problem.normals.flatten()
-
-        fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
-        freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
-
         @jax.custom_jvp
         def compliance_fn(x):
-
             def _compliance_loss(x):
-                return compliance_loss_cvxopt(x, freedofs, fixdofs,
-                                              forces).astype(x.dtype)
+                return compliance_loss_cvxopt(x, problem).astype(x.dtype)
 
             # Define the expected shape & dtype of output.
             result_shape_dtype = jax.ShapeDtypeStruct(
                 shape=jnp.broadcast_shapes(x.shape), dtype=x.dtype)
+
             return jax.pure_callback(_compliance_loss,
                                      result_shape_dtype,
                                      x,

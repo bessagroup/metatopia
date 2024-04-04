@@ -153,18 +153,20 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
     # Create the element stiffness matrix
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
-    def compliance_loss_cvxopt(x_np, problem: Problem):
+    def compliance_loss_cvxopt(x: jax.Array, normals: jax.Array, forces: jax.Array):
         # # Ensure the input is numpy
-        problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
-        normals = problem.normals.flatten()
-        forces = problem.forces.flatten()
+        # problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
+        # Flatten the inputs and convert to numpy
+        normals = np.ravel(normals)
+        forces = np.ravel(forces)
 
         fixdofs = np.flatnonzero(normals.ravel())
         alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
+
         """Objective function (compliance) for topology optimization."""
         u = displace_cvxopt(
-            x_np,
+            x,
             ke,
             forces,
             freedofs,
@@ -174,7 +176,7 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
             E_0=cfg.young,
         )
 
-        ce = compliance(x_np,
+        ce = compliance(x,
                         u,
                         ke,
                         penalty=cfg.penalty,
@@ -191,15 +193,15 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
 
         @jax.custom_jvp
         def compliance_fn(x):
-            def _compliance_loss(x):
-                return compliance_loss_cvxopt(x, problem).astype(x.dtype)
+            def _compliance_f_host(x):
+                return compliance_loss_cvxopt(x, problem.normals, problem.forces).astype(x.dtype)
 
             # Define the expected shape & dtype of output.
-            result_shape_dtype = jax.ShapeDtypeStruct(
+            result_shape_dtypes = jax.ShapeDtypeStruct(
                 shape=jnp.broadcast_shapes(x.shape), dtype=x.dtype)
 
-            return jax.pure_callback(_compliance_loss,
-                                     result_shape_dtype,
+            return jax.pure_callback(_compliance_f_host,
+                                     result_shape_dtypes,
                                      x,
                                      vectorized=True)
 

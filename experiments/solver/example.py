@@ -24,7 +24,9 @@ default_topopt_config = lambda: mtp.TopOptConfig(Nx=64,
                                                  penalty=3.0)
 
 
-def main(n_iters: int, batch_size: int, cfg: mtp.TopOptConfig = default_topopt_config()):
+def main(n_iters: int,
+         batch_size: int,
+         cfg: mtp.TopOptConfig = default_topopt_config()):
     # Problem setup
     key = jax.random.PRNGKey(42)
     domain = mtp.Domain(shape=(cfg.Ny, cfg.Nx))
@@ -66,45 +68,47 @@ def main(n_iters: int, batch_size: int, cfg: mtp.TopOptConfig = default_topopt_c
                                     rtol=1e-5,
                                     atol=1e-5,
                                     verbose=frozenset({"step", "loss"}))
-    
 
     def generate_design(model):
         rho = jax.vmap(model)(coords)
         rho = rho.reshape((cfg.Ny, cfg.Nx))
         rho = hoyer_filter(rho)
         return rho
-
+    
+    
     def optimise(problem):
         # Get loss function for current problem
         loss_fn = loss_getter(problem)
-
+        
         @jax.jit
         def design_loss(params, args):
             static = args
             model = eqx.combine(params, static)
             rho = generate_design(model)
-            loss = loss_fn(rho)
-            return loss
-
+            return loss_fn(rho)
+        
         sol = optx.minimise(fn=design_loss,
                             solver=optimizer,
                             y0=params,
                             args=static,
                             max_steps=n_iters,
                             throw=False)
+        
         return sol.value
 
     mtp.logger.info(f"Starting optimisation with {n_iters} iterations")
     # Time the optimisation
     t0 = time.time()
-    best_params = optimise(problem)
+    # best_params = jax.vmap(optimise)(problems)
+    best_param = optimise(problem)
     t1 = time.time()
     elapsed = t1 - t0
 
     mtp.logger.info(f"Optimisation time: {elapsed:.3f} seconds.")
-    mtp.logger.info(f"Average time per iteration: {(elapsed) / n_iters :.4f} seconds.", )
+    mtp.logger.info(
+        f"Average time per iteration: {(elapsed) / n_iters :.4f} seconds.", )
 
-    best_design = generate_design(eqx.combine(best_params, static))
+    best_design = generate_design(eqx.combine(best_param, static))
 
     # Plot the final design
     plot_design(best_design)

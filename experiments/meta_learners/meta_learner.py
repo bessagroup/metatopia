@@ -86,7 +86,7 @@ def main(cfg: LearnerConfig = default_cfg()):
     meta_opt = optax.adam(cfg.outer_lr)
 
     # Create the prediction model
-    model = models.create_simple_mlp_model()
+    model = models.get_simple_mlp_model()
 
     # Partition the model - parameters  + state
     params, state = eqx.partition(model, eqx.is_inexact_array)

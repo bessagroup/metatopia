@@ -148,12 +148,11 @@ def compliance(x_phys,
     return ce.T
 
 
-def setup_problem_solver_cvxopt(cfg: TopOptConfig):
-
+def setup_solver_cvxopt(cfg: TopOptConfig):
     # Create the element stiffness matrix
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
-    def compliance_loss_cvxopt(x, normals, forces):
+    def compliance_fn_cvxopt(x, normals, forces):
         # # Ensure the input is numpy
         # problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
         # Flatten the inputs and convert to numpy
@@ -162,7 +161,7 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
         fixdofs = np.flatnonzero(normals.ravel())
         alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
-        """Objective function (compliance) for topology optimization."""
+
         u = displace_cvxopt(
             x,
             ke,
@@ -183,63 +182,55 @@ def setup_problem_solver_cvxopt(cfg: TopOptConfig):
 
         return ce
 
-    def get_loss_fn(problem: Problem):
-        """
-        Returns JAX function for compliance,
-        supports jitting, and AD
+    @jax.custom_jvp
+    def compliance_fn(x, problem):
+        # This basically a complicated partial function
+        def _compliance_fn_host(x, normals, forces):
+            return compliance_fn_cvxopt(x, normals,
+                                            forces).astype(x.dtype)
 
-        # """
+        result_shape_dtypes = jax.ShapeDtypeStruct(
+            jnp.broadcast_shapes(x.shape), x.dtype)
 
-        @jax.custom_jvp
-        def compliance_fn(x):
-            # This basically a complicated partial function
-            def _compliance_f_host(x, normals, forces):
-                return compliance_loss_cvxopt(x,
-                                              normals,
-                                              forces).astype(x.dtype)
+        return jax.pure_callback(_compliance_fn_host,
+                                    result_shape_dtypes,
+                                    x,
+                                    problem.normals,
+                                    problem.forces,
+                                    vectorized=False)
 
-            # Define the expected shape & dtype of output.
-            result_shape_dtypes = jax.ShapeDtypeStruct(
-                shape=jnp.broadcast_shapes(x.shape), dtype=x.dtype)
+    @compliance_fn.defjvp
+    def f_jvp(primals, tangents):
+        (x, problem) = primals
+        (x_dot, p_dot) = tangents
+        ce = compliance_fn(x, problem) # Primal out
+        return ce, ce
 
-            return jax.pure_callback(_compliance_f_host,
-                                     result_shape_dtypes,
-                                     x, problem.normals, problem.forces,
-                                     vectorized=False)
+    # Variables aliases
+    E_min = cfg.young_min
+    E_0 = cfg.young
+    p = cfg.penalty
 
-        @compliance_fn.defjvp
-        def f_jvp(primals, tangents):
-            (x, ) = primals
-            (v, ) = tangents
-            ce = compliance_fn(x)
-            return ce, ce
+    simp = lambda x: E_min + x**(p) * (E_0 - E_min)
+    @jax.custom_vjp
+    def compliance_loss_jax(x, problem):
+        ce = compliance_fn(x, problem)
+        c = ce * simp(x) # SIMP law
+        return jnp.sum(c)
 
-        @jax.custom_vjp
-        def compliance_loss_jax(x):
-            ce = compliance_fn(x)
-            E_min = cfg.young_min
-            E_0 = cfg.young
-            p = cfg.penalty
-            c = ce * (E_min + x**(p) * (E_0 - E_min))
-            return jnp.sum(c)
+    def compliance_fwd(x, problem):
+        ce = compliance_fn(x, problem)
+        c = ce * simp(x)
+        return jnp.sum(c), (x, ce)
 
-        def compliance_fwd(x):
-            ce = compliance_fn(x)
-            E_min = cfg.young_min
-            E_0 = cfg.young
-            p = cfg.penalty
-            c = ce * (E_min + x**(p) * (E_0 - E_min))
-            return jnp.sum(c), (x, ce)
+    def compliance_bwd(res, g):
+        x, ce = res
+        E_min = cfg.young_min
+        E_0 = cfg.young
+        p = cfg.penalty
+        c = -ce * p * (x**(p - 1) * (E_0 - E_min))
+        # For problem, we have zero cotangents, 
+        return (c, None)
 
-        def compliance_bwd(res, g):
-            x, ce = res
-            E_min = cfg.young_min
-            E_0 = cfg.young
-            p = cfg.penalty
-            c = -ce * p * (x**(p - 1) * (E_0 - E_min))
-            return (c, )
-
-        compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)
-        return compliance_loss_jax
-
-    return get_loss_fn
+    compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)
+    return compliance_loss_jax

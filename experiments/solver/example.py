@@ -27,12 +27,8 @@ def main(n_iters: int,
          batch_size: int,
          cfg: mtp.TopOptConfig = default_topopt_config()):
     # Problem setup
-    key = jax.random.PRNGKey(42)
+    key = jax.random.PRNGKey(0)
     domain = mtp.Domain(shape=(cfg.Ny, cfg.Nx))
-
-    # Single problem
-    problem = mtp.problems.generate_random_2D_problem(domain, cfg.target_vf,
-                                                      10.0, key)
 
     # Multiple problems - for use with vmap
     problems = mtp.problems.generate_random_2D_problem_batch(
@@ -42,11 +38,11 @@ def main(n_iters: int,
     hoyer_filter = mtp.filters.get_hoyer_filter(cfg)
 
     # Set up the FEA solver
-    loss_getter = mtp.solver.setup_problem_solver_cvxopt(cfg)
+    solver = mtp.solver.setup_solver_cvxopt(cfg)
 
     # Set up the model for generating the design field
     model = mtp.models.Siren(in_features=2,
-                             hidden_features=128,
+                             hidden_features=256,
                              hidden_layers=4,
                              out_features=1,
                              outermost_linear=True,
@@ -57,33 +53,35 @@ def main(n_iters: int,
 
     # Establish the coordinates for evaluation
     # NOTE: This could go into domain definition/ separate function
-    coords = jnp.meshgrid(jnp.linspace(0, 1, cfg.Nx),
-                          jnp.linspace(0, 1, cfg.Ny))
-    coords = jnp.stack(coords, axis=-1)
-    coords = coords.reshape(-1, 2)
+    def get_grid_coords(shape):
+        Nx, Ny = shape
+        coords = jnp.meshgrid(jnp.linspace(0, 1, Nx),
+                            jnp.linspace(0, 1, Ny))
+        coords = jnp.stack(coords, axis=-1)
+        coords = coords.reshape(-1, 2)
+        return coords
+    
+    coords = get_grid_coords((cfg.Nx, cfg.Ny))
 
     # Define the optimizer (common to all problems)
     optimizer = optx.OptaxMinimiser(optax.adam(1e-4),
                                     rtol=1e-5,
                                     atol=1e-5)
-                                    
-    def generate_design(model):
-        rho = jax.vmap(model)(coords)
-        rho = rho.reshape((cfg.Ny, cfg.Nx))
-        rho = hoyer_filter(rho)
+
+    @jax.jit                               
+    def generate_design(model, coords):
+        rho = hoyer_filter(jax.vmap(model)(coords))
         return rho
+
     
     def optimise(init_params, problem):
-        # NOTE [Igor]: If we manage to the loss_fn outside of this loop, we can
-        # make the vmapped evaluation super quick
-        # for 100 iters, and batch size 5, outside would take 0.018s, inside 0.068s - huge difference! 
-        loss_fn = loss_getter(problem)
-
         def design_loss(params, args):
             static = args
             model = eqx.combine(params, static)
-            rho = generate_design(model)
-            return loss_fn(rho)
+            rho = generate_design(model, coords)
+            # NOTE: The reshaping should happen inside the loss fn
+            rho = rho.reshape(cfg.Ny, cfg.Nx)
+            return solver(rho, problem)
 
         sol = optx.minimise(fn=design_loss,
                             solver=optimizer,
@@ -114,19 +112,19 @@ def main(n_iters: int,
     def tree_mean(tree, axis=0):
         return jax.tree_util.tree_map(lambda g: g.mean(axis=axis), tree)
     
-    # Let's see what average parameters look like
+    # Evalaute the average design on a finer grid
     avg_params = tree_mean(best_params)
-    avg_design = generate_design(eqx.combine(avg_params, static))
+    fine_resolution = 10
+    fine_shape = (fine_resolution * cfg.Nx, fine_resolution * cfg.Ny)
+    fine_grid = get_grid_coords(fine_shape)
+    avg_design = generate_design(eqx.combine(avg_params, static), fine_grid).reshape(fine_shape)
 
-    # best_design = generate_design(eqx.combine(best_param, static))
-
-    # Plot the final design
     plot_design(avg_design)
 
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 100
-    batch_size = 5
+    n_iters = 500
+    batch_size = 1
 
     main(n_iters, batch_size)

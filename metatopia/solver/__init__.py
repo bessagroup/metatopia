@@ -1,1 +1,1 @@
-from .fem_cvxopt import setup_problem_solver_cvxopt
+from .fem_cvxopt import setup_solver_cvxopt

@@ -1,4 +1,7 @@
 from .__version__ import __version__
+from ._src.base import (Domain, 
+                        Problem,
+                        TopOptConfig)
 from ._src.logger import logger
 import jax
 
@@ -7,5 +10,4 @@ logger.info(f"Running version {__version__} on the {_backend.upper()}.")
 del _backend
 
 # Import the core functionality
-from .dataset import generate_sinusoids, generate_sin_tasks
-from .models import create_simple_mlp_model
+from . import problems as problems, filters as filters, solver as solver, models as models

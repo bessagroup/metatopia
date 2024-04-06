@@ -8,7 +8,7 @@ import time
 import matplotlib.pyplot as plt
 from functools import partial
 
-from plot_utils import plot_design
+from plot_utils import plot_design, plot_designs
 from typing import NamedTuple
 
 jax.config.update("jax_enable_x64", True)
@@ -21,7 +21,10 @@ default_topopt_config = lambda: mtp.TopOptConfig(Nx=64,
                                                  young=1.0,
                                                  poisson=0.3,
                                                  young_min=1e-9,
-                                                 penalty=3.0)
+                                                 penalty=3.0,
+                                                 eta=0.5,
+                                                 beta=0.1,
+                                                 r_min=2)
 
 
 def main(n_iters: int,
@@ -37,9 +40,9 @@ def main(n_iters: int,
     problems = mtp.problems.generate_random_2D_problem_batch(
         batch_size, domain, cfg.target_vf, 10.0, data_key)
 
-    # Hoyer filter
+    # Set up filters
     hoyer_filter = mtp.filters.get_hoyer_filter(cfg)
-
+    cone_filter = mtp.filters.get_cone_filter(cfg)
     # Set up the FEA solver
     solver = mtp.solver.setup_solver_cvxopt(cfg)
 
@@ -66,48 +69,40 @@ def main(n_iters: int,
 
     coords = get_grid_coords((cfg.Nx, cfg.Ny))
 
-    # rho_init = jax.vmap(model)(coords)
-    # import seaborn as sns
-    # import matplotlib.pyplot as plt
-    # fig, ax = plt.subplots(1, )
-
-    # sns.histplot(rho_init,
-    #              color='blue',
-    #              label='Activation distribution',
-    #              alpha=0.75,
-    #              bins=30,
-    #              ax=ax)
-    # plt.show()
-
-    # plot_design(rho_init.reshape(cfg.Ny, cfg.Nx))
-
+    rho_ref = cfg.target_vf * jnp.ones((cfg.Nx, cfg.Ny))
+    
     # Define the optimizer (common to all problems)
     optimizer = optx.OptaxMinimiser(optax.adam(1e-4), rtol=1e-5, atol=1e-5)
 
     def generate_design(model, coords):
-        rho = hoyer_filter(jax.vmap(model)(coords))
+        rho = jax.vmap(model)(coords)
+        rho = hoyer_filter(rho)
+        rho = cone_filter(rho)
         return rho
     
+    @jax.jit
     def optimise(init_params, problem):
-        @jax.jit
+        compliance_ref = solver(rho_ref, problem)
+
         def design_loss(params, args):
             static = args
             model = eqx.combine(params, static)
             rho = generate_design(model, coords)
-            # NOTE: The reshaping should happen inside the loss fn
+            
+            # NOTE: The reshaping should happen inside the solver!
             rho = rho.reshape(cfg.Nx, cfg.Ny)
-            discreteness = jnp.mean(4*rho*(1 - rho))
-            compliance = solver(rho, problem) 
+            compliance = solver(rho, problem)/compliance_ref 
 
-            return (compliance + 1) * discreteness
+            return compliance, compliance 
 
         sol = optx.minimise(fn=design_loss,
                             solver=optimizer,
                             y0=init_params,
                             args=static,
+                            has_aux=True,
                             max_steps=n_iters,
                             throw=False)
-        return sol.value
+        return sol.value, sol.aux
 
     mtp.logger.info(
         f"Starting optimisation with {n_iters} iterations and batch size {batch_size}."
@@ -115,7 +110,7 @@ def main(n_iters: int,
 
     # Time the optimisation
     t0 = time.time()
-    best_params = jax.vmap(optimise, in_axes=(None, 0))(init_params, problems)
+    best_params, compliances = jax.vmap(optimise, in_axes=(None, 0))(init_params, problems)
     # best_params = optimise(init_params, problems)
 
     # best_param = optimise(params, problem)
@@ -124,29 +119,29 @@ def main(n_iters: int,
 
     mtp.logger.info(f"Optimisation time: {elapsed:.3f} seconds.")
     mtp.logger.info(
-        f"Average time per iteration: {(elapsed) / (n_iters * batch_size) :.4f} seconds.",
+        f"Average time per iteration: {(elapsed) / (n_iters * batch_size) :.3f} seconds.",
     )
+    
+    def generate_design_post(params, coords):
+        model = eqx.combine(params, static)
+        rho = jax.vmap(model)(coords)
+        rho = hoyer_filter(rho)
+        rho = cone_filter(rho)
+        return rho
 
-    def tree_mean(tree, axis=0):
-        return jax.tree_util.tree_map(lambda g: g.mean(axis=axis), tree)
-
-    # Evalaute the average design on a finer grid
-    avg_params = tree_mean(best_params)
-    fine_resolution = 10
+    fine_resolution = 1
     fine_shape = (fine_resolution * cfg.Nx, fine_resolution * cfg.Ny)
     fine_grid = get_grid_coords(fine_shape)
-    avg_design = generate_design(eqx.combine(avg_params, static),
-                                 fine_grid).reshape(fine_shape)
 
-    mtp.logger.info(f"Final volume fraction: {avg_design.mean():.4f}")
+    designs = jax.vmap(generate_design_post, in_axes=(0, None))(best_params, fine_grid)
 
-    plot_design(avg_design)
+    plot_designs(designs.reshape(batch_size, fine_shape[0], fine_shape[1]), compliances)
 
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 500
-    batch_size = 1
-    key = jax.random.PRNGKey(23)
+    n_iters = 200
+    batch_size = 3
+    key = jax.random.PRNGKey(0)
 
     main(n_iters, batch_size, key)

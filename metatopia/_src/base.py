@@ -5,7 +5,6 @@ from typing import NamedTuple, Tuple
 import equinox as eqx
 import jax
 
-
 class TopOptConfig(NamedTuple):
     Nx: int
     Ny: int
@@ -14,6 +13,9 @@ class TopOptConfig(NamedTuple):
     poisson: float
     penalty: float
     young_min: float
+    eta: float
+    beta: float
+    r_min: int
 
 
 class Domain(NamedTuple):

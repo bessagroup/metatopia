@@ -1,43 +1,53 @@
 from functools import partial
 import jax
 import jax.numpy as jnp
-#import numpy as onp
-#import jax.scipy as jsp
+import numpy as np
+
+import jax.scipy.signal as jsps
 import optimistix as optx
+from typing import Tuple
 
 
 def get_hoyer_filter(cfg):
     # Adjusts the filter to the TopOptConfig
-    hoyer_filter_fn = partial(hoyer_volume_enforcing_filter,
+    return partial(hoyer_volume_enforcing_filter,
                               target_vf=cfg.target_vf)
-    return hoyer_filter_fn
+
+def get_xu_filter(cfg):
+    return partial(xu_heaviside_filter, beta=cfg.beta, eta=cfg.eta)
+
+def get_cone_filter(cfg):
+    return partial(cone_filter, shape=(cfg.Nx, cfg.Ny), r_min=cfg.r_min)
+
+def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):
+    design = (jnp.tanh(beta * eta) + jnp.tanh(beta * (design - eta))) / (
+        jnp.tanh(beta * eta) + jnp.tanh(beta * (1 - eta)))
+    return design
+
+def cone_filter(
+    design: jax.Array,
+    shape: Tuple,
+    r_min: float) -> jax.Array:
+
+    # Reshape to the actual design shape
+    design = design.reshape(shape)
+
+    # Prepare the filtering window
+    range_ = np.arange(-np.ceil(r_min) + 1, np.ceil(r_min))
+    dx, dy = np.meshgrid(range_, range_)
+    window = np.maximum(0, r_min - np.sqrt(dx**2 + dy**2))
+
+    weights = jsps.convolve(np.ones(shape), window, mode="same")   
+    filtered_design = jsps.convolve(design, window, mode="same") / weights
+
+    return filtered_design.ravel()
 
 
 def hoyer_volume_enforcing_filter(
     design: jax.Array,
     target_vf: float,
 ) -> jax.Array:
-    
-    """Volume enforcing filter from "Neural reparameterization
-    improves structural optimization" by Hoyer et al. See:
-    https://arxiv.org/abs/1909.04240.
-
-    The filter is applied to the design array in-place and projects the
-    input design to a design that meets the target volume fraction.
-
-    Parameters
-    ----------
-    design : jax.Array
-        Input design (density field).
-    target_vf : float
-        Target volume fraction to enforce on the design.
-
-    Returns
-    -------
-    jax.Array
-        Filtered design.
-    """
-    # NOTE: Heuristic bounds seem to perform very well here but should
+     # NOTE: Heuristic bounds seem to perform very well here but should
     # be investigated further
 
     def logit(p):
@@ -53,8 +63,8 @@ def hoyer_volume_enforcing_filter(
     # NOTE [Igor]: Heuristic bounds worked very well for me here
     # TODO [Igor]: Need to handle masking better
 
-    lb = -100.0
-    ub = 100.0
+    lb = -1000.0
+    ub = 1000.0
 
     def transform_design(design, b):
         # Sigmoidal transform

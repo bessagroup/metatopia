@@ -1,10 +1,16 @@
 import equinox as eqx
 import jax.random as jr
 import jax.numpy as jnp
+import jax
 
-from typing import List
+import math
 
-# TODO: Add Siren's custom init
+from typing import List, Callable
+
+
+###############################################################################
+# Sine layer definition with custom init
+###############################################################################
 class SineLayer(eqx.Module):
     omega_0: float
     is_first: bool
@@ -17,48 +23,38 @@ class SineLayer(eqx.Module):
                  bias=True,
                  is_first=False,
                  omega_0=30.0,
-                 key=jr.PRNGKey(0)):
+                 *,
+                 key):
 
         self.omega_0 = omega_0
         self.is_first = is_first
-
         self.in_features = in_features
+
         self.linear = eqx.nn.Linear(in_features, out_features, bias, key=key)
 
     def __call__(self, x):
         return jnp.sin(self.omega_0 * self.linear(x))
 
 
+###############################################################################
+# Siren definition
+###############################################################################
 class Siren(eqx.Module):
     layers: List
+    omega_0: float
 
     def __init__(self,
-                 in_features,
-                 hidden_features,
-                 hidden_layers,
-                 out_features,
-                 outermost_linear=False,
-                 omega_0=30.0,
-                 key=jr.PRNGKey(0)):
-        """_summary_
+                 in_features: int,
+                 hidden_features: int,
+                 hidden_layers: int,
+                 out_features: int,
+                 outermost_linear: bool = False,
+                 omega_0: float = 30.0,
+                 *,
+                 key: jr.PRNGKey):
 
-        Parameters
-        ----------
-        in_features : _type_
-            _description_
-        hidden_features : _type_
-            _description_
-        hidden_layers : _type_
-            _description_
-        out_features : _type_
-            _description_
-        outermost_linear : bool, optional
-            _description_, by default False
-        first_omega_0 : int, optional
-            _description_, by default 30
-        hidden_omega_0 : _type_, optional
-            _description_, by default 30.
-        """
+        # Store the omega_0 value
+        self.omega_0 = omega_0
         # First layer
         keys = jr.split(key, hidden_layers + 2)
         self.layers = []
@@ -94,15 +90,86 @@ class Siren(eqx.Module):
     def __call__(self, x):
         for layer in self.layers[:-1]:
             x = layer(x)  # Note: Activations are already included
+        # Gradient boosting?
         return self.layers[-1](x)
 
-def create_simple_mlp_model(key: jr.PRNGKey = jr.PRNGKey(0)):
-    model = eqx.nn.MLP(in_size=1,
-                        out_size=1,
-                        width_size=40,
-                        depth=2,
-                        key=key,)
+
+###############################################################################
+# Siren initialization utils
+###############################################################################
+
+
+def get_siren_weight_init_fn(omega_0: float):
+
+    def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
+        out, in_ = weight.shape
+        lim = 1. / in_ if is_first else math.sqrt(6. / in_) / omega_0
+        return jax.random.uniform(key,
+                                  (out, in_),
+                                  weight.dtype,
+                                  minval=-lim,
+                                  maxval=lim)
+
+    return siren_weight_init
+
+def init_siren(model: Siren, *, key):
+    is_linear = lambda x: isinstance(x, eqx.nn.Linear)
+    get_weights = lambda m: [
+        x.weight for x in jax.tree_util.tree_leaves(m, is_leaf=is_linear)
+        if is_linear(x)
+    ]
+
+    weights = get_weights(model)
+
+    siren_weight_init = get_siren_weight_init_fn(model.omega_0)
+    is_firsts = [True] + [False] * (len(weights) - 1)
+
+    wkey, bkey = jr.split(key)
+    wkeys = jr.split(wkey, len(weights))
+
+    new_weights = [
+        siren_weight_init(weight, subkey, is_first)
+        for weight, subkey, is_first in zip(weights, wkeys, is_firsts)
+    ]
+
+    init_model = eqx.tree_at(get_weights, model, new_weights)
+    return init_model
+
+
+###############################################################################
+# Function to get an initialized Siren model
+###############################################################################
+
+
+def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
+                    out_features: int, outermost_linear: bool, omega_0: float,
+                    *, key: jr.PRNGKey):
+    # Split the key
+    model = Siren(in_features=in_features,
+                  hidden_features=hidden_features,
+                  hidden_layers=hidden_layers,
+                  out_features=out_features,
+                  outermost_linear=outermost_linear,
+                  omega_0=omega_0,
+                  key=key)
+
+    # NOTE: This will return the initialized model
+    return init_siren(model, key=key)
+
+    # return model
+
+
+###############################################################################
+# Simple MLP used in the sinusoidal regression tasks
+###############################################################################
+
+def get_simple_mlp_model(key: jr.PRNGKey):
+    model = eqx.nn.MLP(
+        in_size=1,
+        out_size=1,
+        width_size=40,
+        depth=2,
+        key=key,
+    )
     return model
-
-
 

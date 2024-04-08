@@ -17,8 +17,6 @@ class TopOptConfig(NamedTuple):
     poisson: float
     penalty: float
     young_min: float
-    eta: float
-    beta: float
     r_min: int
 
 class LearnerConfig(NamedTuple):
@@ -30,8 +28,6 @@ class LearnerConfig(NamedTuple):
 
 class DatasetConfig(NamedTuple):
     batch_size: int
-    n_points: int
-    generator_fn: Callable
 
 
 class Domain(NamedTuple):
@@ -57,11 +53,11 @@ class TaskGenerator(eqx.Module):
     Generates a batch of tasks for the meta-learner to train on.
     """
     batch_size: int
-    n_points: int
-    generator_fn: Callable
+    generator_fn: Callable 
+    # generator function must have a signature (batch_size, key) -> jax.Array
 
     def __call__(self, key: jr.PRNGKey):
-        return self.generator_fn(self.batch_size, self.n_points, key=key)
+        return self.generator_fn(self.batch_size, key=key)
 
 
 

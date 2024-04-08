@@ -8,7 +8,7 @@ import time
 import matplotlib.pyplot as plt
 from functools import partial
 
-from plot_utils import plot_design, plot_designs
+from metatopia.utils import plot_designs
 from typing import NamedTuple
 
 jax.config.update("jax_enable_x64", True)
@@ -22,8 +22,6 @@ default_topopt_config = lambda: mtp.TopOptConfig(Nx=64,
                                                  poisson=0.3,
                                                  young_min=1e-9,
                                                  penalty=3.0,
-                                                 eta=0.5,
-                                                 beta=0.1,
                                                  r_min=2)
 
 
@@ -76,8 +74,9 @@ def main(n_iters: int,
 
     def generate_design(model, coords):
         rho = jax.vmap(model)(coords)
-        rho = hoyer_filter(rho)
         rho = cone_filter(rho)
+        rho = hoyer_filter(rho)
+        
         return rho
     
     @jax.jit
@@ -125,8 +124,9 @@ def main(n_iters: int,
     def generate_design_post(params, coords):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(coords)
-        rho = hoyer_filter(rho)
         rho = cone_filter(rho)
+        rho = hoyer_filter(rho)
+        
         return rho
 
     fine_resolution = 1
@@ -140,7 +140,7 @@ def main(n_iters: int,
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 500
+    n_iters = 10
     batch_size = 3
     key = jax.random.PRNGKey(0)
 

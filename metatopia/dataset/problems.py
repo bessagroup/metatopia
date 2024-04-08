@@ -7,10 +7,10 @@ import equinox as eqx
 from functools import partial
 from metatopia import Domain, Problem
 
-
 ###############################################################################
 # Example problem factory
 ###############################################################################
+
 
 def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
     """Textbook beam example."""
@@ -116,12 +116,34 @@ def generate_random_2D_problem(domain: Domain, target_vf: float, p_edge: float,
     return Problem(normals, forces, target_vf, domain)
 
 
-def generate_random_2D_problem_batch(batch_size: int, domain: Domain, target_vf: float,
-                                     p_edge: float,
+def generate_random_2D_problem_batch(batch_size: int, domain: Domain,
+                                     target_vf: float, p_edge: float, *,
                                      key: jr.PRNGKey):
     keys = jr.split(key, batch_size)
     return jax.vmap(
         partial(generate_random_2D_problem, domain, target_vf, p_edge))(keys)
+
+
+def get_2D_problem_generator_fn(domain: Domain, target_vf: float,
+                                p_edge: float):
+
+    single_generator = partial(generate_random_2D_problem_batch,
+                               domain=domain,
+                               target_vf=target_vf,
+                               p_edge=p_edge)
+
+    # Here, we need to generate train and test tasks
+    # We can use the same generator for both but we need to split the key
+
+    def generator_fn(batch_size: int, key: jr.PRNGKey):
+        # Split half-half for meta-train and meta-test
+        train_key, test_key = jr.split(key, 2)
+        meta_train = single_generator(batch_size, key=train_key)
+        meta_test = single_generator(batch_size, key=test_key)
+
+        return meta_train, meta_test
+
+    return generator_fn
 
 
 if __name__ == "__main__":

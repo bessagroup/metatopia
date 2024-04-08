@@ -5,7 +5,7 @@ import jax.random as jr
 import jax
 from jaxtyping import PyTree
 from typing import NamedTuple, Callable
-
+from functools import partial
 import metatopia as mtp
 from abc import abstractmethod
 
@@ -47,7 +47,6 @@ if __name__ == "__main__":
 
     def default_dataset_cfg():
         return mtp.DatasetConfig(batch_size=10,
-                                n_points=10,
                                 generator_fn=generate_sin_tasks)
 
 
@@ -71,8 +70,7 @@ if __name__ == "__main__":
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,
-                                       n_points=dataset_cfg.n_points,
-                                       generator_fn=generate_sin_tasks)
+                                       generator_fn=partial(generate_sin_tasks, num_points=10))
 
     learner = Reptile(model=model,
                       inner_loss_fn=inner_loss,

@@ -24,7 +24,7 @@ jax.config.update("jax_enable_x64", True)
 # Local imports
 from metatopia import logger, models
 from dataset import generate_sin_tasks, generate_sinusoids
-from tree_utils import tree_add_scalar_mul, tree_l2_norm, tree_mean
+from metatopia.utils.tree_utils import tree_add_scalar_mul, tree_l2_norm, tree_mean
 from plot_utils import plot_sinusoid_validation, plot_meta_losses
 from typing import NamedTuple
 
@@ -292,8 +292,6 @@ def main(cfg: LearnerConfig = default_cfg()):
 
     Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
                                                          state, X)
-
-    # Calculate the average loss on regression task
 
     # The overall performance should be judged by the performance on the
 

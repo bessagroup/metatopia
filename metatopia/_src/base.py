@@ -1,9 +1,10 @@
 """
 Base class definitions.
 """
-from typing import NamedTuple, Tuple
+from typing import NamedTuple, Tuple, Callable
 import equinox as eqx
 import jax
+import jax.random as jr
 
 class TopOptConfig(NamedTuple):
     Nx: int
@@ -34,4 +35,16 @@ class Problem(eqx.Module):
     target_vf: float
     domain: Domain
     name: str | None = None
+
+
+class TaskGenerator(eqx.Module):
+    """
+    Generates a batch of tasks for the meta-learner to train on.
+    """
+    batch_size: int
+    n_points: int
+    generator_fn: Callable
+
+    def __call__(self, key: jr.PRNGKey):
+        return self.generator_fn(self.batch_size, self.n_points, key=key)
 

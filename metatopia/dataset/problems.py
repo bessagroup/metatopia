@@ -11,6 +11,7 @@ from metatopia import Domain, Problem
 ###############################################################################
 # Example problem factory
 ###############################################################################
+
 def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
     """Textbook beam example."""
     X, Y = 0, 1

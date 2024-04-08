@@ -50,7 +50,7 @@ def default_cfg():
         outer_lr=1e-3,
         inner_steps=2,
         inner_steps_val=2,
-        outer_steps=4_000,
+        outer_steps=5_000,
         batch_size=10,
         batch_size_val=100,
         n_points=10,
@@ -86,7 +86,7 @@ def main(cfg: LearnerConfig = default_cfg()):
     meta_opt = optax.adam(cfg.outer_lr)
 
     # Create the prediction model
-    model = models.get_simple_mlp_model()
+    model = models.get_simple_mlp_model(key=jr.PRNGKey(0))
 
     # Partition the model - parameters  + state
     params, state = eqx.partition(model, eqx.is_inexact_array)
@@ -176,7 +176,7 @@ def main(cfg: LearnerConfig = default_cfg()):
         return meta_loss, meta_grad
 
     @jax.jit
-    def maml_outer_step_fn(carry, _):
+    def maml_update_fn(carry, _):
         # Written to be compatible with jax.lax.scan
         meta_params, meta_opt_state, key = carry
         # Split the key
@@ -197,7 +197,7 @@ def main(cfg: LearnerConfig = default_cfg()):
         # Return the updated meta-parameters and key, and corresponding losses
         return (meta_params, meta_opt_state, key), meta_loss
 
-    def reptile_outer_step_fn(carry, _):
+    def reptile_update_fn(carry, _):
         # Written to be compatible with jax.lax.scan
         meta_params, meta_opt_state, key = carry
         # Split the key
@@ -233,8 +233,8 @@ def main(cfg: LearnerConfig = default_cfg()):
 
     def update_fn_from_algo_name(algo_name: str):
         available_algos = {
-            "MAML": maml_outer_step_fn,
-            "Reptile": reptile_outer_step_fn
+            "MAML": maml_update_fn,
+            "Reptile": reptile_update_fn
         }
 
         if algo_name in available_algos:
@@ -248,7 +248,7 @@ def main(cfg: LearnerConfig = default_cfg()):
     # Training loop
     ###########################################################################
     # Initialize the random key
-    key = jr.PRNGKey(2)
+    key = jr.PRNGKey(0)
 
     # Initialize the optimizer state
     meta_opt_state = meta_opt.init(params)

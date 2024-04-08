@@ -37,7 +37,7 @@ def main(n_iters: int,
     domain = mtp.Domain(shape=(cfg.Ny, cfg.Nx))
 
     # Multiple problems - for use with vmap
-    problems = mtp.problems.generate_random_2D_problem_batch(
+    problems = mtp.dataset.generate_random_2D_problem_batch(
         batch_size, domain, cfg.target_vf, 10.0, data_key)
 
     # Set up filters
@@ -140,7 +140,7 @@ def main(n_iters: int,
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 200
+    n_iters = 500
     batch_size = 3
     key = jax.random.PRNGKey(0)
 

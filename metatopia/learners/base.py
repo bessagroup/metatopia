@@ -7,7 +7,7 @@ from jaxtyping import PyTree
 from typing import NamedTuple, Callable
 
 import metatopia as mtp
-from metatopia.utils import tree_mean, tree_add_scalar_mul
+from metatopia.utils import tree_mean
 from abc import abstractmethod
 
 import optax
@@ -21,12 +21,20 @@ class AbstractMetaLearner(eqx.Module):
     outer_loss_fn: Callable
     task_generator: mtp.TaskGenerator
     learner_cfg: mtp.LearnerConfig
+    log_every_n: int | None
 
     params: PyTree
     static: PyTree
 
-    def __init__(self, model, inner_opt, meta_opt, inner_loss_fn,
-                 outer_loss_fn, task_generator, learner_cfg):
+    def __init__(self,
+                 model,
+                 inner_opt,
+                 meta_opt,
+                 inner_loss_fn,
+                 outer_loss_fn,
+                 task_generator,
+                 learner_cfg,
+                 log_every_n=None):
 
         self.inner_opt = inner_opt
         self.meta_opt = meta_opt
@@ -34,6 +42,7 @@ class AbstractMetaLearner(eqx.Module):
         self.outer_loss_fn = outer_loss_fn
         self.task_generator = task_generator
         self.learner_cfg = learner_cfg
+        self.log_every_n = log_every_n
 
         # Partition the predictive model into a set of parameters, and static arguments
         self.params, self.static = eqx.partition(model, eqx.is_inexact_array)
@@ -120,6 +129,7 @@ class AbstractMetaLearner(eqx.Module):
 
         meta_loss, meta_grad = jax.value_and_grad(task_rollout_and_eval)(
             meta_params)
+
         return meta_loss, meta_grad
 
     def multi_task_loss_and_grad(self, meta_params, batch):
@@ -150,13 +160,11 @@ class AbstractMetaLearner(eqx.Module):
         update_fn = self.get_update_fn()
         meta_opt_state = self.meta_opt.init(self.params)
 
-        # Training loop
-        (meta_params, meta_opt_state,
+        (n_steps, meta_params, meta_opt_state,
          key), meta_losses = jax.lax.scan(update_fn,
-                                          init=(self.params, meta_opt_state,
+                                          init=(0, self.params, meta_opt_state,
                                                 key),
                                           xs=None,
                                           length=self.learner_cfg.outer_steps)
-        # Return the final model and losses
-        meta_model = eqx.combine(meta_params, self.static)
-        return meta_model, meta_losses
+
+        return meta_params, meta_losses

@@ -12,7 +12,7 @@ from abc import abstractmethod
 import optax
 import optimistix as optx
 import inspect
-from metatopia.utils.tree_utils import tree_mean, tree_add_scalar_mul, tree_l2_norm
+from metatopia.utils import tree_mean, tree_add_scalar_mul, tree_l2_norm, plot_meta_losses
 from dataset import generate_sin_tasks
 import time
 
@@ -46,9 +46,7 @@ def outer_loss(model_params, args):
 if __name__ == "__main__":
 
     def default_dataset_cfg():
-        return mtp.DatasetConfig(batch_size=10,
-                                generator_fn=generate_sin_tasks)
-
+        return mtp.DatasetConfig(batch_size=10)
 
     def default_learner_cfg():
         return mtp.LearnerConfig(
@@ -70,7 +68,8 @@ if __name__ == "__main__":
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,
-                                       generator_fn=partial(generate_sin_tasks, num_points=10))
+                                       generator_fn=partial(generate_sin_tasks,
+                                                            num_points=10))
 
     learner = Reptile(model=model,
                       inner_loss_fn=inner_loss,
@@ -78,19 +77,18 @@ if __name__ == "__main__":
                       inner_opt=inner_opt,
                       task_generator=task_generator,
                       meta_opt=meta_opt,
-                      learner_cfg=learner_cfg)
+                      learner_cfg=learner_cfg,
+                      log_every_n=10)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
-    learned_model, losses = learner(key)
+    meta_params, meta_losses = learner(key)
     t1 = time.time()
     elapsed = t1 - t0
 
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     # For validation:
-    
-    from plot_utils import plot_meta_losses
-    plot_meta_losses(losses)
+    plot_meta_losses(meta_losses)

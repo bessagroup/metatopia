@@ -1,8 +1,7 @@
 import equinox as eqx
 import jax.random as jr
 from .base import AbstractMetaLearner
-
-from metatopia.utils import tree_mean, tree_add_scalar_mul
+from metatopia.utils import tree_mean, tree_add_scalar_mul, verbose_print
 
 
 class Reptile(AbstractMetaLearner):
@@ -11,7 +10,7 @@ class Reptile(AbstractMetaLearner):
 
         def update_fn(carry, _):
             # Written to be compatible with jax.lax.scan
-            meta_params, meta_opt_state, key = carry
+            n_steps, meta_params, meta_opt_state, key = carry
             # Split the key
             key, _ = jr.split(key, 2)
 
@@ -34,6 +33,10 @@ class Reptile(AbstractMetaLearner):
             # Apply the update
             meta_params = eqx.apply_updates(meta_params, updates)
 
-            return (meta_params, meta_opt_state, key), meta_loss
+            if self.log_every_n is not None:
+                verbose_print(n_steps, meta_loss, self.learner_cfg.outer_steps,
+                              self.log_every_n)
+
+            return (n_steps + 1, meta_params, meta_opt_state, key), meta_loss
 
         return update_fn

@@ -1,12 +1,16 @@
 import equinox as eqx
 import jax.random as jr
 from .base import AbstractMetaLearner
+from metatopia.utils import verbose_print
+
 
 class MAML(AbstractMetaLearner):
+
     def get_update_fn(self):
+
         def update_fn(carry, _):
             # Written to be compatible with jax.lax.scan
-            meta_params, meta_opt_state, key = carry
+            n_steps, meta_params, meta_opt_state, key = carry
             # Split the key
             key, _ = jr.split(key, 2)
 
@@ -24,7 +28,11 @@ class MAML(AbstractMetaLearner):
             # Apply the update
             meta_params = eqx.apply_updates(meta_params, updates)
 
+            if self.log_every_n is not None:
+                verbose_print(n_steps, meta_loss, self.learner_cfg.outer_steps,
+                              self.log_every_n)
+
             # Return the updated meta-parameters and key, and corresponding losses
-            return (meta_params, meta_opt_state, key), meta_loss
+            return (n_steps + 1, meta_params, meta_opt_state, key), meta_loss
 
         return update_fn

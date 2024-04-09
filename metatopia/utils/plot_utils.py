@@ -3,6 +3,7 @@ import numpy as np
 
 import seaborn as sns
 import pandas as pd
+import metatopia as mtp
 
 sns.set_style("ticks")
 sns.set_context("paper")
@@ -56,20 +57,24 @@ def plot_sinusoid_validation(X,
     plt.show()
 
 
-def plot_meta_losses(meta_losses, window_size=50):
-    # Calculate moving average
-    moving_avg = np.convolve(meta_losses,
-                             np.ones(window_size) / window_size,
-                             mode='valid')
-
+def plot_meta_losses(meta_losses, window_size=10):
+    # Only plot the moving average if meta_losses exceed the window size
     plt.figure(figsize=(8, 5))
     plt.plot(meta_losses, label="Meta-losses", linewidth=1, alpha=0.5)
-    plt.plot(np.arange(window_size - 1, len(meta_losses)),
-             moving_avg,
-             label=f"Moving average (window size: {window_size})",
-             linewidth=2)
+    if len(meta_losses) >= 2 * window_size:
+        # Calculate moving average
+        moving_avg = np.convolve(meta_losses,
+                                np.ones(window_size) / window_size,
+                                mode='valid')
+    
+        plt.plot(np.arange(window_size - 1, len(meta_losses)),
+                moving_avg,
+                label=f"Moving average (window size: {window_size})",
+                linewidth=2)
     plt.xlim(0, len(meta_losses))
     plt.title("Evolution of meta-losses", fontsize=14)
+    plt.xlabel("Outer loop iteration")
+    plt.ylabel("Meta-loss")
     plt.legend()
     plt.show()
 
@@ -85,10 +90,13 @@ def plot_design(design):
     plt.show()
 
 
-def plot_designs(designs, compliances):
+def plot_designs(designs, compliances=None):
     # Create a DataFrame just to define the FacetGrid structure
     df = pd.DataFrame({'Design': range(len(designs))})
     cmap = sns.color_palette("Grays", as_cmap=True)
+
+    if compliances is None:
+        compliances = [np.nan for _ in designs]
 
     # Define a simple plotting function for heatmaps
     def heatmap(data, color, **kwargs):

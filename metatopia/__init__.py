@@ -1,6 +1,5 @@
 from .__version__ import __version__
 from ._src.base import (
-    Domain,
     Problem,
     TopOptConfig,
     DatasetConfig,

@@ -1,0 +1,22 @@
+# Main configuration file for the meta_to experiment
+topopt:
+  Nx: 64
+  Ny: 64
+  target_vf: 0.1
+  young: 1.0
+  poisson: 0.3
+  young_min: 1e-9
+  penalty: 3.0
+  r_min: 2
+
+dataset:
+  batch_size: 3
+
+learner:
+  inner_lr: 1e-4
+  outer_lr: 1e-5
+  inner_steps: 100
+  outer_steps: 0
+
+experiment:
+  key: 0

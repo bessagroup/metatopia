@@ -32,11 +32,11 @@ def main(n_iters: int,
     
     data_key, model_key = jax.random.split(key)
 
-    domain = mtp.Domain(shape=(cfg.Ny, cfg.Nx))
+    domain_shape = cfg.Nx, cfg.Ny
 
     # Multiple problems - for use with vmap
     problems = mtp.dataset.generate_random_2D_problem_batch(
-        batch_size, domain, cfg.target_vf, 10.0, key=data_key)
+        batch_size, domain_shape, cfg.target_vf, 10.0, min_distance=5, key=data_key)
 
     # Set up filters
     hoyer_filter = mtp.filters.get_hoyer_filter(cfg)
@@ -55,17 +55,7 @@ def main(n_iters: int,
 
     # Partition the model into a set of parameters, and static arguments
     init_params, static = eqx.partition(model, eqx.is_inexact_array)
-
-    # Establish the coordinates for evaluation
-    # NOTE: This could go into domain definition/ separate function
-    def get_grid_coords(shape):
-        Nx, Ny = shape
-        coords = jnp.meshgrid(jnp.linspace(-1, 1, Nx), jnp.linspace(-1, 1, Ny))
-        coords = jnp.stack(coords, axis=-1)
-        coords = coords.reshape(-1, 2)
-        return coords
-
-    coords = get_grid_coords((cfg.Nx, cfg.Ny))
+    coords = mtp.utils.get_grid_coords((cfg.Nx, cfg.Ny))
 
     rho_ref = cfg.target_vf * jnp.ones((cfg.Nx, cfg.Ny))
     

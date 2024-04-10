@@ -5,7 +5,7 @@ import numpy as np
 from typing import NamedTuple, Tuple
 import equinox as eqx
 from functools import partial
-from metatopia import Domain, Problem
+from metatopia import Problem
 
 ###############################################################################
 # Example problem factory
@@ -23,9 +23,9 @@ def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
     forces = jnp.zeros((Nx + 1, Ny + 1, 2))
     forces = forces.at[0, 0, Y].set(-1.0)
 
-    domain = Domain(shape=(Nx, Ny))
+    domain_shape = (Nx, Ny)
 
-    return Problem(normals, forces, target_vf, domain, name="MBB_beam")
+    return Problem(normals, forces, target_vf, domain_shape, name="MBB_beam")
 
 
 ###############################################################################
@@ -33,10 +33,10 @@ def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
 ###############################################################################
 
 
-def random_nodes(n_samples: int, domain: Domain, p_edge: float,
+def random_nodes(n_samples: int, domain_shape: Tuple, p_edge: float,
                  min_distance: int, *, key: jr.PRNGKey):
 
-    Nx, Ny = domain.shape
+    Nx, Ny = domain_shape
 
     # Create a grid of node coordinates
     coords = jnp.meshgrid(jnp.arange(Nx + 1),
@@ -89,81 +89,12 @@ def random_nodes(n_samples: int, domain: Domain, p_edge: float,
     return sampled_nodes.reshape(-1, 2)
 
 
-# def random_nodes(n_samples: int, domain: Domain, p_edge: float,
-#                  key: jr.PRNGKey):
-#     """
-#     Randomly sample n_nodes. min_distance is used to prevent sampling
-#     points that are too close to each other - we do this by sampling
-#     from a sparsified grid.
-#     """
-#     Nx, Ny = domain.shape
-
-#     # Create a grid of node coordinates
-#     coords = jnp.meshgrid(jnp.arange(Nx + 1),
-#                           jnp.arange(Ny + 1),
-#                           indexing='xy')
-#     coords = jnp.stack(coords, axis=-1)
-#     coords = coords.reshape(-1, 2)
-
-#     min_distance = 5
-
-#     def on_boundary(x):
-#         # Return true if the point is on the boundary
-#         on_x = jnp.isin(x[0], jnp.array([0, Nx]))
-#         on_y = jnp.isin(x[1], jnp.array([0, Ny]))
-#         return jnp.logical_or(on_x, on_y)
-
-#     def is_close(x1, x2):
-#         return jnp.linalg.norm(x1 - x2) < min_distance
-
-#     boundary_fn = jax.vmap(on_boundary)
-
-#     # Initial probabilty distribution
-#     p = jnp.where(boundary_fn(coords), p_edge, 1.0)
-
-#     # Normalize the probabilities
-#     p = p / jnp.sum(p)
-
-#     def scan_fn(carry, xs):
-#         key, p = carry
-#         excluded_points = xs
-
-#         key, subkey = jr.split(key)
-
-#         new_point = jr.choice(key=key,
-#                               a=coords,
-#                               shape=(n_samples, ),
-#                               p=p,
-#                               replace=False)
-
-#         jax.debug.print("New point: {x}", x=new_point)
-
-#         # Update the probability distribution
-#         mask = jnp.where(is_close(coords, new_point), 0.0, 1.0)
-#         p = p * mask
-#         p = p / jnp.sum(p)
-
-#         return (key, p), new_point
-
-#     _, sampled_nodes = jax.lax.scan(scan_fn, init=(key, p),xs=None, length=n_samples)
-
-#     jax.debug.print("Sampled nodes: {x}", x=sampled_nodes)
-
-#     # random_coords = jr.choice(key=key,
-#     #                           a=coords,
-#     #                           shape=(n_samples, ),
-#     #                           p=p,
-#     #                           replace=False)
-
-#     return sampled_nodes
-
-
-def generate_random_2D_problem(domain: Domain, target_vf: float, p_edge: float,
+def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, p_edge: float,
                                min_distance: int, key: jr.PRNGKey):
     '''
     Generates a random problem with random supports and random point loads.
     '''
-    Nx, Ny = domain.shape
+    Nx, Ny = domain_shape
 
     normals = jnp.zeros((2, Nx + 1, Ny + 1))
     normals_x, normals_y = normals[0], normals[1]
@@ -174,11 +105,7 @@ def generate_random_2D_problem(domain: Domain, target_vf: float, p_edge: float,
     # Sample 3 nodes randomly - one for xy support, one for x or y support,
     # and one for the load
 
-    sampled_nodes = random_nodes(3, domain, p_edge, min_distance, key=key)
-
-    jax.debug.print("Sampled nodes: {x}", x=sampled_nodes)
-
-    # sampled_nodes = jnp.array([[54, 61],[27, 33],[21, 57]])
+    sampled_nodes = random_nodes(3, domain_shape, p_edge, min_distance, key=key)
 
     # Split the nodes
     xy_nodes = sampled_nodes[0]
@@ -205,23 +132,23 @@ def generate_random_2D_problem(domain: Domain, target_vf: float, p_edge: float,
     normals = jnp.stack([normals_x, normals_y], axis=2)
     forces = jnp.stack([forces_x, forces_y], axis=2)
 
-    return Problem(normals, forces, target_vf, domain)
+    return Problem(normals, forces, target_vf, domain_shape)
 
 
-def generate_random_2D_problem_batch(batch_size: int, domain: Domain,
+def generate_random_2D_problem_batch(batch_size: int, domain_shape: Tuple[int, int],
                                      target_vf: float, p_edge: float,
                                      min_distance: int, *, key: jr.PRNGKey):
     keys = jr.split(key, batch_size)
     return jax.vmap(
-        partial(generate_random_2D_problem, domain, target_vf, p_edge,
+        partial(generate_random_2D_problem, domain_shape, target_vf, p_edge,
                 min_distance))(keys)
 
 
-def get_2D_problem_generator_fn(domain: Domain, target_vf: float,
+def get_2D_problem_generator_fn(domain_shape: Tuple[int, int], target_vf: float,
                                 p_edge: float, min_distance: int):
 
     single_generator = partial(generate_random_2D_problem_batch,
-                               domain=domain,
+                               domain_shape=domain_shape,
                                target_vf=target_vf,
                                p_edge=p_edge,
                                min_distance=min_distance)

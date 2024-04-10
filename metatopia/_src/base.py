@@ -30,13 +30,6 @@ class DatasetConfig(NamedTuple):
     batch_size: int
 
 
-class Domain(NamedTuple):
-    """
-    Problem domain specification. Later on, will include mask definitions.
-    """
-    shape: Tuple[int, int]
-
-
 class Problem(eqx.Module):
     """
     Description of a topology optimization problem.
@@ -44,7 +37,7 @@ class Problem(eqx.Module):
     normals: jax.Array  # Shape (2, Nx+1, Ny+1)
     forces: jax.Array
     target_vf: float
-    domain: Domain
+    domain_shape: Tuple[int, int]
     name: str | None = None
 
 

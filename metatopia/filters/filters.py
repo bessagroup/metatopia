@@ -63,9 +63,6 @@ def hoyer_volume_enforcing_filter(
     # NOTE [Igor]: Heuristic bounds worked very well for me here
     # TODO [Igor]: Need to handle masking better
 
-    lb = -10_000.0
-    ub = 10_000.0
-
     def transform_design(design, b):
         # Sigmoidal transform
         transformed = jax.nn.sigmoid(design + b)

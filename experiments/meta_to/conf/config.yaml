@@ -9,14 +9,16 @@ topopt:
   penalty: 3.0
   r_min: 2
 
+# For now, this is empty but the idea is to include configurations 
+# for diffferent dataset generators
 dataset:
   batch_size: 3
 
 learner:
   inner_lr: 1e-4
   outer_lr: 1e-5
-  inner_steps: 100
-  outer_steps: 0
+  inner_steps: 5
+  outer_steps: 100
 
 experiment:
   key: 0

@@ -15,6 +15,8 @@ import optimistix as optx
 
 
 class AbstractMetaLearner(eqx.Module):
+    params: PyTree
+    static: PyTree
     inner_opt: optx.AbstractMinimiser
     meta_opt: optax.GradientTransformation
     inner_loss_fn: Callable
@@ -22,30 +24,6 @@ class AbstractMetaLearner(eqx.Module):
     task_generator: mtp.TaskGenerator
     learner_cfg: mtp.LearnerConfig
     log_every_n: int | None
-
-    params: PyTree
-    static: PyTree
-
-    def __init__(self,
-                 model,
-                 inner_opt,
-                 meta_opt,
-                 inner_loss_fn,
-                 outer_loss_fn,
-                 task_generator,
-                 learner_cfg,
-                 log_every_n=None):
-
-        self.inner_opt = inner_opt
-        self.meta_opt = meta_opt
-        self.inner_loss_fn = inner_loss_fn
-        self.outer_loss_fn = outer_loss_fn
-        self.task_generator = task_generator
-        self.learner_cfg = learner_cfg
-        self.log_every_n = log_every_n
-
-        # Partition the predictive model into a set of parameters, and static arguments
-        self.params, self.static = eqx.partition(model, eqx.is_inexact_array)
 
     def single_task_rollout(self, meta_params, sample):
         """ 

@@ -23,6 +23,7 @@ jax.config.update("jax_enable_x64", True)
 
 from metatopia.learners import Reptile, MAML
 
+
 ###############################################################################
 # Configuration
 ###############################################################################
@@ -37,20 +38,20 @@ def build_configs(cfg: DictConfig):
 
     return to_cfg, dataset_cfg, learner_cfg
 
+
 ###############################################################################
 # Loss function
 ###############################################################################
-
 def get_design_generator(to_cfg: mtp.TopOptConfig):
     hoyer_filter = mtp.filters.get_hoyer_filter(to_cfg)
     cone_filter = mtp.filters.get_cone_filter(to_cfg)
+    coords = mtpu.get_grid_coords((to_cfg.Nx, to_cfg.Ny))
 
-    def generate_design(params, static, coords):
+    def generate_design(params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(coords)
         rho = cone_filter(rho)
         rho = hoyer_filter(rho)
-
         return rho
 
     return generate_design
@@ -59,13 +60,13 @@ def get_design_generator(to_cfg: mtp.TopOptConfig):
 def get_design_loss(to_cfg: mtp.TopOptConfig):
     # Set up the FEA solver
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
-    coords = mtpu.get_grid_coords((to_cfg.Nx, to_cfg.Ny))
+
     generate_design = get_design_generator(to_cfg)
 
     def design_loss(params, args):
         static, sample = args
         problem = sample
-        rho = generate_design(params, static, coords)
+        rho = generate_design(params, static)
         rho = rho.reshape(to_cfg.Nx, to_cfg.Ny)
         rho_ref = jnp.ones_like(rho) * to_cfg.target_vf
 
@@ -78,15 +79,17 @@ def get_design_loss(to_cfg: mtp.TopOptConfig):
     return design_loss
 
 
+###############################################################################
+# Main
+###############################################################################
+
+
 @hydra.main(version_base=None, config_path="conf", config_name="config")
 def main(cfg: DictConfig) -> None:
+    # Step 0: Problem setup
     to_cfg, dataset_cfg, learner_cfg = build_configs(cfg)
-    key = jr.PRNGKey(cfg.experiment.key)
+    model_key, data_key, val_key = jr.split(jr.PRNGKey(cfg.experiment.key), 3)
 
-    # Split the key
-    model_key, data_key = jr.split(key)
-
-    # Define the optimizers
     inner_opt = optx.OptaxMinimiser(
         optax.adam(learner_cfg.inner_lr, eps_root=1e-8),
         1e-5,
@@ -114,47 +117,46 @@ def main(cfg: DictConfig) -> None:
                                        omega_0=30.0,
                                        key=model_key)
 
-    # Split the model into parameters and static arguments
     params, static = eqx.partition(model, eqx.is_inexact_array)
 
-    learner = Reptile(model=model,
-                      inner_loss_fn=inner_loss,
-                      outer_loss_fn=outer_loss,
-                      inner_opt=inner_opt,
-                      task_generator=task_generator,
-                      meta_opt=meta_opt,
-                      learner_cfg=learner_cfg,
-                      log_every_n=1)
+    learner = MAML(params=params,
+                   static=static,
+                   inner_loss_fn=inner_loss,
+                   outer_loss_fn=outer_loss,
+                   inner_opt=inner_opt,
+                   task_generator=task_generator,
+                   meta_opt=meta_opt,
+                   learner_cfg=learner_cfg,
+                   log_every_n=1)
 
+    # Step 1: Meta-training
     mtp.logger.info(
-        f"Starting a meta-training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
-    )
+        f"Starting a meta-training loop with {learner_cfg.outer_steps} outer"
+        f"and {learner_cfg.inner_steps} inner steps.")
 
     t0 = time.time()
-
-    # The data key is passed to the learner to generate tasks
     meta_params, meta_losses = learner(data_key)
-
     elapsed = time.time() - t0
 
     mtp.logger.info(f"Meta-training completed in {elapsed:.3f} seconds.")
     mtp.logger.info(f"Starting validation.")
 
-    # Get some new designs and adapt them
-    key = jr.PRNGKey(2)
-    validation_batch, _ = task_generator(key=key)
+    # Get new (in-distribution) designs and adapt them
+    validation_batch, _ = task_generator(key=val_key)
 
     # Get the adapted parameters
     adapted_params = learner.multi_task_rollout(meta_params, validation_batch)
 
-    coords = mtpu.get_grid_coords((to_cfg.Nx, to_cfg.Ny))
-    final_designs = jax.vmap(generate_design,
-                             in_axes=(0, None, None))(adapted_params, static,
-                                                      coords)
+    def multi_generate_designs(params, static):
+        designs = jax.vmap(generate_design, in_axes=(0, None))(params, static)
+        return designs.reshape(dataset_cfg.batch_size, to_cfg.Nx, to_cfg.Ny)
+
+    final_designs_meta = multi_generate_designs(adapted_params, static)
+    final_designs_standard = multi_generate_designs(params, static)
 
     # Plot validation designs
-    mtpu.plot_designs(
-        final_designs.reshape(dataset_cfg.batch_size, to_cfg.Nx, to_cfg.Ny))
+    mtpu.plot_designs(final_designs_standard)
+    mtpu.plot_designs(final_designs_meta)
     mtpu.plot_meta_losses(meta_losses)
     mtp.logger.info(f"Done.")
 

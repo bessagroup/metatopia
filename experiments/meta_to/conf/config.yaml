@@ -5,20 +5,20 @@ topopt:
   target_vf: 0.1
   young: 1.0
   poisson: 0.3
-  young_min: 1e-9
+  young_min: 1e-3
   penalty: 3.0
   r_min: 2
 
 # For now, this is empty but the idea is to include configurations 
 # for diffferent dataset generators
 dataset:
-  batch_size: 3
+  batch_size: 2
 
 learner:
   inner_lr: 1e-4
-  outer_lr: 1e-5
-  inner_steps: 5
-  outer_steps: 100
+  outer_lr: 1e-7
+  inner_steps: 20
+  outer_steps: 5
 
 experiment:
-  key: 0
+  key: 1

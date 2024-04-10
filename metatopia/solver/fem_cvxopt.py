@@ -186,8 +186,14 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     def compliance_fn(x, problem):
         # This basically a complicated partial function
         def _compliance_fn_host(x, normals, forces):
-            return compliance_fn_cvxopt(x, normals,
-                                            forces).astype(x.dtype)
+            try:
+                result = compliance_fn_cvxopt(x, normals, forces)
+            # We need to skip sometimes - not worth the whole training run
+            except ArithmeticError:
+                result = np.ones_like(x)
+                print("ArithmeticError in compliance_fn_cvxopt. Skipping.")
+
+            return result.astype(x.dtype)
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
             jnp.broadcast_shapes(x.shape), x.dtype)

@@ -28,7 +28,8 @@ class MAML(AbstractMetaLearner):
             # Apply the update
             meta_params = eqx.apply_updates(meta_params, updates)
 
-            if self.log_every_n is not None:
+            # Evaluates to True if log_every_n is not 0 or None
+            if self.log_every_n:
                 verbose_print(n_steps, meta_loss, self.learner_cfg.outer_steps,
                               self.log_every_n)
 

@@ -121,7 +121,7 @@ def main(n_iters: int,
 
     fine_resolution = 1
     fine_shape = (fine_resolution * cfg.Nx, fine_resolution * cfg.Ny)
-    fine_grid = get_grid_coords(fine_shape)
+    fine_grid = mtp.utils.get_grid_coords(fine_shape)
 
     designs = jax.vmap(generate_design_post, in_axes=(0, None))(best_params, fine_grid)
 
@@ -130,8 +130,8 @@ def main(n_iters: int,
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 500
-    batch_size = 3
+    n_iters = 100
+    batch_size = 2
     key = jax.random.PRNGKey(0)
 
     main(n_iters, batch_size, key)

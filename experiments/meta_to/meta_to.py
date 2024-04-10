@@ -1,27 +1,20 @@
 import equinox as eqx
-from equinox import AbstractClassVar
 import jax.numpy as jnp
 import jax.random as jr
 import jax
-from jaxtyping import PyTree
-from typing import NamedTuple, Callable
 
 import metatopia as mtp
 import metatopia.utils as mtpu
+from metatopia.learners import Reptile, MAML
 
 import optax
 import optimistix as optx
-
-from functools import partial
 
 import hydra
 from omegaconf import DictConfig, OmegaConf
 
 import time
-
 jax.config.update("jax_enable_x64", True)
-
-from metatopia.learners import Reptile, MAML
 
 
 ###############################################################################
@@ -60,7 +53,6 @@ def get_design_generator(to_cfg: mtp.TopOptConfig):
 def get_design_loss(to_cfg: mtp.TopOptConfig):
     # Set up the FEA solver
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
-
     generate_design = get_design_generator(to_cfg)
 
     def design_loss(params, args):
@@ -74,7 +66,7 @@ def get_design_loss(to_cfg: mtp.TopOptConfig):
         compliance = solver(rho, problem)
         compliance_ref = solver(rho_ref, problem)
 
-        return compliance / compliance_ref
+        return compliance/compliance_ref
 
     return design_loss
 
@@ -82,7 +74,6 @@ def get_design_loss(to_cfg: mtp.TopOptConfig):
 ###############################################################################
 # Main
 ###############################################################################
-
 
 @hydra.main(version_base=None, config_path="conf", config_name="config")
 def main(cfg: DictConfig) -> None:
@@ -100,7 +91,7 @@ def main(cfg: DictConfig) -> None:
     generator_fn = mtp.dataset.get_2D_problem_generator_fn(
         domain_shape=(to_cfg.Nx, to_cfg.Ny),
         target_vf=to_cfg.target_vf,
-        p_edge=10.0,
+        p_edge=100.0,
         min_distance=5)
 
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,
@@ -119,7 +110,7 @@ def main(cfg: DictConfig) -> None:
 
     params, static = eqx.partition(model, eqx.is_inexact_array)
 
-    learner = MAML(params=params,
+    learner = Reptile(params=params,
                    static=static,
                    inner_loss_fn=inner_loss,
                    outer_loss_fn=outer_loss,
@@ -131,7 +122,7 @@ def main(cfg: DictConfig) -> None:
 
     # Step 1: Meta-training
     mtp.logger.info(
-        f"Starting a meta-training loop with {learner_cfg.outer_steps} outer"
+        f"Starting a meta-training loop with {learner_cfg.outer_steps} outer "
         f"and {learner_cfg.inner_steps} inner steps.")
 
     t0 = time.time()
@@ -139,20 +130,28 @@ def main(cfg: DictConfig) -> None:
     elapsed = time.time() - t0
 
     mtp.logger.info(f"Meta-training completed in {elapsed:.3f} seconds.")
+    n_solves = learner_cfg.outer_steps * learner_cfg.inner_steps
+
+    if n_solves > 0:        
+        mtp.logger.info(f"Time per inner step: {elapsed/n_solves:.3f} seconds.")
     mtp.logger.info(f"Starting validation.")
 
     # Get new (in-distribution) designs and adapt them
     validation_batch, _ = task_generator(key=val_key)
 
     # Get the adapted parameters
-    adapted_params = learner.multi_task_rollout(meta_params, validation_batch)
+    adapted_params_meta = learner.multi_task_rollout(meta_params,
+                                                     validation_batch)
+    adapted_params_standard = learner.multi_task_rollout(
+        params, validation_batch)
 
     def multi_generate_designs(params, static):
         designs = jax.vmap(generate_design, in_axes=(0, None))(params, static)
         return designs.reshape(dataset_cfg.batch_size, to_cfg.Nx, to_cfg.Ny)
 
-    final_designs_meta = multi_generate_designs(adapted_params, static)
-    final_designs_standard = multi_generate_designs(params, static)
+    final_designs_meta = multi_generate_designs(adapted_params_meta, static)
+    final_designs_standard = multi_generate_designs(adapted_params_meta,
+                                                    static)
 
     # Plot validation designs
     mtpu.plot_designs(final_designs_standard)
@@ -163,5 +162,3 @@ def main(cfg: DictConfig) -> None:
 
 if __name__ == "__main__":
     main()
-    # key = jr.PRNGKey(0)
-    # main(key)

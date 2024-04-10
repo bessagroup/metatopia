@@ -58,8 +58,6 @@ def random_nodes(n_samples: int, domain_shape: Tuple, p_edge: float,
         return close_any
 
     boundary_fn = jax.vmap(on_boundary)
-
-    # Initial probabilty distribution
     p = jnp.where(boundary_fn(coords), p_edge, 1.0)
 
     # Normalize the probabilities
@@ -107,9 +105,14 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, 
 
     sampled_nodes = random_nodes(3, domain_shape, p_edge, min_distance, key=key)
 
+    # jax.debug.print("Sampled nodes: {x} ", x=sampled_nodes)
+
+    # Problem for future self: Colinear boundary conditions cause arithmetic
+    # errors when using xy and x_or_y supports.
+
     # Split the nodes
-    xy_nodes = sampled_nodes[0]
-    x_or_y_nodes = sampled_nodes[1]
+    xy_nodes = sampled_nodes[0:2]
+    # x_or_y_nodes = sampled_nodes[1]
     load_nodes = sampled_nodes[2]
 
     # Set the normals for the xy supports
@@ -120,8 +123,8 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, 
     fix_x = jr.bernoulli(key, p=0.5, shape=())
     fix_y = 1 - fix_x
 
-    normals_x = normals_x.at[tuple(x_or_y_nodes.T)].set(fix_x)
-    normals_y = normals_y.at[tuple(x_or_y_nodes.T)].set(fix_y)
+    # normals_x = normals_x.at[tuple(x_or_y_nodes.T)].set(fix_x)
+    # normals_y = normals_y.at[tuple(x_or_y_nodes.T)].set(fix_y)
 
     angles = jnp.array([0, jnp.pi * 0.5, jnp.pi, 1.5 * jnp.pi])
     load_angles = jr.choice(key, angles, (), replace=False)

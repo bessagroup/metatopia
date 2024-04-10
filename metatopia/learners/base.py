@@ -42,6 +42,8 @@ class AbstractMetaLearner(eqx.Module):
         _type_
             Adapted model parameters for a single task.
         """
+        # Add normalizing factor here!!
+        
         sol = optx.minimise(self.inner_loss_fn,
                             self.inner_opt,
                             meta_params,

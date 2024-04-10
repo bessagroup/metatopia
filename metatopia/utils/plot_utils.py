@@ -106,8 +106,6 @@ def plot_designs(designs, compliances=None):
                     square=True,
                     cmap=cmap,
                     cbar=True,
-                    vmin=0,
-                    vmax=1,
                     xticklabels=[],
                     yticklabels=[])
 

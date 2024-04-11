@@ -25,7 +25,7 @@ jax.config.update("jax_enable_x64", True)
 from metatopia import logger, models
 from dataset import generate_sin_tasks, generate_sinusoids
 from metatopia.utils.tree_utils import tree_add_scalar_mul, tree_l2_norm, tree_mean
-from plot_utils import plot_sinusoid_validation, plot_meta_losses
+from metatopia.utils import plot_sinusoid_validation, plot_meta_losses
 from typing import NamedTuple
 
 
@@ -45,11 +45,11 @@ class LearnerConfig(NamedTuple):
 
 def default_cfg():
     return LearnerConfig(
-        algo_name="MAML",
+        algo_name="Reptile",
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=2,
-        inner_steps_val=2,
+        inner_steps=10,
+        inner_steps_val=10,
         outer_steps=5_000,
         batch_size=10,
         batch_size_val=100,
@@ -214,7 +214,7 @@ def main(cfg: LearnerConfig = default_cfg()):
                                                            inner_steps)
 
         meta_losses = jax.vmap(outer_loss_fn, in_axes=(0, 0))(adapted_params,
-                                                              test_batch)
+                                                              train_batch)
 
         meta_loss = tree_mean(meta_losses, axis=0)
 

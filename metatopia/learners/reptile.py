@@ -1,10 +1,14 @@
 import equinox as eqx
 import jax.random as jr
+import jax
 from .base import AbstractMetaLearner
 from metatopia.utils import tree_mean, tree_add_scalar_mul, verbose_print
 
 
 class Reptile(AbstractMetaLearner):
+    """
+    https://arxiv.org/pdf/1803.02999.pdf
+    """
 
     def get_update_fn(self):
 
@@ -14,12 +18,18 @@ class Reptile(AbstractMetaLearner):
             # Split the key
             key, _ = jr.split(key, 2)
 
-            # Generate a batch of tasks
-            train_batch, test_batch = self.task_generator(key=key)
+            # Sample a task from the distribution
+            train_batch, _ = self.task_generator(key=key)
 
-            # Rollout the tasks to obtain the adapted parameters
+            # k steps of the inner optimiser
+            # Question: How should we evalauate the meta loss?
+
             adapted_params = self.multi_task_rollout(meta_params, train_batch)
-            meta_losses = self.multi_task_loss(adapted_params, test_batch)
+
+            # Note that we are using the same batch for adaptation and loss
+            meta_losses = self.multi_task_loss(adapted_params, train_batch)
+
+            # jax.debug.print("Meta losses: {x}", x=meta_losses)
 
             meta_loss = tree_mean(meta_losses, axis=0)
             adapted_params = tree_mean(adapted_params, axis=0)

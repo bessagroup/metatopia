@@ -6,7 +6,7 @@ import equinox as eqx
 import jax
 import jax.random as jr
 
-# There are three types of configs pertaining to topology optimisation, 
+# There are three types of configs pertaining to topology optimisation,
 # dataset generation, and the meta-learning algorithm
 
 class TopOptConfig(NamedTuple):
@@ -38,6 +38,7 @@ class Problem(eqx.Module):
     forces: jax.Array
     target_vf: float
     domain_shape: Tuple[int, int]
+    reference_compliance: float | None = None
     name: str | None = None
 
 
@@ -46,11 +47,8 @@ class TaskGenerator(eqx.Module):
     Generates a batch of tasks for the meta-learner to train on.
     """
     batch_size: int
-    generator_fn: Callable 
+    generator_fn: Callable
     # generator function must have a signature (batch_size, key) -> jax.Array
 
     def __call__(self, key: jr.PRNGKey):
         return self.generator_fn(self.batch_size, key=key)
-
-
-

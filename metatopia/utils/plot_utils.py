@@ -4,6 +4,8 @@ import numpy as np
 import seaborn as sns
 import pandas as pd
 import metatopia as mtp
+import xarray as xr
+import jax.numpy as jnp
 
 sns.set_style("ticks")
 sns.set_context("paper")
@@ -64,13 +66,13 @@ def plot_meta_losses(meta_losses, window_size=10):
     if len(meta_losses) >= 2 * window_size:
         # Calculate moving average
         moving_avg = np.convolve(meta_losses,
-                                np.ones(window_size) / window_size,
-                                mode='valid')
-    
+                                 np.ones(window_size) / window_size,
+                                 mode='valid')
+
         plt.plot(np.arange(window_size - 1, len(meta_losses)),
-                moving_avg,
-                label=f"Moving average (window size: {window_size})",
-                linewidth=2)
+                 moving_avg,
+                 label=f"Moving average (window size: {window_size})",
+                 linewidth=2)
     plt.xlim(0, len(meta_losses))
     plt.title("Evolution of meta-losses", fontsize=14)
     plt.xlabel("Outer loop iteration")
@@ -90,37 +92,67 @@ def plot_design(design):
     plt.show()
 
 
-def plot_designs(designs, compliances=None):
-    # Create a DataFrame just to define the FacetGrid structure
-    df = pd.DataFrame({'Design': range(len(designs))})
+def convert_to_xarray(designs):
+    # Create a DataArray with the designs
+    da = xr.DataArray(designs,
+                      dims=['design', 'x', 'y'],
+                      coords={
+                          'design': range(designs.shape[0]),
+                          'x': range(designs.shape[1]),
+                          'y': range(designs.shape[2])
+                      })
+    return da
+
+
+def plot_designs(designs):
     cmap = sns.color_palette("Grays", as_cmap=True)
+    batch_size, Nx, Ny = designs.shape
+    da = convert_to_xarray(designs)
+    g = da.plot(x='x',
+                y='y',
+                col='design',
+                col_wrap=batch_size,
+                center=0.5,
+                cmap=cmap,
+                add_colorbar=True)
+    for i, ax in enumerate(g.axs.flat):
+        # ax.set_aspect('equal')
+        ax.set_title(f"Task {i}")
+        ax.set_ylabel("")
+        ax.set_xlabel("")
 
-    if compliances is None:
-        compliances = [np.nan for _ in designs]
+    plt.show()
 
-    # Define a simple plotting function for heatmaps
-    def heatmap(data, color, **kwargs):
-        i = int(data.iloc[0]['Design'])
-        sns.heatmap(designs[i],
-                    ax=plt.gca(),
-                    square=True,
-                    cmap=cmap,
-                    cbar=True,
-                    xticklabels=[],
-                    yticklabels=[])
 
-    # Create and map the FacetGrid
-    g = sns.FacetGrid(df,
-                      col='Design',
-                      col_wrap=len(designs),
-                      sharex=False,
-                      sharey=False)
-    g.map_dataframe(heatmap)
+def plot_validation_designs(designs_standard,
+                            designs_meta,
+                            compliances_standard=None,
+                            compliances_meta=None):
+    cmap = sns.color_palette("Grays", as_cmap=True)
+    assert len(designs_standard) == len(
+        designs_meta), "The two design arrays must have the same length."
+    batch_size = len(designs_standard)
+    designs = jnp.concatenate([designs_standard, designs_meta], axis=0)
+    compliances = jnp.concatenate([compliances_standard, compliances_meta],
+                                  axis=0)
+    da = convert_to_xarray(designs)
+    g = da.plot(x='x',
+                y='y',
+                col='design',
+                col_wrap=batch_size,
+                center=0.5,
+                cmap=cmap,
+                add_colorbar=True)
 
-    # Optionally, adjust titles here
-    for i, ax in enumerate(g.axes.flat):
-        ax.set_title(f"compliance: {compliances[i]:.5f}")
+    for i, ax in enumerate(g.axs.flat):
+        if compliances_meta is not None and compliances_standard is not None:
+            ax.set_title(f"Task {i}, Compliance: {compliances[i]: .4f} ",
+                         fontsize=10,
+                         fontweight='bold')
+        ax.set_ylabel(
+            "Standard" if i == 0 else "Meta" if i == batch_size else "",
+            fontsize=10,
+            fontweight='bold')
+        ax.set_xlabel("")
 
-    plt.suptitle("Optimized designs")
-    plt.tight_layout()
     plt.show()

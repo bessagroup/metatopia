@@ -70,8 +70,9 @@ if __name__ == "__main__":
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,
                                        generator_fn=partial(generate_sin_tasks,
                                                             num_points=10))
-
-    learner = Reptile(model=model,
+    params, static = eqx.partition(model, eqx.is_inexact_array)
+    learner = Reptile(params=params,
+                      static=static,
                       inner_loss_fn=inner_loss,
                       outer_loss_fn=outer_loss,
                       inner_opt=inner_opt,
@@ -92,3 +93,4 @@ if __name__ == "__main__":
 
     # For validation:
     plot_meta_losses(meta_losses)
+    

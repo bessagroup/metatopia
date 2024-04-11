@@ -24,6 +24,7 @@ class AbstractMetaLearner(eqx.Module):
     task_generator: mtp.TaskGenerator
     learner_cfg: mtp.LearnerConfig
     log_every_n: int | None
+    sample_preprocess_fn: Callable = lambda x: x
 
     def single_task_rollout(self, meta_params, sample):
         """ 
@@ -42,12 +43,11 @@ class AbstractMetaLearner(eqx.Module):
         _type_
             Adapted model parameters for a single task.
         """
-        # Add normalizing factor here!!
-        
         sol = optx.minimise(self.inner_loss_fn,
                             self.inner_opt,
                             meta_params,
-                            args=(self.static, sample),
+                            args=(self.static,
+                                  self.sample_preprocess_fn(sample)),
                             max_steps=self.learner_cfg.inner_steps,
                             throw=False,
                             adjoint=optx.RecursiveCheckpointAdjoint())
@@ -80,6 +80,7 @@ class AbstractMetaLearner(eqx.Module):
         """
 
         def _outer_loss_wrapper(params, sample):
+            sample = self.sample_preprocess_fn(sample)
             return self.outer_loss_fn(params, (self.static, sample))
 
         return jax.vmap(_outer_loss_wrapper)(params, batch)

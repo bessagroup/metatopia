@@ -1,13 +1,11 @@
 import equinox as eqx
 import jax.random as jr
-from .base import AbstractMetaLearner
+from .base_learner import AbstractMetaLearner
 from metatopia.utils import verbose_print
 
 
 class MAML(AbstractMetaLearner):
-
     def get_update_fn(self):
-
         def update_fn(carry, _):
             # Written to be compatible with jax.lax.scan
             n_steps, meta_params, meta_opt_state, key = carry

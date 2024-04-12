@@ -62,9 +62,7 @@ if __name__ == "__main__":
 
     model = mtp.models.get_simple_mlp_model(key=key)
 
-    inner_opt = optx.GradientDescent(learning_rate=learner_cfg.inner_lr,
-                                     rtol=1e-12,
-                                     atol=1e-12)
+    inner_opt = optax.adam(learner_cfg.inner_lr)
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,

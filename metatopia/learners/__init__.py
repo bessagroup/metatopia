@@ -1,4 +1,4 @@
-from .base import AbstractMetaLearner
+from .base_learner import AbstractMetaLearner
 from .maml import MAML
 from .reptile import Reptile
 

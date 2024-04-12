@@ -26,7 +26,7 @@ class AbstractMetaLearner(eqx.Module):
     log_every_n: int | None
     sample_preprocess_fn: Callable = lambda x: x
 
-    def single_task_rollout(self, meta_params, sample):
+    def single_task_rollout(self, init_params, sample):
         """ 
         Performs a prescribed number of inner optimisation stpes on a single task
         and returns the adapted parameters.
@@ -43,15 +43,21 @@ class AbstractMetaLearner(eqx.Module):
         _type_
             Adapted model parameters for a single task.
         """
-        sol = optx.minimise(self.inner_loss_fn,
-                            self.inner_opt,
-                            meta_params,
-                            args=(self.static,
-                                  self.sample_preprocess_fn(sample)),
-                            max_steps=self.learner_cfg.inner_steps,
-                            throw=False,
-                            adjoint=optx.RecursiveCheckpointAdjoint())
-        return sol.value
+
+        opt_state = self.inner_opt.init(init_params)
+
+        def scan_fn(carry, x):
+            params, opt_state, sample = carry 
+            loss, grads = jax.value_and_grad(self.inner_loss_fn)(params,
+                                                                 (self.static,
+                                                                  sample))
+            updates, opt_state = self.inner_opt.update(grads, opt_state)
+            params = eqx.apply_updates(params, updates)
+
+            return (params, opt_state, sample), loss
+        
+        (adapted_params, opt_state, sample), losses = jax.lax.scan(scan_fn, (init_params, opt_state, sample), jnp.arange(self.learner_cfg.inner_steps))
+        return adapted_params
 
     def multi_task_rollout(self, meta_params, batch):
         """
@@ -70,8 +76,8 @@ class AbstractMetaLearner(eqx.Module):
         _type_
             Adapted model parameters for a batch of tasks.
         """
-        adapted_params = jax.vmap(self.single_task_rollout,
-                                  in_axes=(None, 0))(meta_params, batch)
+        adapted_params = eqx.filter_vmap(self.single_task_rollout,
+                                         in_axes=(None, 0))(meta_params, batch)
         return adapted_params
 
     def multi_task_loss(self, params, batch):
@@ -83,7 +89,7 @@ class AbstractMetaLearner(eqx.Module):
             sample = self.sample_preprocess_fn(sample)
             return self.outer_loss_fn(params, (self.static, sample))
 
-        return jax.vmap(_outer_loss_wrapper)(params, batch)
+        return eqx.filter_vmap(_outer_loss_wrapper)(params, batch)
 
     def single_task_loss_and_grad(self, meta_params, train_sample,
                                   test_sample):
@@ -108,8 +114,8 @@ class AbstractMetaLearner(eqx.Module):
                                             (self.static, test_sample))
             return outer_loss
 
-        meta_loss, meta_grad = jax.value_and_grad(task_rollout_and_eval)(
-            meta_params)
+        meta_loss, meta_grad = eqx.filter_value_and_grad(
+            task_rollout_and_eval)(meta_params)
 
         return meta_loss, meta_grad
 
@@ -118,10 +124,9 @@ class AbstractMetaLearner(eqx.Module):
         Evaluates the meta-learner loss and gradient on a batch of tasks.
         """
         train_batch, test_batch = batch
-        meta_losses, meta_grads = jax.vmap(self.single_task_loss_and_grad,
-                                           in_axes=(None, 0, 0))(meta_params,
-                                                                 train_batch,
-                                                                 test_batch)
+        meta_losses, meta_grads = eqx.filter_vmap(
+            self.single_task_loss_and_grad,
+            in_axes=(None, 0, 0))(meta_params, train_batch, test_batch)
         meta_loss = tree_mean(meta_losses, axis=0)
         meta_grad = tree_mean(meta_grads, axis=0)
         return meta_loss, meta_grad

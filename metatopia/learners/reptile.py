@@ -1,7 +1,7 @@
 import equinox as eqx
 import jax.random as jr
 import jax
-from .base import AbstractMetaLearner
+from .base_learner import AbstractMetaLearner
 from metatopia.utils import tree_mean, tree_add_scalar_mul, verbose_print
 
 

@@ -17,6 +17,7 @@ import time
 
 jax.config.update("jax_enable_x64", True)
 
+
 ###############################################################################
 # Configuration
 ###############################################################################
@@ -43,17 +44,19 @@ def get_design_generator(to_cfg: mtp.TopOptConfig):
     def generate_design(params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(coords)
+        rho = 0.5 * (rho + 1.0)
         rho = cone_filter(rho)
-        rho = hoyer_filter(rho)
+        #rho = hoyer_filter(rho)
         return rho
 
     return generate_design
+
 
 def get_design_loss(to_cfg: mtp.TopOptConfig):
     # Set up the FEA solver
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
     generate_design = get_design_generator(to_cfg)
-    
+
     ref_design = to_cfg.target_vf * jnp.ones((to_cfg.Nx, to_cfg.Ny))
 
     def design_loss(params, args):
@@ -62,10 +65,11 @@ def get_design_loss(to_cfg: mtp.TopOptConfig):
         rho = generate_design(params, static)
         rho = rho.reshape(to_cfg.Nx, to_cfg.Ny)
         ref_compliance = solver(ref_design, problem)
-        compliance = solver(rho, problem)/ref_compliance
-        return compliance
+        compliance = solver(rho, problem) / ref_compliance
+        return compliance + (jnp.mean(rho) - problem.target_vf)**2
 
     return design_loss
+
 
 def save_results(init_params, meta_params, static):
     meta_model = eqx.combine(meta_params, static)
@@ -100,7 +104,7 @@ def main(cfg: DictConfig) -> None:
                                        generator_fn=generator_fn)
 
     generate_design = get_design_generator(to_cfg)
-    loss_fn= get_design_loss(to_cfg)
+    loss_fn = get_design_loss(to_cfg)
 
     inner_loss = outer_loss = loss_fn
 
@@ -108,21 +112,21 @@ def main(cfg: DictConfig) -> None:
                                        hidden_features=256,
                                        hidden_layers=4,
                                        out_features=1,
-                                       outermost_linear=True,
+                                       outermost_linear=False,
                                        omega_0=30.0,
                                        key=model_key)
 
     init_params, static = eqx.partition(model, eqx.is_inexact_array)
 
-    learner = MAML(params=init_params,
-                   static=static,
-                   inner_loss_fn=inner_loss,
-                   outer_loss_fn=outer_loss,
-                   inner_opt=inner_opt,
-                   task_generator=task_generator,
-                   meta_opt=meta_opt,
-                   learner_cfg=learner_cfg,
-                   log_every_n=100)
+    learner = Reptile(params=init_params,
+                      static=static,
+                      inner_loss_fn=inner_loss,
+                      outer_loss_fn=outer_loss,
+                      inner_opt=inner_opt,
+                      task_generator=task_generator,
+                      meta_opt=meta_opt,
+                      learner_cfg=learner_cfg,
+                      log_every_n=1)
 
     ####################################################################
     # Training

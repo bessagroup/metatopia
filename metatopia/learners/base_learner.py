@@ -1,5 +1,5 @@
 import equinox as eqx
-from equinox import AbstractClassVar
+import equinox.internal as eqxi
 import jax.numpy as jnp
 import jax.random as jr
 import jax
@@ -25,6 +25,26 @@ class AbstractMetaLearner(eqx.Module):
     learner_cfg: mtp.LearnerConfig
     log_every_n: int | None
     sample_preprocess_fn: Callable = lambda x: x
+
+    def __init__(self, params: PyTree, static: PyTree,
+                 inner_opt: optx.AbstractMinimiser,
+                 meta_opt: optax.GradientTransformation,
+                 inner_loss_fn: Callable,
+                 outer_loss_fn: Callable,
+                 task_generator: mtp.TaskGenerator,
+                 learner_cfg: mtp.LearnerConfig,
+                 log_every_n: int | None = None,
+                 sample_preprocess_fn: Callable = lambda x: x):
+        self.params = params
+        self.static = static
+        self.inner_opt = eqxi.closure_to_pytree(inner_opt)
+        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
+        self.inner_loss_fn = inner_loss_fn
+        self.outer_loss_fn = outer_loss_fn
+        self.task_generator = task_generator
+        self.learner_cfg = learner_cfg
+        self.log_every_n = log_every_n
+        self.sample_preprocess_fn = sample_preprocess_fn
 
     def single_task_rollout(self, init_params, sample):
         """ 
@@ -138,7 +158,7 @@ class AbstractMetaLearner(eqx.Module):
         Returns the specific update function for the meta-learner.
         """
         pass
-
+    
     def __call__(self, key):
         """
         The key used here controls the task generation process. 

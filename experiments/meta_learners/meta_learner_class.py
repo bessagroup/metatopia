@@ -52,7 +52,7 @@ if __name__ == "__main__":
         return mtp.LearnerConfig(
             inner_lr=1e-2,
             outer_lr=1e-3,
-            inner_steps=32,
+            inner_steps=2,
             outer_steps=5_000,
         )
 
@@ -62,14 +62,14 @@ if __name__ == "__main__":
 
     model = mtp.models.get_simple_mlp_model(key=key)
 
-    inner_opt = optax.adam(learner_cfg.inner_lr)
+    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator = mtp.TaskGenerator(batch_size=dataset_cfg.batch_size,
                                        generator_fn=partial(generate_sin_tasks,
                                                             num_points=10))
     params, static = eqx.partition(model, eqx.is_inexact_array)
-    learner = Reptile(params=params,
+    learner = MAML(params=params,
                       static=static,
                       inner_loss_fn=inner_loss,
                       outer_loss_fn=outer_loss,

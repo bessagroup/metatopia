@@ -90,7 +90,6 @@ class Siren(eqx.Module):
     def __call__(self, x):
         for layer in self.layers[:-1]:
             x = layer(x)  # Note: Activations are already included
-        # Gradient boosting?
         return self.layers[-1](x)
 
 

@@ -111,8 +111,9 @@ def plot_designs(designs):
     g = da.plot(x='x',
                 y='y',
                 col='design',
+                vmin=0, 
+                vmax=1,
                 col_wrap=batch_size,
-                center=0.5,
                 cmap=cmap,
                 add_colorbar=True)
     for i, ax in enumerate(g.axs.flat):

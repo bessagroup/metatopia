@@ -15,8 +15,6 @@ from functools import partial
 import time
 import optimistix as optx
 
-
-
 # NOTE: Debugging nans makes the code run 3 times slower! Use sparingly!
 # jax.config.update("jax_debug_nans", True)
 jax.config.update("jax_enable_x64", True)
@@ -45,7 +43,7 @@ class LearnerConfig(NamedTuple):
 
 def default_cfg():
     return LearnerConfig(
-        algo_name="Reptile",
+        algo_name="MAML",
         inner_lr=1e-2,
         outer_lr=1e-3,
         inner_steps=10,
@@ -76,9 +74,10 @@ def main(cfg: LearnerConfig = default_cfg()):
     # of a default setting in optax (eps_root=0.0)!!
 
     # Inner-loop optimizer
-    inner_opt = optx.GradientDescent(learning_rate=cfg.inner_lr,
-                                     rtol=1e-12,
-                                     atol=1e-12)
+    inner_opt = optax.adam(cfg.inner_lr, eps_root=1e-8)
+    inner_opt = optx.OptaxMinimiser(inner_opt,
+                                    rtol=1e-12,
+                                    atol=1e-12)
 
     # Outer-loop (meta) optimizer
     # NOTE: Defining the meta-optimizer makes everything easier
@@ -133,7 +132,7 @@ def main(cfg: LearnerConfig = default_cfg()):
 
         # Return the adapted params
         return sol.value
-    
+
     def val_task_rollout(meta_params, sample):
         # The only difference is in the loss function - here we use the outer loss
         sol = optx.minimise(
@@ -149,8 +148,8 @@ def main(cfg: LearnerConfig = default_cfg()):
         # Return the adapted params
         return sol.value
 
-
     def single_task_loss_and_grad(meta_params, train_sample, test_sample):
+
         def task_rollout_and_eval(meta_params):
             adapted_params = single_task_rollout(meta_params, train_sample,
                                                  inner_steps)
@@ -254,8 +253,9 @@ def main(cfg: LearnerConfig = default_cfg()):
     meta_opt_state = meta_opt.init(params)
 
     # Each outer batch should have its own key - how can we ensure this?
-    logger.info(f"Starting the {algo_name} training loop with {outer_steps} outer "
-                f"and {inner_steps} inner steps.")
+    logger.info(
+        f"Starting the {algo_name} training loop with {outer_steps} outer "
+        f"and {inner_steps} inner steps.")
 
     t0 = time.time()
 
@@ -279,8 +279,7 @@ def main(cfg: LearnerConfig = default_cfg()):
     val_batch = (data, labels)
 
     adapted_meta_params = jax.vmap(val_task_rollout,
-                                   in_axes=(None, 0))(meta_params,
-                                                            val_batch)
+                                   in_axes=(None, 0))(meta_params, val_batch)
 
     adapted_init_params = jax.vmap(val_task_rollout,
                                    in_axes=(None, 0))(params, val_batch)

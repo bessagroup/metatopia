@@ -111,7 +111,7 @@ def plot_designs(designs):
     g = da.plot(x='x',
                 y='y',
                 col='design',
-                vmin=0, 
+                vmin=0,
                 vmax=1,
                 col_wrap=batch_size,
                 cmap=cmap,
@@ -134,20 +134,24 @@ def plot_validation_designs(designs_standard,
         designs_meta), "The two design arrays must have the same length."
     batch_size = len(designs_standard)
     designs = jnp.concatenate([designs_standard, designs_meta], axis=0)
-    compliances = jnp.concatenate([compliances_standard, compliances_meta],
-                                  axis=0)
+
+    if compliances_meta is not None and compliances_standard is not None:
+        compliances = jnp.concatenate([compliances_standard, compliances_meta],
+                                      axis=0)
+
     da = convert_to_xarray(designs)
     g = da.plot(x='x',
                 y='y',
                 col='design',
                 col_wrap=batch_size,
-                center=0.5,
+                vmin=0,
+                vmax=1,
                 cmap=cmap,
                 add_colorbar=True)
 
     for i, ax in enumerate(g.axs.flat):
         if compliances_meta is not None and compliances_standard is not None:
-            ax.set_title(f"Task {i}, Compliance: {compliances[i]: .4f} ",
+            ax.set_title(f"Task {i % batch_size}, Compliance: {compliances[i]: .4f} ",
                          fontsize=10,
                          fontweight='bold')
         ax.set_ylabel(

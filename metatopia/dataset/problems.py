@@ -87,8 +87,9 @@ def random_nodes(n_samples: int, domain_shape: Tuple, p_edge: float,
     return sampled_nodes.reshape(-1, 2)
 
 
-def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, p_edge: float,
-                               min_distance: int, key: jr.PRNGKey):
+def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float,
+                               p_edge: float, min_distance: int,
+                               key: jr.PRNGKey):
     '''
     Generates a random problem with random supports and random point loads.
     '''
@@ -103,7 +104,11 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, 
     # Sample 3 nodes randomly - one for xy support, one for x or y support,
     # and one for the load
 
-    sampled_nodes = random_nodes(3, domain_shape, p_edge, min_distance, key=key)
+    sampled_nodes = random_nodes(3,
+                                 domain_shape,
+                                 p_edge,
+                                 min_distance,
+                                 key=key)
 
     # jax.debug.print("Sampled nodes: {x} ", x=sampled_nodes)
 
@@ -138,7 +143,8 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float, 
     return Problem(normals, forces, target_vf, domain_shape)
 
 
-def generate_random_2D_problem_batch(batch_size: int, domain_shape: Tuple[int, int],
+def generate_random_2D_problem_batch(batch_size: int, domain_shape: Tuple[int,
+                                                                          int],
                                      target_vf: float, p_edge: float,
                                      min_distance: int, *, key: jr.PRNGKey):
     keys = jr.split(key, batch_size)
@@ -147,7 +153,8 @@ def generate_random_2D_problem_batch(batch_size: int, domain_shape: Tuple[int, i
                 min_distance))(keys)
 
 
-def get_2D_problem_generator_fn(domain_shape: Tuple[int, int], target_vf: float,
+def get_2D_problem_generator_fn(domain_shape: Tuple[int,
+                                                    int], target_vf: float,
                                 p_edge: float, min_distance: int):
 
     single_generator = partial(generate_random_2D_problem_batch,
@@ -163,8 +170,11 @@ def get_2D_problem_generator_fn(domain_shape: Tuple[int, int], target_vf: float,
         # Split half-half for meta-train and meta-test
         train_key, test_key = jr.split(key, 2)
         meta_train = single_generator(batch_size, key=train_key)
-        meta_test = single_generator(batch_size, key=test_key)
+        # meta_test = single_generator(batch_size, key=test_key)
 
-        return meta_train, meta_test
+        # NOTE: This is an important detail - in the current setup, we are
+        # using the same tasks for training and testing so no generalisation
+        # benefits!
+        return meta_train, meta_train
 
     return generator_fn

@@ -31,16 +31,16 @@ def mse_loss_fn(params, static, X, Y):
     return jnp.square(Y - pred).mean()
 
 
-def inner_loss(model_params, args):
-    static, sample = args
+def inner_loss(params, static, sample):
     X, Y = sample
-    return mse_loss_fn(model_params, static, X, Y)
+    inner_loss = mse_loss_fn(params, static, X, Y)
+    return inner_loss, None
 
 
-def outer_loss(model_params, args):
-    static, sample = args
+def outer_loss(params, static, sample):
     X, Y = sample
-    return mse_loss_fn(model_params, static, X, Y)
+    outer_loss = mse_loss_fn(params, static, X, Y)
+    return outer_loss, None
 
 
 if __name__ == "__main__":
@@ -52,12 +52,13 @@ if __name__ == "__main__":
         return mtp.LearnerConfig(
             inner_lr=1e-2,
             outer_lr=1e-3,
-            inner_steps=2,
+            inner_steps=10,
             outer_steps=5_000,
         )
 
     learner_cfg = default_learner_cfg()
     dataset_cfg = default_dataset_cfg()
+
     key = jr.PRNGKey(0)
 
     model = mtp.models.get_simple_mlp_model(key=key)
@@ -69,7 +70,7 @@ if __name__ == "__main__":
                                        generator_fn=partial(generate_sin_tasks,
                                                             num_points=10))
     params, static = eqx.partition(model, eqx.is_inexact_array)
-    learner = MAML(params=params,
+    learner = Reptile(params=params,
                       static=static,
                       inner_loss_fn=inner_loss,
                       outer_loss_fn=outer_loss,
@@ -77,13 +78,13 @@ if __name__ == "__main__":
                       task_generator=task_generator,
                       meta_opt=meta_opt,
                       learner_cfg=learner_cfg,
-                      log_every_n=10)
+                      log_every_n=1000)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
-    meta_params, meta_losses = learner(key)
+    meta_params, meta_losses, metrics = learner(key)
     t1 = time.time()
     elapsed = t1 - t0
 
@@ -91,4 +92,3 @@ if __name__ == "__main__":
 
     # For validation:
     plot_meta_losses(meta_losses)
-    

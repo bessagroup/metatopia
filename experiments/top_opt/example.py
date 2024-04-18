@@ -66,12 +66,13 @@ def main(n_iters: int,
     solver = mtp.solver.setup_solver_cvxopt(cfg)
 
     # Set up the model for generating the design field
+    omega_0 = 200.0
     model = mtp.models.get_siren_model(in_features=2,
                                        hidden_features=256,
                                        hidden_layers=4,
                                        out_features=1,
                                        outermost_linear=True,
-                                       omega_0=30.0,
+                                       omega_0=omega_0,
                                        key=model_key)
 
     # Partition the model into a set of parameters, and static arguments
@@ -82,8 +83,6 @@ def main(n_iters: int,
 
     # Define the optimizer (common to all problems)
     optimizer = optax.adam(1e-4)
-
-    # optimizer = optx.OptaxMinimiser(optax.adam(1e-4), rtol=1e-5, atol=1e-5)
 
     def generate_design(model, coords, hyperparams):
         rho = jax.vmap(model)(coords)
@@ -100,7 +99,6 @@ def main(n_iters: int,
             return count % 50 == 0
 
         is_update = beta_update_condition(new_count)
-
         beta_max = 200
         update = jnp.min(jnp.array([2 * hyperparams.beta, beta_max]))
 
@@ -218,7 +216,7 @@ def main(n_iters: int,
 
 if __name__ == '__main__':
     # Set up the configuration
-    n_iters = 100
+    n_iters = 200
     batch_size = 2
     key = jax.random.PRNGKey(2137)
 

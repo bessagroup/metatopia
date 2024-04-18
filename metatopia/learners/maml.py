@@ -5,10 +5,12 @@ from metatopia.utils import verbose_print
 
 
 class MAML(AbstractMetaLearner):
+
     def get_update_fn(self):
+
         def update_fn(carry, _):
-            # Written to be compatible with jax.lax.scan
             n_steps, meta_params, meta_opt_state, key = carry
+
             # Split the key
             key, _ = jr.split(key, 2)
 
@@ -16,8 +18,9 @@ class MAML(AbstractMetaLearner):
             train_batch, test_batch = self.task_generator(key=key)
 
             # Get current meta loss and gradients
-            meta_loss, meta_grad = self.multi_task_loss_and_grad(
-                meta_params, (train_batch, test_batch))
+            meta_loss, meta_grad, metrics = self.multi_task_loss_and_grad(
+                meta_params, (train_batch, test_batch),
+                self.learner_cfg.inner_steps)
 
             # Calculate the update
             updates, meta_opt_state = self.meta_opt.update(
@@ -32,6 +35,7 @@ class MAML(AbstractMetaLearner):
                               self.log_every_n)
 
             # Return the updated meta-parameters and key, and corresponding losses
-            return (n_steps + 1, meta_params, meta_opt_state, key), meta_loss
+            return (n_steps + 1, meta_params, meta_opt_state, key), (meta_loss,
+                                                                     metrics)
 
         return update_fn

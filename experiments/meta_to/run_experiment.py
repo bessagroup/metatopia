@@ -9,6 +9,7 @@ from metatopia.learners import Reptile, MAML
 from typing import Callable
 import optax
 import optimistix as optx
+from functools import partial
 
 import hydra
 from omegaconf import DictConfig, OmegaConf
@@ -16,6 +17,14 @@ from omegaconf import DictConfig, OmegaConf
 import time
 
 jax.config.update("jax_enable_x64", True)
+
+
+###############################################################################
+# Custom objects for storing results and hyperparameters
+###############################################################################
+class Result(eqx.Module):
+    compliance: float
+    volume: float
 
 
 ###############################################################################
@@ -44,9 +53,11 @@ def get_design_generator(to_cfg: mtp.TopOptConfig):
     def generate_design(params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(coords)
-        rho = 0.5 * (rho + 1.0)
+
+        # Boosting the values before filtering
+        rho = 10 * rho
         rho = cone_filter(rho)
-        #rho = hoyer_filter(rho)
+        rho = hoyer_filter(rho)
         return rho
 
     return generate_design
@@ -56,17 +67,18 @@ def get_design_loss(to_cfg: mtp.TopOptConfig):
     # Set up the FEA solver
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
     generate_design = get_design_generator(to_cfg)
-
     ref_design = to_cfg.target_vf * jnp.ones((to_cfg.Nx, to_cfg.Ny))
 
-    def design_loss(params, args):
-        static, sample = args
+    def design_loss(params, static, sample):
         problem = sample
-        rho = generate_design(params, static)
-        rho = rho.reshape(to_cfg.Nx, to_cfg.Ny)
+        rho = generate_design(params, static).reshape(to_cfg.Nx, to_cfg.Ny)
+
         ref_compliance = solver(ref_design, problem)
         compliance = solver(rho, problem) / ref_compliance
-        return compliance + (jnp.mean(rho) - problem.target_vf)**2
+        results = Result(compliance=compliance, volume=jnp.mean(rho))
+
+        # In this simple case, compliance is the loss
+        return compliance, results
 
     return design_loss
 
@@ -112,7 +124,7 @@ def main(cfg: DictConfig) -> None:
                                        hidden_features=256,
                                        hidden_layers=4,
                                        out_features=1,
-                                       outermost_linear=False,
+                                       outermost_linear=True,
                                        omega_0=30.0,
                                        key=model_key)
 
@@ -136,7 +148,7 @@ def main(cfg: DictConfig) -> None:
         f"and {learner_cfg.inner_steps} inner steps.")
 
     t0 = time.time()
-    meta_params, meta_losses = learner(data_key)
+    meta_params, meta_losses, metrics = learner(data_key)
     elapsed = time.time() - t0
 
     mtp.logger.info(f"Meta-training completed in {elapsed:.3f} seconds.")
@@ -146,13 +158,28 @@ def main(cfg: DictConfig) -> None:
         mtp.logger.info(
             f"Time per inner step: {elapsed/n_solves:.3f} seconds.")
 
+    ######################################################################
+    # Serialisation
+    ######################################################################
+    meta_model = eqx.combine(meta_params, static)
+    standard_model = eqx.combine(init_params, static)
+
+    # Save the models - need to fiish this
+    output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+    mtp.logger.info(f"Saving trained models in {output_dir}.")
+    eqx.tree_serialise_leaves(f"{output_dir}/meta_model.eqx", meta_model)
+    eqx.tree_serialise_leaves(f"{output_dir}/standard_model.eqx",
+                              standard_model)
+
     ####################################################################
     # Validation
     ####################################################################
     mtp.logger.info(f"Starting validation.")
+    t0 = time.time()
 
     # Make a new task generator
-    validation_batch_size = 5
+    validation_batch_size = 4
+    validation_steps = learner_cfg.inner_steps
     task_generator = mtp.TaskGenerator(batch_size=validation_batch_size,
                                        generator_fn=generator_fn)
 
@@ -160,29 +187,32 @@ def main(cfg: DictConfig) -> None:
     validation_batch, _ = task_generator(key=val_key)
 
     # Get the adapted parameters
-    adapted_params_meta = learner.multi_task_rollout(meta_params,
-                                                     validation_batch)
-    adapted_params_standard = learner.multi_task_rollout(
-        init_params, validation_batch)
+    adapted_params_meta, meta_metrics = learner.multi_task_rollout(
+        meta_params, validation_batch, validation_steps)
+    adapted_params_standard, standard_metrics = learner.multi_task_rollout(
+        init_params, validation_batch, validation_steps)
 
     def multi_generate_designs(params, static):
         designs = jax.vmap(generate_design, in_axes=(0, None))(params, static)
         return designs.reshape(validation_batch_size, to_cfg.Nx, to_cfg.Ny)
 
     final_designs_meta = multi_generate_designs(adapted_params_meta, static)
+
     final_designs_standard = multi_generate_designs(adapted_params_standard,
                                                     static)
 
-    meta_compliances = learner.multi_task_loss(adapted_params_meta,
-                                               validation_batch)
-    standard_compliances = learner.multi_task_loss(adapted_params_standard,
-                                                   validation_batch)
+    compliances_meta = meta_metrics.compliance[:, -1]
+    compliances_standard = standard_metrics.compliance[:, -1]
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Validation completed in {elapsed:.3f} seconds.")
 
     # Plot validation designs
     mtpu.plot_validation_designs(final_designs_standard, final_designs_meta,
-                                 standard_compliances, meta_compliances)
+                                 compliances_standard, compliances_meta)
 
-    mtpu.plot_meta_losses(meta_losses)
+    if learner_cfg.outer_steps > 0:
+        mtpu.plot_meta_losses(meta_losses)
 
     mtp.logger.info(f"Done.")
 

@@ -8,17 +8,20 @@ import optimistix as optx
 from typing import Tuple
 
 
-def get_hoyer_filter(cfg):
-    # Adjusts the filter to the TopOptConfig
-    return partial(hoyer_volume_enforcing_filter, target_vf=cfg.target_vf)
+# This wrapper allows for dynamically configuring the filters
+def get_hoyer_filter():
+
+    def _hoyer_filter(design, sample):
+        return hoyer_volume_enforcing_filter(design, sample.target_vf)
+
+    return _hoyer_filter
 
 
-def get_xu_filter(cfg):
-    return partial(xu_heaviside_filter, beta=cfg.beta, eta=cfg.eta)
+def get_cone_filter(domain_shape, r_min: float):
+    def _cone_filter(design, sample):
+        return cone_filter(design, domain_shape, r_min)
 
-
-def get_cone_filter(cfg):
-    return partial(cone_filter, shape=(cfg.Nx, cfg.Ny), r_min=cfg.r_min)
+    return _cone_filter
 
 
 def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):
@@ -27,17 +30,18 @@ def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):
     return design
 
 
-def cone_filter(design: jax.Array, shape: Tuple, r_min: float) -> jax.Array:
+def cone_filter(design: jax.Array, domain_shape: Tuple,
+                r_min: float) -> jax.Array:
 
     # Reshape to the actual design shape
-    design = design.reshape(shape)
+    design = design.reshape(domain_shape)
 
     # Prepare the filtering window
     range_ = np.arange(-np.ceil(r_min) + 1, np.ceil(r_min))
     dx, dy = np.meshgrid(range_, range_)
     window = np.maximum(0, r_min - np.sqrt(dx**2 + dy**2))
 
-    weights = jsps.convolve(np.ones(shape), window, mode="same")
+    weights = jsps.convolve(np.ones(domain_shape), window, mode="same")
     filtered_design = jsps.convolve(design, window, mode="same") / weights
 
     return filtered_design.ravel()
@@ -87,7 +91,7 @@ def hoyer_volume_enforcing_filter(
     return transform_design(design, b.value)
 
 
-def xu_volume_enforcing_filter(
+def xu_volume_preserving_filter(
     design: jax.Array,
     beta: float,
     target_vf: float,

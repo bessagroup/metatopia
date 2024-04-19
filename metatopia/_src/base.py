@@ -9,21 +9,23 @@ import jax.random as jr
 # There are three types of configs pertaining to topology optimisation,
 # dataset generation, and the meta-learning algorithm
 
+
 class TopOptConfig(NamedTuple):
     Nx: int
     Ny: int
-    target_vf: float
     young: float
     poisson: float
     penalty: float
     young_min: float
     r_min: int
 
+
 class LearnerConfig(NamedTuple):
     inner_lr: float
     outer_lr: float
     inner_steps: int
     outer_steps: int
+    batch_size: int
 
 
 class DatasetConfig(NamedTuple):
@@ -37,8 +39,7 @@ class Problem(eqx.Module):
     normals: jax.Array  # Shape (2, Nx+1, Ny+1)
     forces: jax.Array
     target_vf: float
-    domain_shape: Tuple[int, int]
-    reference_compliance: float | None = None
+    reference_compliance: float = None
     name: str | None = None
 
 
@@ -48,6 +49,7 @@ class TaskGenerator(eqx.Module):
     """
     batch_size: int
     generator_fn: Callable
+
     # generator function must have a signature (batch_size, key) -> jax.Array
 
     def __call__(self, key: jr.PRNGKey):

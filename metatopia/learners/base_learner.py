@@ -21,10 +21,10 @@ class AbstractMetaLearner(eqx.Module):
     meta_opt: optax.GradientTransformation
     inner_loss_fn: Callable
     outer_loss_fn: Callable
-    task_generator: mtp.TaskGenerator
+    task_generator_fn: Callable
     learner_cfg: mtp.LearnerConfig
     log_every_n: int | None
-    preprocess_sample: Callable = lambda x: x
+    preprocess_sample_fn: Callable = lambda x: x
 
     def __init__(self,
                  params: PyTree,
@@ -33,10 +33,10 @@ class AbstractMetaLearner(eqx.Module):
                  meta_opt: optax.GradientTransformation,
                  inner_loss_fn: Callable,
                  outer_loss_fn: Callable,
-                 task_generator: mtp.TaskGenerator,
+                 task_generator_fn: Callable,
                  learner_cfg: mtp.LearnerConfig,
                  log_every_n: int | None = None,
-                 preprocess_sample: Callable = lambda x: x):
+                 preprocess_sample_fn: Callable = lambda x: x):
 
         self.params = params
         self.static = static
@@ -44,10 +44,10 @@ class AbstractMetaLearner(eqx.Module):
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
         self.inner_loss_fn = inner_loss_fn
         self.outer_loss_fn = outer_loss_fn
-        self.task_generator = task_generator
+        self.task_generator_fn = task_generator_fn
         self.learner_cfg = learner_cfg
         self.log_every_n = log_every_n
-        self.preprocess_sample = preprocess_sample
+        self.preprocess_sample_fn = preprocess_sample_fn
 
     def single_task_rollout(self, init_params: PyTree, sample: Any,
                             inner_steps: int):
@@ -60,7 +60,7 @@ class AbstractMetaLearner(eqx.Module):
         opt_state = self.inner_opt.init(init_params)
 
         # Preprocess the sample
-        sample = self.preprocess_sample(sample)
+        sample = self.preprocess_sample_fn(sample)
 
         def inner_scan_fn(carry, x):
             params, opt_state = carry
@@ -103,7 +103,7 @@ class AbstractMetaLearner(eqx.Module):
         """
 
         def _outer_loss_wrapper(params, sample):
-            sample = self.preprocess_sample(sample)
+            sample = self.preprocess_sample_fn(sample)
             loss, _ = self.outer_loss_fn(params, self.static, sample)
             return loss
 
@@ -117,6 +117,8 @@ class AbstractMetaLearner(eqx.Module):
 
         THIS NEEDS TO BE INVESTIGATED MORE FOR INRs
         """
+        test_sample = self.preprocess_sample_fn(test_sample)
+        train_sample = self.preprocess_sample_fn(train_sample)
 
         def task_rollout_and_eval(init_params):
             adapted_params, metrics = self.single_task_rollout(

@@ -14,8 +14,14 @@ class MAML(AbstractMetaLearner):
             # Split the key
             key, _ = jr.split(key, 2)
 
-            # Generate a batch of tasks
-            train_batch, test_batch = self.task_generator(key=key)
+            # Generate a batch of tasks - for now they are the same
+            train_batch = self.task_generator_fn(
+                batch_size=self.learner_cfg.batch_size, key=key)
+            test_batch = train_batch
+            # test_batch = self.task_generator_fn(key=key)
+
+            # [NOTE] - it's not quite correct now! In TopOpt tasks, we
+            # are not optimising for generalisation now
 
             # Get current meta loss and gradients
             meta_loss, meta_grad, metrics = self.multi_task_loss_and_grad(

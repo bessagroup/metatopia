@@ -20,9 +20,9 @@ class Reptile(AbstractMetaLearner):
             key, _ = jr.split(key, 2)
 
             # Sample a task from the distribution
-            train_batch, _ = self.task_generator(key=key)
+            train_batch = self.task_generator_fn(
+                batch_size=self.learner_cfg.batch_size, key=key)
 
-            # NOTE: How should we evaluate the meta-loss?
             adapted_params, metrics = self.multi_task_rollout(
                 meta_params, train_batch, self.learner_cfg.inner_steps)
 
@@ -34,7 +34,7 @@ class Reptile(AbstractMetaLearner):
 
             # Here, diff approximates the gradient of the meta-loss
             meta_diff = tree_add_scalar_mul(meta_params, -1, adapted_params)
-            
+
             # Calculate the update
             updates, meta_opt_state = self.meta_opt.update(
                 meta_diff, meta_opt_state)

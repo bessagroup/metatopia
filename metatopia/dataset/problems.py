@@ -23,9 +23,7 @@ def mbb_beam(Nx=64, Ny=64, target_vf=0.5):
     forces = jnp.zeros((Nx + 1, Ny + 1, 2))
     forces = forces.at[0, 0, Y].set(-1.0)
 
-    domain_shape = (Nx, Ny)
-
-    return Problem(normals, forces, target_vf, domain_shape, name="MBB_beam")
+    return Problem(normals, forces, target_vf, name="MBB_beam")
 
 
 ###############################################################################
@@ -87,8 +85,8 @@ def random_nodes(n_samples: int, domain_shape: Tuple, p_edge: float,
     return sampled_nodes.reshape(-1, 2)
 
 
-def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float,
-                               p_edge: float, min_distance: int,
+def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
+                               min_distance: int, target_vf: float,
                                key: jr.PRNGKey):
     '''
     Generates a random problem with random supports and random point loads.
@@ -110,10 +108,7 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float,
                                  min_distance,
                                  key=key)
 
-    # jax.debug.print("Sampled nodes: {x} ", x=sampled_nodes)
-
-    # Problem for future self: Colinear boundary conditions cause arithmetic
-    # errors when using xy and x_or_y supports.
+    # [NOTE] Problem to solve later: Colinear supports and loads
 
     # Split the nodes
     xy_nodes = sampled_nodes[0:2]
@@ -140,41 +135,41 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], target_vf: float,
     normals = jnp.stack([normals_x, normals_y], axis=2)
     forces = jnp.stack([forces_x, forces_y], axis=2)
 
-    return Problem(normals, forces, target_vf, domain_shape)
+    random_vf_fn = lambda: jr.uniform(key, shape=(), minval=0.1, maxval=0.9)
+    target_vf_fn = lambda: target_vf
+
+    target_vf = jax.lax.cond(target_vf < 0.0, random_vf_fn, target_vf_fn)
+
+    return Problem(normals, forces, target_vf)
 
 
-def generate_random_2D_problem_batch(batch_size: int, domain_shape: Tuple[int,
-                                                                          int],
-                                     target_vf: float, p_edge: float,
-                                     min_distance: int, *, key: jr.PRNGKey):
+def generate_random_2D_problem_batch(
+    batch_size: int,
+    domain_shape: Tuple[int, int],
+    p_edge: float,
+    min_distance: int,
+    key: jr.PRNGKey,
+    target_vf: float = -1.0,
+):
     keys = jr.split(key, batch_size)
     return jax.vmap(
-        partial(generate_random_2D_problem, domain_shape, target_vf, p_edge,
-                min_distance))(keys)
+        partial(generate_random_2D_problem, domain_shape, p_edge, min_distance,
+                target_vf))(keys)
 
 
-def get_2D_problem_generator_fn(domain_shape: Tuple[int,
-                                                    int], target_vf: float,
-                                p_edge: float, min_distance: int):
+def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
+                                p_edge: float,
+                                min_distance: int,
+                                target_vf: float = -1.0):
 
     single_generator = partial(generate_random_2D_problem_batch,
                                domain_shape=domain_shape,
-                               target_vf=target_vf,
                                p_edge=p_edge,
-                               min_distance=min_distance)
+                               min_distance=min_distance,
+                               target_vf=target_vf)
 
-    # Here, we need to generate train and test tasks
-    # We can use the same generator for both but we need to split the key
-
-    def generator_fn(batch_size: int, key: jr.PRNGKey):
-        # Split half-half for meta-train and meta-test
-        train_key, test_key = jr.split(key, 2)
-        meta_train = single_generator(batch_size, key=train_key)
-        # meta_test = single_generator(batch_size, key=test_key)
-
-        # NOTE: This is an important detail - in the current setup, we are
-        # using the same tasks for training and testing so no generalisation
-        # benefits!
-        return meta_train, meta_train
+    def generator_fn(batch_size: int, *, key: jr.PRNGKey):
+        batch = single_generator(batch_size, key=key)
+        return batch
 
     return generator_fn

@@ -2,7 +2,6 @@
 topopt:
   Nx: 64
   Ny: 64
-  target_vf: 0.1
   young: 1.0
   poisson: 0.3
   young_min: 1e-9
@@ -11,13 +10,12 @@ topopt:
 
 # For now, this is empty but the idea is to include configurations 
 # for diffferent dataset generators
-dataset:
-  batch_size: 3
 learner:
+  batch_size: 4
   inner_lr: 1e-4
-  outer_lr: 1e-6
+  outer_lr: 1e-4
   inner_steps: 32
-  outer_steps: 100
+  outer_steps: 10
 
 experiment:
   key: 1

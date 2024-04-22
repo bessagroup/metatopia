@@ -1,13 +1,14 @@
 import equinox as eqx
 import equinox.internal as eqxi
 import jax.numpy as jnp
+import jax.tree_util as jtu
 import jax.random as jr
 import jax
 from jaxtyping import PyTree
 from typing import NamedTuple, Callable, Any
 
 import metatopia as mtp
-from metatopia.utils import tree_mean
+from metatopia.utils import tree_mean, tree_l2_norm
 from abc import abstractmethod
 
 import optax
@@ -36,7 +37,7 @@ class AbstractMetaLearner(eqx.Module):
                  task_generator_fn: Callable,
                  learner_cfg: mtp.LearnerConfig,
                  log_every_n: int | None = None,
-                 preprocess_sample_fn: Callable = lambda x: x):
+                 preprocess_sample_fn: Callable = lambda sample: sample):
 
         self.params = params
         self.static = static
@@ -147,7 +148,15 @@ class AbstractMetaLearner(eqx.Module):
                                         inner_steps)
 
         meta_loss = tree_mean(meta_losses, axis=0)
+
+        # [NOTE] Normalizing the gradients - does this make sense?
+        # meta_grad_norm = tree_l2_norm(meta_grads, False)
+        # meta_grads = jtu.tree_map(lambda l: l / (meta_grad_norm + 1e-6),
+        #                           meta_grads)
+
         meta_grad = tree_mean(meta_grads, axis=0)
+
+        # Normaliz
 
         # NOTE: Metrics are not reduced
         return meta_loss, meta_grad, metrics

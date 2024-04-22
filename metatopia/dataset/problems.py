@@ -82,7 +82,7 @@ def random_nodes(n_samples: int, domain_shape: Tuple, p_edge: float,
                                     xs=None,
                                     length=n_samples)
 
-    return sampled_nodes.reshape(-1, 2)
+    return sampled_nodes
 
 
 def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
@@ -140,7 +140,10 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
 
     target_vf = jax.lax.cond(target_vf < 0.0, random_vf_fn, target_vf_fn)
 
-    return Problem(normals, forces, target_vf)
+    return Problem(normals=normals,
+                   forces=forces,
+                   sampled_nodes=sampled_nodes,
+                   target_vf=target_vf)
 
 
 def generate_random_2D_problem_batch(
@@ -169,7 +172,11 @@ def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
                                target_vf=target_vf)
 
     def generator_fn(batch_size: int, *, key: jr.PRNGKey):
-        batch = single_generator(batch_size, key=key)
-        return batch
+        k1, k2 = jr.split(key)
+        train_batch = single_generator(batch_size, key=k1)
+        test_batch = single_generator(batch_size, key=k2)
+
+        # [NOTE] - for now we don't train for
+        return train_batch, train_batch
 
     return generator_fn

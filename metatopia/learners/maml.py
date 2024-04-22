@@ -1,7 +1,9 @@
 import equinox as eqx
 import jax.random as jr
+import jax.tree_util as jtu
+import jax
 from .base_learner import AbstractMetaLearner
-from metatopia.utils import verbose_print
+from metatopia.utils import verbose_print, tree_l2_norm
 
 
 class MAML(AbstractMetaLearner):
@@ -15,9 +17,8 @@ class MAML(AbstractMetaLearner):
             key, _ = jr.split(key, 2)
 
             # Generate a batch of tasks - for now they are the same
-            train_batch = self.task_generator_fn(
+            train_batch, test_batch = self.task_generator_fn(
                 batch_size=self.learner_cfg.batch_size, key=key)
-            test_batch = train_batch
             # test_batch = self.task_generator_fn(key=key)
 
             # [NOTE] - it's not quite correct now! In TopOpt tasks, we

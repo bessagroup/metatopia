@@ -11,11 +11,12 @@ topopt:
 # For now, this is empty but the idea is to include configurations 
 # for diffferent dataset generators
 learner:
-  batch_size: 4
+  batch_size: 1
   inner_lr: 1e-4
-  outer_lr: 1e-4
+  outer_lr: 1e-5
   inner_steps: 32
-  outer_steps: 10
+  outer_steps: 100
 
 experiment:
-  key: 1
+  algorithm: "Reptile"
+  key: 12

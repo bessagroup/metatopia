@@ -59,7 +59,7 @@ def plot_sinusoid_validation(X,
     plt.show()
 
 
-def plot_meta_losses(meta_losses, window_size=10):
+def plot_meta_losses(meta_losses, window_size=20):
     # Only plot the moving average if meta_losses exceed the window size
     plt.figure(figsize=(8, 5))
     plt.plot(meta_losses, label="Meta-losses", linewidth=1, alpha=0.5)
@@ -128,7 +128,9 @@ def plot_designs(designs):
 def plot_validation_designs(designs_standard,
                             designs_meta,
                             compliances_standard=None,
-                            compliances_meta=None):
+                            compliances_meta=None,
+                            validation_batch=None):
+
     cmap = sns.color_palette("Grays", as_cmap=True)
     assert len(designs_standard) == len(
         designs_meta), "The two design arrays must have the same length."
@@ -150,10 +152,19 @@ def plot_validation_designs(designs_standard,
                 add_colorbar=True)
 
     for i, ax in enumerate(g.axs.flat):
+        # Automatically expand limits with margins
+        if validation_batch:
+            # Extract points for this subplot, assuming each sublist corresponds to a plot
+            points = validation_batch.sampled_nodes[i % batch_size]
+            points = points.reshape(-1, 2)
+            ax.scatter(points[:, 1], points[:, 0], color='red',
+                       s=50)  # Plot them on top of the design
+
         if compliances_meta is not None and compliances_standard is not None:
-            ax.set_title(f"Task {i % batch_size}, Compliance: {compliances[i]: .4f} ",
-                         fontsize=10,
-                         fontweight='bold')
+            ax.set_title(
+                f"Task {i % batch_size}, Compliance: {compliances[i]: .4f} ",
+                fontsize=10,
+                fontweight='bold')
         ax.set_ylabel(
             "Standard" if i == 0 else "Meta" if i == batch_size else "",
             fontsize=10,

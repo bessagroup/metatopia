@@ -38,6 +38,7 @@ class Problem(eqx.Module):
     """
     normals: jax.Array  # Shape (2, Nx+1, Ny+1)
     forces: jax.Array
+    sampled_nodes: jax.Array  # For encoding the boundary conditions
     target_vf: float
     reference_compliance: float = None
     name: str | None = None

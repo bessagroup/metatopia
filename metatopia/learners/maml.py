@@ -28,6 +28,8 @@ class MAML(AbstractMetaLearner):
             meta_loss, meta_grad, metrics = self.multi_task_loss_and_grad(
                 meta_params, (train_batch, test_batch),
                 self.learner_cfg.inner_steps)
+            
+            jax.debug.print("Meta-grad norm {x}", x=tree_l2_norm(meta_grad))
 
             # Calculate the update
             updates, meta_opt_state = self.meta_opt.update(

@@ -71,18 +71,18 @@ class AbstractMetaLearner(eqx.Module):
                                                   has_aux=True)(params,
                                                                 self.static,
                                                                 sample)
-            # Apply the updates
+
             updates, opt_state = self.inner_opt.update(grads, opt_state)
             params = eqx.apply_updates(params, updates)
 
-            return (params, opt_state), metrics
+            return (params, opt_state), (loss, metrics)
 
         (adapted_params,
-         opt_state), metrics = jax.lax.scan(inner_scan_fn,
-                                            (init_params, opt_state),
-                                            jnp.arange(inner_steps))
+         opt_state), (losses, metrics) = jax.lax.scan(inner_scan_fn,
+                                                      (init_params, opt_state),
+                                                      jnp.arange(inner_steps))
 
-        return adapted_params, metrics
+        return adapted_params, losses, metrics
 
     def multi_task_rollout(self, init_params, batch, inner_steps):
         """
@@ -90,13 +90,11 @@ class AbstractMetaLearner(eqx.Module):
         and returns the adapted parameters.
         """
         # Map over the batch
-        adapted_params, metrics = eqx.filter_vmap(self.single_task_rollout,
-                                                  in_axes=(None, 0,
-                                                           None))(init_params,
-                                                                  batch,
-                                                                  inner_steps)
+        adapted_params, losses, metrics = eqx.filter_vmap(
+            self.single_task_rollout,
+            in_axes=(None, 0, None))(init_params, batch, inner_steps)
 
-        return adapted_params, metrics
+        return adapted_params, losses, metrics
 
     def multi_task_loss(self, params, batch):
         """
@@ -122,7 +120,7 @@ class AbstractMetaLearner(eqx.Module):
         train_sample = self.preprocess_sample_fn(train_sample)
 
         def task_rollout_and_eval(init_params):
-            adapted_params, metrics = self.single_task_rollout(
+            adapted_params, losses, metrics = self.single_task_rollout(
                 init_params, train_sample, inner_steps)
 
             # NOTE: In INRs, should we evaluate on the same sample?
@@ -148,12 +146,6 @@ class AbstractMetaLearner(eqx.Module):
                                         inner_steps)
 
         meta_loss = tree_mean(meta_losses, axis=0)
-
-        # [NOTE] Normalizing the gradients - does this make sense?
-        # meta_grad_norm = tree_l2_norm(meta_grads, False)
-        # meta_grads = jtu.tree_map(lambda l: l / (meta_grad_norm + 1e-6),
-        #                           meta_grads)
-
         meta_grad = tree_mean(meta_grads, axis=0)
 
         # Normaliz

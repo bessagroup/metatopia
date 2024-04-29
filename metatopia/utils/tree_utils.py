@@ -16,6 +16,11 @@ def tree_add_scalar_mul(tree_x, scalar, tree_y):
     return jtu.tree_map(lambda x, y: x + scalar * y, tree_x, tree_y)
 
 
+def tree_div(tree_x, tree_y):
+    """Compute tree_x / tree_y."""
+    return jtu.tree_map(operator.truediv, tree_x, tree_y)
+
+
 def tree_sqrt(tree):
     return jtu.tree_map(lambda leaf: jnp.sqrt(leaf), tree)
 
@@ -29,3 +34,7 @@ def tree_l2_norm(tree, squared=False):
 
 def tree_mean(tree, axis=0):
     return jax.tree_util.tree_map(lambda g: g.mean(axis=axis), tree)
+
+
+def tree_std(tree, axis=0):
+    return jax.tree_util.tree_map(lambda g: g.std(axis=axis), tree)

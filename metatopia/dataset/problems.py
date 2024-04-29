@@ -102,7 +102,7 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
     # Sample 3 nodes randomly - one for xy support, one for x or y support,
     # and one for the load
 
-    sampled_nodes = random_nodes(3,
+    sampled_nodes = random_nodes(4,
                                  domain_shape,
                                  p_edge,
                                  min_distance,
@@ -110,10 +110,10 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
 
     # [NOTE] Problem to solve later: Colinear supports and loads
 
-    # Split the nodes
-    xy_nodes = sampled_nodes[0:2]
-    # x_or_y_nodes = sampled_nodes[1]
-    load_nodes = sampled_nodes[2]
+    # One xy support, two x or y support, and one load
+    xy_nodes = sampled_nodes[0, :]
+    x_or_y_nodes = sampled_nodes[1:3, :]
+    load_nodes = sampled_nodes[3, :]
 
     # Set the normals for the xy supports
     normals_x = normals_x.at[tuple(xy_nodes.T)].set(1.0)
@@ -123,11 +123,10 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
     fix_x = jr.bernoulli(key, p=0.5, shape=())
     fix_y = 1 - fix_x
 
-    # normals_x = normals_x.at[tuple(x_or_y_nodes.T)].set(fix_x)
-    # normals_y = normals_y.at[tuple(x_or_y_nodes.T)].set(fix_y)
+    normals_x = normals_x.at[tuple(x_or_y_nodes.T)].set(fix_x)
+    normals_y = normals_y.at[tuple(x_or_y_nodes.T)].set(fix_y)
 
-    angles = jnp.array([0, jnp.pi * 0.5, jnp.pi, 1.5 * jnp.pi])
-    load_angles = jr.choice(key, angles, (), replace=False)
+    load_angles = jr.uniform(key, shape=(), minval=0.0, maxval=jnp.pi)
 
     forces_x = forces_x.at[tuple(load_nodes.T)].set(jnp.cos(load_angles))
     forces_y = forces_y.at[tuple(load_nodes.T)].set(jnp.sin(load_angles))
@@ -135,14 +134,21 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
     normals = jnp.stack([normals_x, normals_y], axis=2)
     forces = jnp.stack([forces_x, forces_y], axis=2)
 
-    random_vf_fn = lambda: jr.uniform(key, shape=(), minval=0.1, maxval=0.9)
+    vf_mean = 0.5
+    vf_std = 0.2
+    random_vf = vf_mean + jr.normal(key, shape=()) * vf_std
+    random_vf = jnp.clip(random_vf, 0.1, 0.9)
+
+    random_vf_fn = lambda: random_vf
     target_vf_fn = lambda: target_vf
 
     target_vf = jax.lax.cond(target_vf < 0.0, random_vf_fn, target_vf_fn)
 
     return Problem(normals=normals,
                    forces=forces,
-                   sampled_nodes=sampled_nodes,
+                   xy_nodes=xy_nodes,
+                   load_nodes=load_nodes,
+                   load_angles=load_angles,
                    target_vf=target_vf)
 
 
@@ -174,9 +180,12 @@ def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
     def generator_fn(batch_size: int, *, key: jr.PRNGKey):
         k1, k2 = jr.split(key)
         train_batch = single_generator(batch_size, key=k1)
-        test_batch = single_generator(batch_size, key=k2)
+        # test_batch = single_generator(batch_size, key=k2)
 
-        # [NOTE] - for now we don't train for
+        # [NOTE] - for now we don't train for generalisation!
         return train_batch, train_batch
 
     return generator_fn
+
+# [NOTE]: Add a mock, single task genereator, i.e. a generator which
+# always generates the same task

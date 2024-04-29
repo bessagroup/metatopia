@@ -13,10 +13,12 @@ topopt:
 learner:
   batch_size: 1
   inner_lr: 1e-4
-  outer_lr: 1e-5
-  inner_steps: 32
+  outer_lr: 1e-6
+  inner_steps: 10
   outer_steps: 100
 
 experiment:
+  validation_inner_steps: 10
+  validation_batch_size: 5
   algorithm: "Reptile"
-  key: 12
+  key: 73

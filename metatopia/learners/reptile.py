@@ -2,7 +2,8 @@ import equinox as eqx
 import jax.random as jr
 import jax
 from .base_learner import AbstractMetaLearner
-from metatopia.utils import tree_mean, tree_add_scalar_mul, verbose_print, tree_l2_norm
+from metatopia.utils import (tree_mean, tree_std, tree_add_scalar_mul,
+                             verbose_print, tree_l2_norm, tree_div)
 import jax.tree_util as jtu
 
 
@@ -24,25 +25,22 @@ class Reptile(AbstractMetaLearner):
             train_batch, _ = self.task_generator_fn(
                 batch_size=self.learner_cfg.batch_size, key=key)
 
-            adapted_params, metrics = self.multi_task_rollout(
+            adapted_params, losses, metrics = self.multi_task_rollout(
                 meta_params, train_batch, self.learner_cfg.inner_steps)
 
-            # Note that we are using the same batch for adaptation and loss
-            meta_losses = self.multi_task_loss(adapted_params, train_batch)
-
-            meta_loss = tree_mean(meta_losses, axis=0)
+            # Per-task loss whitening
+            final_losses = jtu.tree_map(lambda x: x[:, -1], losses)
+            meta_loss = tree_mean(final_losses, axis=0)
             adapted_params = tree_mean(adapted_params, axis=0)
 
             # Here, diff approximates the gradient of the meta-loss
-            meta_diff = tree_add_scalar_mul(meta_params, -1, adapted_params)
+            meta_grad = tree_add_scalar_mul(meta_params, -1, adapted_params)
 
-            # # Calculate gradient norm for debugging
-            # grad_norm = tree_l2_norm(meta_diff, False)
-            # jax.debug.print("Gradient norm: {x}", x=grad_norm)
+            # jax.debug.print("Meta-grad norm {x}", x=tree_l2_norm(meta_grad))
 
             # Calculate the update
             updates, meta_opt_state = self.meta_opt.update(
-                meta_diff, meta_opt_state)
+                meta_grad, meta_opt_state)
 
             # Apply the update
             meta_params = eqx.apply_updates(meta_params, updates)

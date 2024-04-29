@@ -9,7 +9,6 @@ from metatopia.filters import get_hoyer_filter, get_cone_filter
 from metatopia.learners import Reptile, MAML
 from typing import Callable, Sequence, NamedTuple, List, Tuple
 import optax
-import optimistix as optx
 from functools import partial, reduce
 
 import hydra
@@ -54,22 +53,9 @@ class DesignModel(eqx.Module):
         return reduce(lambda r, f: f(r, sample), self.filters, rho)
 
     def __call__(self, input, sample):
-
         rho = jax.vmap(self.base_model)(input)
         filtered = self.apply_filters(rho, sample)
         return filtered.reshape(self.domain_shape)
-
-
-def concatenate_input(coords, sample, domain_shape):
-
-    def node_to_grid_space(node):
-        Nx, Ny = domain_shape
-        return node * 2 / jnp.array([Nx, Ny]) - 1
-
-    nodes = node_to_grid_space(sample.sampled_nodes)
-    nodes = jnp.tile(nodes.ravel(), (coords.shape[0], 1))
-
-    return jnp.concatenate([coords, nodes], axis=-1)
 
 
 ###############################################################################
@@ -89,10 +75,11 @@ def main(cfg: DictConfig) -> None:
     task_generator_fn = mtp.dataset.get_2D_problem_generator_fn(
         domain_shape=domain_shape,
         p_edge=100.0,
-        min_distance=20,
+        min_distance=32,
         target_vf=0.1)
 
-    siren = mtp.models.get_siren_model(in_features=2 + 2 * 3,
+    # [NOTE] Randomly draw target_vf is used in the above!
+    siren = mtp.models.get_siren_model(in_features=2,
                                        hidden_features=256,
                                        hidden_layers=4,
                                        out_features=1,
@@ -116,9 +103,7 @@ def main(cfg: DictConfig) -> None:
 
     def preprocess_sample(sample) -> mtp.Problem:
         model = eqx.combine(init_params, static)
-        input = concatenate_input(coords, sample, domain_shape)
-        ref_design = model(input, sample)
-
+        ref_design = model(coords, sample)
         reference_compliance = solver(ref_design, sample)
         get_leaf = lambda t: t.reference_compliance
         return eqx.tree_at(get_leaf,
@@ -126,11 +111,10 @@ def main(cfg: DictConfig) -> None:
                            reference_compliance,
                            is_leaf=lambda x: x is None)
 
+    @eqx.filter_jit
     def design_loss(params, static, sample):
         model = eqx.combine(params, static)
-        input = concatenate_input(coords, sample, domain_shape)
-        rho = model(input, sample)
-
+        rho = model(coords, sample)
         compliance = solver(rho, sample) / sample.reference_compliance
         loss = compliance
         volume = jnp.mean(rho)
@@ -139,7 +123,7 @@ def main(cfg: DictConfig) -> None:
 
     inner_loss = outer_loss = design_loss
 
-    def select_learner(learner_name):
+    def get_learner_by_name(learner_name):
         if learner_name == "MAML":
             return MAML
         elif learner_name == "Reptile":
@@ -148,7 +132,7 @@ def main(cfg: DictConfig) -> None:
             raise ValueError(f"Unknown learner: {learner_name}")
 
     algo_name = cfg.experiment.algorithm
-    learner_algo = select_learner(algo_name)
+    learner_algo = get_learner_by_name(algo_name)
     learner = learner_algo(params=init_params,
                            static=static,
                            inner_loss_fn=inner_loss,
@@ -160,9 +144,9 @@ def main(cfg: DictConfig) -> None:
                            preprocess_sample_fn=preprocess_sample,
                            log_every_n=1)
 
-    ###################################################################
+    ####################################################################
     # Training
-    ###################################################################
+    ####################################################################
     mtp.logger.info(
         f"Starting a {algo_name} meta-training loop with {learner_cfg.outer_steps} outer "
         f"and {learner_cfg.inner_steps} inner steps.")
@@ -178,13 +162,13 @@ def main(cfg: DictConfig) -> None:
         mtp.logger.info(
             f"Time per inner step: {elapsed/n_solves:.3f} seconds.")
 
-    ######################################################################
+    ####################################################################
     # Serialisation
-    ######################################################################
+    ####################################################################
     meta_model = eqx.combine(meta_params, static)
     standard_model = eqx.combine(init_params, static)
 
-    # Save the models - need to fiish this
+    # Save the models - need to finish this
     output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
     mtp.logger.info(f"Saving trained models in {output_dir}.")
     eqx.tree_serialise_leaves(f"{output_dir}/meta_model.eqx", meta_model)
@@ -198,24 +182,27 @@ def main(cfg: DictConfig) -> None:
     t0 = time.time()
 
     # Make a new task generator
-    validation_batch_size = 5
-    validation_steps = learner_cfg.inner_steps
+    validation_batch_size = cfg.experiment.validation_batch_size
+    validation_steps = cfg.experiment.validation_inner_steps
 
     # Get new (in-distribution) designs and adapt them
     validation_batch, _ = task_generator_fn(batch_size=validation_batch_size,
                                             key=val_key)
 
     # Get the adapted parameters
-    adapted_params_meta, meta_results = learner.multi_task_rollout(
+    adapted_params_meta, _, meta_results = learner.multi_task_rollout(
         meta_params, validation_batch, validation_steps)
-    adapted_params_standard, standard_results = learner.multi_task_rollout(
+    adapted_params_standard, _, standard_results = learner.multi_task_rollout(
         init_params, validation_batch, validation_steps)
+
+    # param_diff = mtp.utils.tree_add_scalar_mul(adapted_params_meta, -1, init_params)
+    # param_diff_norm = mtp.utils.tree_l2_norm(param_diff)
+    # print(f"Parameter difference norm: {param_diff_norm:.5f}")
 
     @partial(jax.vmap, in_axes=(0, None, 0))
     def multi_generate_design(params, static, sample):
         model = eqx.combine(params, static)
-        input = concatenate_input(coords, sample, domain_shape)
-        return model(input, sample)
+        return model(coords, sample)
 
     final_designs_meta = multi_generate_design(adapted_params_meta, static,
                                                validation_batch)
@@ -244,6 +231,7 @@ def main(cfg: DictConfig) -> None:
     if learner_cfg.outer_steps > 0:
         mtpu.plot_meta_losses(meta_losses)
 
+    mtpu.plot_compliance_comparison(meta_results, standard_results)
     mtp.logger.info(f"Done.")
 
 

@@ -103,13 +103,13 @@ def get_siren_weight_init_fn(omega_0: float):
     def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
         out, in_ = weight.shape
         lim = 1. / in_ if is_first else math.sqrt(6. / in_) / omega_0
-        return jax.random.uniform(key,
-                                  (out, in_),
+        return jax.random.uniform(key, (out, in_),
                                   weight.dtype,
                                   minval=-lim,
                                   maxval=lim)
 
     return siren_weight_init
+
 
 def init_siren(model: Siren, *, key):
     is_linear = lambda x: isinstance(x, eqx.nn.Linear)
@@ -162,6 +162,7 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
 # Simple MLP used in the sinusoidal regression tasks
 ###############################################################################
 
+
 def get_simple_mlp_model(key: jr.PRNGKey):
     model = eqx.nn.MLP(
         in_size=1,
@@ -171,4 +172,3 @@ def get_simple_mlp_model(key: jr.PRNGKey):
         key=key,
     )
     return model
-

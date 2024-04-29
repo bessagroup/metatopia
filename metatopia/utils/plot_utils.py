@@ -59,7 +59,7 @@ def plot_sinusoid_validation(X,
     plt.show()
 
 
-def plot_meta_losses(meta_losses, window_size=20):
+def plot_meta_losses(meta_losses, window_size=50):
     # Only plot the moving average if meta_losses exceed the window size
     plt.figure(figsize=(8, 5))
     plt.plot(meta_losses, label="Meta-losses", linewidth=1, alpha=0.5)
@@ -77,6 +77,30 @@ def plot_meta_losses(meta_losses, window_size=20):
     plt.title("Evolution of meta-losses", fontsize=14)
     plt.xlabel("Outer loop iteration")
     plt.ylabel("Meta-loss")
+    plt.legend()
+    plt.show()
+
+
+def plot_compliance_comparison(meta_results, standard_results):
+    batch_size = len(meta_results.compliance)
+    colors = sns.color_palette()
+
+    for i in range(batch_size):
+        plt.loglog(
+            meta_results.compliance[i],
+            label=f"Meta {i}",
+            linewidth=2,
+            color=colors[i],
+        )
+        plt.loglog(standard_results.compliance[i],
+                   label=f"Standard {i}",
+                   linestyle="--",
+                   linewidth=1.5,
+                   color=colors[i])
+
+    plt.title("Log compliance on validation task", fontsize=14)
+    plt.xlabel("Inner loop iteration")
+    plt.ylabel("Log compliance")
     plt.legend()
     plt.show()
 
@@ -149,20 +173,53 @@ def plot_validation_designs(designs_standard,
                 vmin=0,
                 vmax=1,
                 cmap=cmap,
-                add_colorbar=True)
+                add_colorbar=True,
+                zorder=1)
 
     for i, ax in enumerate(g.axs.flat):
         # Automatically expand limits with margins
         if validation_batch:
             # Extract points for this subplot, assuming each sublist corresponds to a plot
-            points = validation_batch.sampled_nodes[i % batch_size]
-            points = points.reshape(-1, 2)
-            ax.scatter(points[:, 1], points[:, 0], color='red',
-                       s=50)  # Plot them on top of the design
+            xy_nodes = validation_batch.xy_nodes[i % batch_size].reshape(-1, 2)
+            load_nodes = validation_batch.load_nodes[i % batch_size].reshape(
+                -1, 2)
+            # load_angles = validation_batch.load_angles[i % batch_size].reshape(
+            #     -1, 1)
+            colors = sns.color_palette()
+            ax.scatter(xy_nodes[:, 1] - 0.5,
+                       xy_nodes[:, 0] - 0.5,
+                       color=colors[0],
+                       edgecolors='black',
+                       s=50,
+                       clip_on=False,
+                       zorder=3)
+
+            # X, Y = load_nodes[:, 1], load_nodes[:, 0]
+            # U = np.cos(load_angles)
+            # V = np.sin(load_angles)
+            
+
+            ax.scatter(load_nodes[:, 1] - 0.5,
+                       load_nodes[:, 0] - 0.5,
+                       color=colors[1],
+                       edgecolors='black',
+                       s=50,
+                       clip_on=False,
+                       zorder=3)
+            # ax.quiver(X,
+            #           Y,
+            #           U,
+            #           V,
+            #           angles='uv',
+            #           width=0.01,
+            #           scale=10.0,
+            #           color='red',
+            #           edgecolor='black',
+            #           clip_on=False)
 
         if compliances_meta is not None and compliances_standard is not None:
             ax.set_title(
-                f"Task {i % batch_size}, Compliance: {compliances[i]: .4f} ",
+                f"Task {i % batch_size}, Compliance: {compliances[i]: .2f} ",
                 fontsize=10,
                 fontweight='bold')
         ax.set_ylabel(
@@ -170,5 +227,4 @@ def plot_validation_designs(designs_standard,
             fontsize=10,
             fontweight='bold')
         ax.set_xlabel("")
-
     plt.show()

@@ -46,7 +46,7 @@ def default_cfg():
         algo_name="MAML",
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=10,
+        inner_steps=2,
         inner_steps_val=2,
         outer_steps=5_000,
         batch_size=10,

@@ -52,7 +52,7 @@ if __name__ == "__main__":
         return mtp.LearnerConfig(
             inner_lr=1e-2,
             outer_lr=1e-3,
-            inner_steps=2,
+            inner_steps=5,
             outer_steps=5_000,
             batch_size=10,
         )

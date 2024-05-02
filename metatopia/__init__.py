@@ -1,6 +1,7 @@
 from .__version__ import __version__
 from ._src.base import (
     Problem,
+    TopOptResult,
     TopOptConfig,
     DatasetConfig,
     LearnerConfig,

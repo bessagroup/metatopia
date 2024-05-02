@@ -166,6 +166,36 @@ def generate_random_2D_problem_batch(
                 target_vf))(keys)
 
 
+def get_2D_mock_problem_generator_fn(domain_shape: Tuple[int, int],
+                                     p_edge: float,
+                                     min_distance: int,
+                                     target_vf: float = -1.0):
+    """
+    This is quite similar to `get_2D_problem_generator_fn`, but it
+    returns a generator that always the same n tasks. This is useful for
+    evaluating whether the model can learn better initialisations on
+    individual tasks.
+    """
+    single_generator = partial(generate_random_2D_problem_batch,
+                               domain_shape=domain_shape,
+                               p_edge=p_edge,
+                               min_distance=min_distance,
+                               target_vf=target_vf)
+
+    # Fixed key
+    main_key = jr.PRNGKey(0)
+
+    def generator_fn(batch_size: int, *, key: jr.PRNGKey):
+        # NOTE: We don't use the key here!!
+        train_batch = single_generator(batch_size, key=main_key)
+        # test_batch = single_generator(batch_size, key=k2)
+
+        # [NOTE] - for now we don't train for generalisation!
+        return train_batch, train_batch
+
+    return generator_fn
+
+
 def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
                                 p_edge: float,
                                 min_distance: int,
@@ -186,6 +216,7 @@ def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
         return train_batch, train_batch
 
     return generator_fn
+
 
 # [NOTE]: Add a mock, single task genereator, i.e. a generator which
 # always generates the same task

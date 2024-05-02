@@ -15,10 +15,19 @@ learner:
   inner_lr: 1e-4
   outer_lr: 1e-6
   inner_steps: 10
-  outer_steps: 100
+  outer_steps: 10
 
 experiment:
+  train: False
+  checkpoint: "outputs/metatopia/02-05_14-09"
+  seed: 123
   validation_inner_steps: 10
-  validation_batch_size: 5
+  validation_batch_size: 10
   algorithm: "Reptile"
-  key: 73
+
+# Output directory settings
+hydra:
+  job:
+    name: "metatopia"  
+  run:
+    dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"

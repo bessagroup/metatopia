@@ -155,9 +155,6 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
     # NOTE: This will return the initialized model
     return init_siren(model, key=key)
 
-    # return model
-
-
 ###############################################################################
 # Simple MLP used in the sinusoidal regression tasks
 ###############################################################################

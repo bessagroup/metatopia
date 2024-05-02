@@ -81,11 +81,11 @@ def plot_meta_losses(meta_losses, window_size=50):
     plt.show()
 
 
-def plot_compliance_comparison(meta_results, standard_results):
+def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
     batch_size = len(meta_results.compliance)
     colors = sns.color_palette()
 
-    for i in range(batch_size):
+    for i in range(batch_size if n_plots is None else n_plots):
         plt.loglog(
             meta_results.compliance[i],
             label=f"Meta {i}",
@@ -153,23 +153,28 @@ def plot_validation_designs(designs_standard,
                             designs_meta,
                             compliances_standard=None,
                             compliances_meta=None,
-                            validation_batch=None):
+                            validation_batch=None,
+                            n_plots=None):
 
+    n_plots = batch_size if n_plots is None else n_plots
     cmap = sns.color_palette("Grays", as_cmap=True)
+
     assert len(designs_standard) == len(
         designs_meta), "The two design arrays must have the same length."
-    batch_size = len(designs_standard)
-    designs = jnp.concatenate([designs_standard, designs_meta], axis=0)
+
+    designs = jnp.concatenate(
+        [designs_standard[:n_plots], designs_meta[:n_plots]], axis=0)
 
     if compliances_meta is not None and compliances_standard is not None:
-        compliances = jnp.concatenate([compliances_standard, compliances_meta],
-                                      axis=0)
+        compliances = jnp.concatenate(
+            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
+            axis=0)
 
     da = convert_to_xarray(designs)
     g = da.plot(x='x',
                 y='y',
                 col='design',
-                col_wrap=batch_size,
+                col_wrap=n_plots,
                 vmin=0,
                 vmax=1,
                 cmap=cmap,
@@ -178,53 +183,51 @@ def plot_validation_designs(designs_standard,
 
     for i, ax in enumerate(g.axs.flat):
         # Automatically expand limits with margins
-        if validation_batch:
-            # Extract points for this subplot, assuming each sublist corresponds to a plot
-            xy_nodes = validation_batch.xy_nodes[i % batch_size].reshape(-1, 2)
-            load_nodes = validation_batch.load_nodes[i % batch_size].reshape(
-                -1, 2)
-            # load_angles = validation_batch.load_angles[i % batch_size].reshape(
-            #     -1, 1)
-            colors = sns.color_palette()
-            ax.scatter(xy_nodes[:, 1] - 0.5,
-                       xy_nodes[:, 0] - 0.5,
-                       color=colors[0],
-                       edgecolors='black',
-                       s=50,
-                       clip_on=False,
-                       zorder=3)
+        # if validation_batch:
+        #     # Extract points for this subplot, assuming each sublist corresponds to a plot
+        #     xy_nodes = validation_batch.xy_nodes[i % batch_size].reshape(-1, 2)
+        #     load_nodes = validation_batch.load_nodes[i % batch_size].reshape(
+        #         -1, 2)
+        #     # load_angles = validation_batch.load_angles[i % batch_size].reshape(
+        #     #     -1, 1)
+        #     colors = sns.color_palette()
+        #     ax.scatter(xy_nodes[:, 1] - 0.5,
+        #                xy_nodes[:, 0] - 0.5,
+        #                color=colors[0],
+        #                edgecolors='black',
+        #                s=50,
+        #                clip_on=False,
+        #                zorder=3)
 
-            # X, Y = load_nodes[:, 1], load_nodes[:, 0]
-            # U = np.cos(load_angles)
-            # V = np.sin(load_angles)
-            
+        #     # X, Y = load_nodes[:, 1], load_nodes[:, 0]
+        #     # U = np.cos(load_angles)
+        #     # V = np.sin(load_angles)
 
-            ax.scatter(load_nodes[:, 1] - 0.5,
-                       load_nodes[:, 0] - 0.5,
-                       color=colors[1],
-                       edgecolors='black',
-                       s=50,
-                       clip_on=False,
-                       zorder=3)
-            # ax.quiver(X,
-            #           Y,
-            #           U,
-            #           V,
-            #           angles='uv',
-            #           width=0.01,
-            #           scale=10.0,
-            #           color='red',
-            #           edgecolor='black',
-            #           clip_on=False)
+        #     ax.scatter(load_nodes[:, 1] - 0.5,
+        #                load_nodes[:, 0] - 0.5,
+        #                color=colors[1],
+        #                edgecolors='black',
+        #                s=50,
+        #                clip_on=False,
+        #                zorder=3)
+        # ax.quiver(X,
+        #           Y,
+        #           U,
+        #           V,
+        #           angles='uv',
+        #           width=0.01,
+        #           scale=10.0,
+        #           color='red',
+        #           edgecolor='black',
+        #           clip_on=False)
 
         if compliances_meta is not None and compliances_standard is not None:
             ax.set_title(
-                f"Task {i % batch_size}, Compliance: {compliances[i]: .2f} ",
-                fontsize=10,
+                f"Task {i % n_plots}, compliance: {compliances[i]: .4} ",
+                fontsize=8,
                 fontweight='bold')
-        ax.set_ylabel(
-            "Standard" if i == 0 else "Meta" if i == batch_size else "",
-            fontsize=10,
-            fontweight='bold')
+        ax.set_ylabel("Standard" if i == 0 else "Meta" if i == n_plots else "",
+                      fontsize=8,
+                      fontweight='bold')
         ax.set_xlabel("")
     plt.show()

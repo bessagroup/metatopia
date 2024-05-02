@@ -10,6 +10,14 @@ import jax.random as jr
 # dataset generation, and the meta-learning algorithm
 
 
+class TopOptResult(eqx.Module):
+    """
+    A generic container for the results of a topology optimization problem.
+    """
+    compliance: float
+    volume: float
+
+
 class TopOptConfig(NamedTuple):
     Nx: int
     Ny: int

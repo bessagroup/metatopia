@@ -13,18 +13,17 @@ topopt:
 learner:
   batch_size: 1
   inner_lr: 1e-4
-  outer_lr: 1e-6
+  outer_lr: 1e-5
   inner_steps: 10
-  outer_steps: 10
+  outer_steps: 1_000
 
 experiment:
-  train: False
-  checkpoint: "outputs/metatopia/02-05_14-09"
+  train: True
+  checkpoint: "outputs/metatopia/03-05_22-51"
   seed: 123
   validation_inner_steps: 10
   validation_batch_size: 10
-  algorithm: "Reptile"
-
+  algorithm: VRReptile
 # Output directory settings
 hydra:
   job:

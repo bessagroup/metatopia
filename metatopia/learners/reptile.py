@@ -1,4 +1,5 @@
 import equinox as eqx
+from jaxtyping import PyTree
 import jax.random as jr
 import jax
 from .base_learner import AbstractMetaLearner
@@ -7,50 +8,190 @@ from metatopia.utils import (tree_mean, tree_std, tree_add_scalar_mul,
 import jax.tree_util as jtu
 
 
+class ReptileState(eqx.Module):
+    meta_params: PyTree
+    meta_opt_state: PyTree
+    n_steps: int
+
+
 class Reptile(AbstractMetaLearner):
     """
     https://arxiv.org/pdf/1803.02999.pdf
     """
 
-    def get_update_fn(self):
+    def initialise_learner_state(self, key):
+        meta_params = self.init_params
+        return ReptileState(meta_params=meta_params,
+                            meta_opt_state=self.meta_opt.init(meta_params),
+                            n_steps=0)
 
-        def update_fn(carry, _):
-            # Written to be compatible with jax.lax.scan
-            n_steps, meta_params, meta_opt_state, key = carry
+    def update(self, state, key):
+        # Split the key to avoid key reuse
+        key, _ = jr.split(key, 2)
 
-            # Split the key
-            key, _ = jr.split(key, 2)
+        # Sample a batch of task from the distribution
+        train_batch, _ = self.task_generator_fn(
+            batch_size=self.learner_cfg.batch_size, key=key)
 
-            # Sample a task from the distribution
-            train_batch, _ = self.task_generator_fn(
-                batch_size=self.learner_cfg.batch_size, key=key)
+        adapted_params, loss_history, metrics = self.adapt(
+            state.meta_params, train_batch, self.learner_cfg.inner_steps)
 
-            adapted_params, losses, metrics = self.multi_task_rollout(
-                meta_params, train_batch, self.learner_cfg.inner_steps)
+        # Meta loss is used to track the performance of the meta-learner
+        final_losses = loss_history[:, -1]
+        meta_loss = tree_mean(final_losses, axis=0)
 
-            # Per-task loss whitening
-            final_losses = jtu.tree_map(lambda x: x[:, -1], losses)
-            meta_loss = tree_mean(final_losses, axis=0)
-            adapted_params = tree_mean(adapted_params, axis=0)
+        # Calculate the gradient of the meta-loss
+        adapted_params = tree_mean(adapted_params, axis=0)
 
-            # Here, diff approximates the gradient of the meta-loss
-            meta_grad = tree_add_scalar_mul(meta_params, -1, adapted_params)
+        # Here, diff approximates the gradient of the meta-loss
+        meta_grad = tree_add_scalar_mul(state.meta_params, -1.0,
+                                        adapted_params)
 
-            # jax.debug.print("Meta-grad norm {x}", x=tree_l2_norm(meta_grad))
+        # Divide by the learning rate and the number of inner steps
+        meta_grad = jtu.tree_map(
+            lambda x: x /
+            (self.learner_cfg.inner_steps * self.learner_cfg.inner_lr),
+            meta_grad)
 
-            # Calculate the update
-            updates, meta_opt_state = self.meta_opt.update(
-                meta_grad, meta_opt_state)
+        # Calculate the update
+        updates, meta_opt_state = self.meta_opt.update(meta_grad,
+                                                       state.meta_opt_state)
 
-            # Apply the update
-            meta_params = eqx.apply_updates(meta_params, updates)
+        # Apply the update
+        meta_params = eqx.apply_updates(state.meta_params, updates)
 
-            # Evaluates to True if log_every_n is not 0 or None
-            if self.log_every_n:
-                verbose_print(n_steps, meta_loss, self.learner_cfg.outer_steps,
-                              self.log_every_n)
+        # Evaluates to True if log_every_n is not 0 or None
+        if self.log_every_n:
+            verbose_print(state.n_steps, meta_loss,
+                          self.learner_cfg.outer_steps, self.log_every_n)
 
-            return (n_steps + 1, meta_params, meta_opt_state, key), (meta_loss,
-                                                                     metrics)
+        updated_state = ReptileState(meta_params=meta_params,
+                                     meta_opt_state=meta_opt_state,
+                                     n_steps=state.n_steps + 1)
 
-        return update_fn
+        return (updated_state, key), (meta_loss, metrics)
+
+
+class VRReptileState(eqx.Module):
+    prev_meta_params: PyTree  # w_t-1
+    meta_params: PyTree  # w_t
+    prev_meta_grad: PyTree  # c_t-1
+    meta_opt_state: PyTree
+    n_steps: int
+
+
+class VRReptile(AbstractMetaLearner):
+    """
+    Variance-reduced Reptile variant based on the STORM algorithm.
+    https://proceedings.mlr.press/v162/yang22g/yang22g.pdf
+    """
+
+    def initialise_learner_state(self, key):
+        init_meta_params = self.init_params  # w0
+        meta_opt_state = self.meta_opt.init(init_meta_params)
+
+        # Standard Reptile step - Algorithm 3, Lines 2-12
+        train_batch, _ = self.task_generator_fn(
+            batch_size=self.learner_cfg.batch_size, key=key)
+
+        adapted_params, loss_history, metrics = self.adapt(
+            init_meta_params, train_batch, self.learner_cfg.inner_steps)
+
+        # Meta loss is used to track the performance of the meta-learner
+        final_losses = loss_history[:, -1]
+        meta_loss = tree_mean(final_losses, axis=0)
+
+        adapted_params = tree_mean(adapted_params, axis=0)
+        meta_grad = tree_add_scalar_mul(init_meta_params, -1.0, adapted_params)
+
+        # c0
+        meta_grad = jtu.tree_map(
+            lambda x: x /
+            (self.learner_cfg.inner_steps * self.learner_cfg.inner_lr),
+            meta_grad)
+
+        # Calculate the update
+        updates, meta_opt_state = self.meta_opt.update(meta_grad,
+                                                       meta_opt_state)
+
+        # Apply the update
+        meta_params = eqx.apply_updates(init_meta_params, updates)
+
+        return VRReptileState(
+            prev_meta_params=init_meta_params,
+            meta_params=meta_params,
+            prev_meta_grad=meta_grad,  # c_0
+            meta_opt_state=meta_opt_state,
+            n_steps=0)
+
+    def update(self, state, key):
+        # Split the key to avoid reuse
+        key, _ = jr.split(key, 2)
+
+        # Sample a batch of task from the distribution
+        train_batch, _ = self.task_generator_fn(
+            batch_size=self.learner_cfg.batch_size, key=key)
+
+        adapted_params, loss_history, metrics = self.adapt(
+            state.meta_params, train_batch, self.learner_cfg.inner_steps)
+
+        final_losses = loss_history[:, -1]
+        meta_loss = tree_mean(final_losses, axis=0)
+
+        adapted_params = tree_mean(adapted_params, axis=0)
+
+        # Here, diff approximates the gradient of the meta-loss
+        meta_grad = tree_add_scalar_mul(state.meta_params, -1.0,
+                                        adapted_params)
+
+        # Divide by the learning rate and the number of inner steps
+        meta_grad = jtu.tree_map(
+            lambda x: x /
+            (self.learner_cfg.inner_steps * self.learner_cfg.inner_lr),
+            meta_grad)  # c_{t} unmodified
+
+        # NOTE: Code repetition - get rid of this at some point
+
+        # NOTE: Abbreviation flip - from last iteration params
+
+        adapted_flip, loss_history_flip, _ = self.adapt(
+            state.prev_meta_params, train_batch, self.learner_cfg.inner_steps)
+
+        adapted_flip = tree_mean(adapted_flip, axis=0)
+
+        # Here, diff approximates the gradient of the meta-loss
+        meta_grad_flip = tree_add_scalar_mul(state.prev_meta_params, -1.0,
+                                             adapted_flip)  # d_t-1
+
+        # Divide by the learning rate and the number of inner steps
+        meta_grad_flip = jtu.tree_map(
+            lambda x: x /
+            (self.learner_cfg.inner_steps * self.learner_cfg.inner_lr),
+            meta_grad_flip)  # d_{t-1
+
+        diff = tree_add_scalar_mul(state.prev_meta_grad, -1.0,
+                                   meta_grad_flip)  # c_t-1 - d_t-1
+
+        # NOTE: This should be a hyperparameter
+        gamma = 0.1
+        vr_meta_grad = tree_add_scalar_mul(meta_grad, (1 - gamma), diff)
+
+        # Calculate the update
+        updates, meta_opt_state = self.meta_opt.update(vr_meta_grad,
+                                                       state.meta_opt_state)
+
+        # Apply the update
+        meta_params = eqx.apply_updates(state.meta_params, updates)
+
+        # Evaluates to True if log_every_n is not 0 or None
+        if self.log_every_n:
+            verbose_print(state.n_steps, meta_loss,
+                          self.learner_cfg.outer_steps, self.log_every_n)
+
+        updated_state = VRReptileState(prev_meta_params=state.meta_params,
+                                       meta_params=meta_params,
+                                       prev_meta_grad=vr_meta_grad,
+                                       meta_opt_state=meta_opt_state,
+                                       n_steps=state.n_steps + 1)
+
+        return (updated_state, key), (meta_loss, metrics)

@@ -18,14 +18,14 @@ import time
 
 jax.config.update("jax_enable_x64", True)
 
-from metatopia.learners import Reptile, MAML
+from metatopia.learners import VRReptile, Reptile, MAML, learn
 
 ###############################################################################
 # Loss functions - these are all specific to the sinusoidal regression task.
 ###############################################################################
 
 
-def mse_loss_fn(params, static, sample):
+def mse_loss_fn(params, sample):
     X, Y = sample
     model = eqx.combine(params, static)
     pred = jax.vmap(model)(X)
@@ -33,33 +33,28 @@ def mse_loss_fn(params, static, sample):
 
 
 def inner_loss(params, static, sample):
-    inner_loss = mse_loss_fn(params, static, sample)
+    inner_loss = mse_loss_fn(params, sample)
     return inner_loss, None
 
 
 def outer_loss(params, static, sample):
     X, Y = sample
-    outer_loss = mse_loss_fn(params, static, sample)
+    outer_loss = mse_loss_fn(params, sample)
     return outer_loss, None
 
 
 if __name__ == "__main__":
 
-    def default_dataset_cfg():
-        return mtp.DatasetConfig(batch_size=10)
-
     def default_learner_cfg():
         return mtp.LearnerConfig(
             inner_lr=1e-2,
             outer_lr=1e-3,
-            inner_steps=5,
+            inner_steps=10,
             outer_steps=5_000,
-            batch_size=10,
+            batch_size=1,
         )
 
     learner_cfg = default_learner_cfg()
-    dataset_cfg = default_dataset_cfg()
-
     key = jr.PRNGKey(0)
 
     model = mtp.models.get_simple_mlp_model(key=key)
@@ -70,21 +65,22 @@ if __name__ == "__main__":
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
     params, static = eqx.partition(model, eqx.is_inexact_array)
 
-    learner = MAML(params=params,
-                   static=static,
-                   inner_loss_fn=inner_loss,
-                   outer_loss_fn=outer_loss,
-                   inner_opt=inner_opt,
-                   task_generator_fn=task_generator_fn,
-                   meta_opt=meta_opt,
-                   learner_cfg=learner_cfg,
-                   log_every_n=1000)
+    learner = Reptile(init_params=params,
+                      static=static,
+                      inner_loss_fn=inner_loss,
+                      outer_loss_fn=outer_loss,
+                      inner_opt=inner_opt,
+                      meta_opt=meta_opt,
+                      task_generator_fn=task_generator_fn,
+                      learner_cfg=learner_cfg,
+                      log_every_n=1000)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
-    meta_params, meta_losses, metrics = learner(key)
+    meta_params, meta_losses, metrics = learn(learner, key)
+
     t1 = time.time()
     elapsed = t1 - t0
 
@@ -103,9 +99,9 @@ if __name__ == "__main__":
                                                   key=key)
     validation_batch = (data, labels)
 
-    adapted_meta_params, _ = learner.multi_task_rollout(
+    adapted_meta_params, loss_history, _ = learner.adapt(
         meta_params, validation_batch, validation_steps)
-    adapted_init_params, _ = learner.multi_task_rollout(
+    adapted_init_params, loss_history, _ = learner.adapt(
         params, validation_batch, validation_steps)
 
     def apply_model(params, static, X):
@@ -119,7 +115,8 @@ if __name__ == "__main__":
     Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
                                                          static, X)
 
-    # The overall performance should be judged by the performance on the
+    # The overall performance should be judged by the performance on
+    # validation tasks, not the training tasks.
     avg_loss_meta, _ = jax.vmap(outer_loss,
                                 in_axes=(0, None, 0))(adapted_meta_params,
                                                       static, validation_batch)
@@ -145,5 +142,5 @@ if __name__ == "__main__":
         learner_cfg.inner_steps,
         validation_steps,
         n_plots=3,
-        algo_name="MAML",
+        algo_name="Reptile",
     )

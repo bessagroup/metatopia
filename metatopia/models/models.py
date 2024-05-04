@@ -3,9 +3,10 @@ import jax.random as jr
 import jax.numpy as jnp
 import jax
 
+from functools import reduce
 import math
 
-from typing import List, Callable
+from typing import List, Callable, Tuple
 
 
 ###############################################################################
@@ -96,8 +97,6 @@ class Siren(eqx.Module):
 ###############################################################################
 # Siren initialization utils
 ###############################################################################
-
-
 def get_siren_weight_init_fn(omega_0: float):
 
     def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
@@ -138,8 +137,6 @@ def init_siren(model: Siren, *, key):
 ###############################################################################
 # Function to get an initialized Siren model
 ###############################################################################
-
-
 def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
                     out_features: int, outermost_linear: bool, omega_0: float,
                     *, key: jr.PRNGKey):
@@ -155,11 +152,10 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
     # NOTE: This will return the initialized model
     return init_siren(model, key=key)
 
+
 ###############################################################################
 # Simple MLP used in the sinusoidal regression tasks
 ###############################################################################
-
-
 def get_simple_mlp_model(key: jr.PRNGKey):
     model = eqx.nn.MLP(
         in_size=1,
@@ -169,3 +165,21 @@ def get_simple_mlp_model(key: jr.PRNGKey):
         key=key,
     )
     return model
+
+
+###############################################################################
+# A generic design model - base model + filters
+###############################################################################
+class DesignModel(eqx.Module):
+    base_model: eqx.Module
+    domain_shape: Tuple[int, int]
+    filters: List[Callable]
+
+    def apply_filters(self, rho, sample):
+        # Apply the filters in sequence
+        return reduce(lambda r, f: f(r, sample), self.filters, rho)
+
+    def __call__(self, input, sample):
+        rho = jax.vmap(self.base_model)(input)
+        filtered = self.apply_filters(rho, sample)
+        return filtered.reshape(self.domain_shape)

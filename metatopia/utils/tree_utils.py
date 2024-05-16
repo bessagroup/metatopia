@@ -6,6 +6,18 @@ import operator
 # Copied from jax_opt
 
 
+def merge_scan_with_final_outputs(accumulated, final):
+    """
+    Useful for combining the outputs of a scan function with a final output.
+    """
+
+    def _expand_and_append(accumulated, final):
+        return jnp.append(accumulated, jnp.array([final]), axis=0)
+
+    return jtu.tree_map(lambda a, f: _expand_and_append(a, f), accumulated,
+                        final)
+
+
 def tree_sum(tree):
     sums = jtu.tree_map(jnp.sum, tree)
     return jtu.tree_reduce(operator.add, sums)

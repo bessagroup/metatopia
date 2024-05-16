@@ -11,19 +11,20 @@ topopt:
 # For now, this is empty but the idea is to include configurations 
 # for diffferent dataset generators
 learner:
-  batch_size: 1
+  batch_size: 5
   inner_lr: 1e-4
   outer_lr: 1e-5
-  inner_steps: 10
+  inner_steps: 5
   outer_steps: 1_000
 
 experiment:
   train: True
-  checkpoint: "outputs/metatopia/03-05_22-51"
-  seed: 123
-  validation_inner_steps: 10
-  validation_batch_size: 10
-  algorithm: VRReptile
+  resume_checkpoint: "outputs/metatopia/16-05_13-54"
+  seed: 2024
+  validation_inner_steps: 
+  validation_batch_size: 
+  algorithm: Reptile
+
 # Output directory settings
 hydra:
   job:

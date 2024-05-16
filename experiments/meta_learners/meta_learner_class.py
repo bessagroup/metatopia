@@ -24,8 +24,7 @@ from metatopia.learners import VRReptile, Reptile, MAML, learn
 # Loss functions - these are all specific to the sinusoidal regression task.
 ###############################################################################
 
-
-def mse_loss_fn(params, sample):
+def mse_loss_fn(params, static, sample):
     X, Y = sample
     model = eqx.combine(params, static)
     pred = jax.vmap(model)(X)
@@ -33,13 +32,13 @@ def mse_loss_fn(params, sample):
 
 
 def inner_loss(params, static, sample):
-    inner_loss = mse_loss_fn(params, sample)
+    inner_loss = mse_loss_fn(params, static, sample)
     return inner_loss, None
 
 
 def outer_loss(params, static, sample):
     X, Y = sample
-    outer_loss = mse_loss_fn(params, sample)
+    outer_loss = mse_loss_fn(params, static, sample)
     return outer_loss, None
 
 
@@ -51,7 +50,7 @@ if __name__ == "__main__":
             outer_lr=1e-3,
             inner_steps=10,
             outer_steps=5_000,
-            batch_size=1,
+            batch_size=10,
         )
 
     learner_cfg = default_learner_cfg()
@@ -65,15 +64,15 @@ if __name__ == "__main__":
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
     params, static = eqx.partition(model, eqx.is_inexact_array)
 
-    learner = Reptile(init_params=params,
-                      static=static,
-                      inner_loss_fn=inner_loss,
-                      outer_loss_fn=outer_loss,
-                      inner_opt=inner_opt,
-                      meta_opt=meta_opt,
-                      task_generator_fn=task_generator_fn,
-                      learner_cfg=learner_cfg,
-                      log_every_n=1000)
+    learner = MAML(init_params=params,
+                   static=static,
+                   inner_loss_fn=inner_loss,
+                   outer_loss_fn=outer_loss,
+                   inner_opt=inner_opt,
+                   meta_opt=meta_opt,
+                   task_generator_fn=task_generator_fn,
+                   learner_cfg=learner_cfg,
+                   log_every_n=1000)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."

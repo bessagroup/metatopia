@@ -45,7 +45,7 @@ def main(cfg: DictConfig) -> None:
 
     # 1. Define the optimisers
     inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
-    meta_opt = optax.sgd(learner_cfg.outer_lr)
+    meta_opt = optax.adam(learner_cfg.outer_lr)
 
     key = jr.PRNGKey(cfg.experiment.seed)
     model_key, train_key, val_key = jr.split(key, 3)
@@ -53,7 +53,7 @@ def main(cfg: DictConfig) -> None:
     # 2. Define the neural reparameterisation model
     siren = mtp.models.get_siren_model(in_features=2,
                                        hidden_features=256,
-                                       hidden_layers=2,
+                                       hidden_layers=4,
                                        out_features=1,
                                        outermost_linear=True,
                                        omega_0=30.0,
@@ -85,7 +85,8 @@ def main(cfg: DictConfig) -> None:
     #     p_edge=100.0,
     #     min_distance=to_cfg.Nx // 2,
     #     target_vf=0.1,
-    #     n_tasks=5)
+    #     n_tasks=5,
+    #     fixed_key=jr.PRNGKey(0))
 
     def preprocess_sample(sample) -> mtp.Problem:
         """
@@ -95,7 +96,6 @@ def main(cfg: DictConfig) -> None:
         """
         ref_design = design_model(coords, sample)
         reference_compliance = solver(ref_design, sample)
-
         get_leaf = lambda t: t.reference_compliance
         return eqx.tree_at(get_leaf,
                            sample,
@@ -106,19 +106,17 @@ def main(cfg: DictConfig) -> None:
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
     coords = mtpu.get_grid_coords(domain_shape)
 
-    @jax.jit
-    def design_loss(params, static, sample):
+    def inner_loss(params, static, sample):
         model = eqx.combine(params, static)
         rho = model(coords, sample)
         compliance = solver(rho, sample)
-        reference_compliance = sample.reference_compliance
-        loss = compliance / reference_compliance
-
+        loss = compliance / sample.reference_compliance
         volume = jnp.mean(rho)
         results = mtp.TopOptResult(compliance=compliance, volume=volume)
+
         return loss, results
 
-    inner_loss = outer_loss = design_loss
+    outer_loss = inner_loss
 
     # 5a. Set up the meta-learner and train!
     algo_name = cfg.experiment.algorithm
@@ -141,16 +139,18 @@ def main(cfg: DictConfig) -> None:
     def train():
         mtp.logger.info((f"Starting a {algo_name} meta-training loop with "
                          f"{learner_cfg.outer_steps} outer "
-                         f"and {learner_cfg.inner_steps} inner steps."))
+                         f"and {learner_cfg.inner_steps} inner steps, "
+                         f"batch_size of {learner_cfg.batch_size}."))
 
         t0 = time.time()
-        meta_params, meta_losses, metrics = eqx.filter_jit(learn)(learner,
-                                                                  train_key)
+        meta_params, meta_losses, metrics = learn(learner, train_key)
         elapsed = time.time() - t0
 
         mtp.logger.info(f"Meta-training completed in {elapsed:.3f} seconds.")
-        mtp.logger.info("Time per outer step: "
-                        f"{elapsed/learner_cfg.outer_steps:.3f} seconds.")
+
+        if learner_cfg.outer_steps > 0:
+            mtp.logger.info("Time per outer step: "
+                            f"{elapsed/learner_cfg.outer_steps:.3f} seconds.")
 
         return learner, meta_params, meta_losses, metrics
 
@@ -184,28 +184,28 @@ def main(cfg: DictConfig) -> None:
         serialise(learner, meta_model, standard_model, meta_losses)
     else:
         # 5b. Load the trained models
-        checkpoint = cfg.experiment.checkpoint
-        if not os.path.isdir(checkpoint):
+        resume_checkpoint = cfg.experiment.resume_checkpoint
+        if not os.path.isdir(resume_checkpoint):
             raise FileNotFoundError(
-                f"The specified checkpointdirectory does not exist: {checkpoint}"
+                f"The specified resume_checkpoint directory does not exist: {resume_checkpoint}"
             )
 
-        learner = eqx.tree_deserialise_leaves(f"{checkpoint}/learner.eqx",
-                                              learner)
+        learner = eqx.tree_deserialise_leaves(
+            f"{resume_checkpoint}/learner.eqx", learner)
 
         generic_model = eqx.combine(learner.init_params, learner.static)
 
         meta_model = eqx.tree_deserialise_leaves(
-            f"{checkpoint}/meta_model.eqx", generic_model)
+            f"{resume_checkpoint}/meta_model.eqx", generic_model)
 
         standard_model = eqx.tree_deserialise_leaves(
-            f"{checkpoint}/standard_model.eqx", generic_model)
+            f"{resume_checkpoint}/standard_model.eqx", generic_model)
 
         meta_params, static = eqx.partition(meta_model, eqx.is_inexact_array)
         init_params, static = eqx.partition(standard_model,
                                             eqx.is_inexact_array)
 
-        with open(f"{checkpoint}/meta_losses.npy", "rb") as f:
+        with open(f"{resume_checkpoint}/meta_losses.npy", "rb") as f:
             meta_losses = jnp.load(f)
 
     ####################################################################
@@ -259,7 +259,7 @@ def main(cfg: DictConfig) -> None:
                     f" Meta: {avg_final_loss_meta:.5f},"
                     f" Standard: {avg_final_loss_standard:.5f}")
 
-    n_plots = min(validation_batch_size, 5)
+    n_plots = min(validation_batch_size, 4)
     mtpu.plot_validation_designs(final_designs_standard,
                                  final_designs_meta,
                                  compliances_standard,

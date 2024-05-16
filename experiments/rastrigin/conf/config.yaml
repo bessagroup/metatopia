@@ -1,6 +1,0 @@
-learning_rate: 1e-3
-max_steps: 1_000
-seed: 42 
-n_start_pts: 2
-n_trials: 10
-is_single_step: False

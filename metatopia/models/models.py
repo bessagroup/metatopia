@@ -3,9 +3,10 @@ import jax.random as jr
 import jax.numpy as jnp
 import jax
 
+from functools import reduce
 import math
 
-from typing import List, Callable
+from typing import List, Callable, Tuple
 
 
 ###############################################################################
@@ -90,27 +91,24 @@ class Siren(eqx.Module):
     def __call__(self, x):
         for layer in self.layers[:-1]:
             x = layer(x)  # Note: Activations are already included
-        # Gradient boosting?
         return self.layers[-1](x)
 
 
 ###############################################################################
 # Siren initialization utils
 ###############################################################################
-
-
 def get_siren_weight_init_fn(omega_0: float):
 
     def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
         out, in_ = weight.shape
         lim = 1. / in_ if is_first else math.sqrt(6. / in_) / omega_0
-        return jax.random.uniform(key,
-                                  (out, in_),
+        return jax.random.uniform(key, (out, in_),
                                   weight.dtype,
                                   minval=-lim,
                                   maxval=lim)
 
     return siren_weight_init
+
 
 def init_siren(model: Siren, *, key):
     is_linear = lambda x: isinstance(x, eqx.nn.Linear)
@@ -139,8 +137,6 @@ def init_siren(model: Siren, *, key):
 ###############################################################################
 # Function to get an initialized Siren model
 ###############################################################################
-
-
 def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
                     out_features: int, outermost_linear: bool, omega_0: float,
                     *, key: jr.PRNGKey):
@@ -156,13 +152,10 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
     # NOTE: This will return the initialized model
     return init_siren(model, key=key)
 
-    # return model
-
 
 ###############################################################################
 # Simple MLP used in the sinusoidal regression tasks
 ###############################################################################
-
 def get_simple_mlp_model(key: jr.PRNGKey):
     model = eqx.nn.MLP(
         in_size=1,
@@ -173,3 +166,20 @@ def get_simple_mlp_model(key: jr.PRNGKey):
     )
     return model
 
+
+###############################################################################
+# A generic design model - base model + filters
+###############################################################################
+class DesignModel(eqx.Module):
+    base_model: eqx.Module
+    domain_shape: Tuple[int, int]
+    filters: List[Callable]
+
+    def apply_filters(self, rho, sample):
+        # Apply the filters in sequence
+        return reduce(lambda r, f: f(r, sample), self.filters, rho)
+
+    def __call__(self, input, sample):
+        rho = jax.vmap(self.base_model)(input)
+        filtered = self.apply_filters(rho, sample)
+        return filtered.reshape(self.domain_shape)

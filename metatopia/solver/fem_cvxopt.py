@@ -153,9 +153,6 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
     def compliance_fn_cvxopt(x, normals, forces):
-        # # Ensure the input is numpy
-        # problem = jax.tree_util.tree_map(lambda x: np.array(x), problem)
-        # Flatten the inputs and convert to numpy
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())
@@ -186,24 +183,31 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     def compliance_fn(x, problem):
         # This basically a complicated partial function
         def _compliance_fn_host(x, normals, forces):
-            return compliance_fn_cvxopt(x, normals,
-                                            forces).astype(x.dtype)
+            try:
+                result = compliance_fn_cvxopt(x, normals, forces)
+            except ArithmeticError:
+                # Skip the result if there is an error
+                # [NOTE] What would be a good substitute value?
+                result = np.zeros_like(x)
+                print("ArithmeticError in compliance_fn_cvxopt. Skipping.")
+
+            return result.astype(x.dtype)
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
             jnp.broadcast_shapes(x.shape), x.dtype)
 
         return jax.pure_callback(_compliance_fn_host,
-                                    result_shape_dtypes,
-                                    x,
-                                    problem.normals,
-                                    problem.forces,
-                                    vectorized=False)
+                                 result_shape_dtypes,
+                                 x,
+                                 problem.normals,
+                                 problem.forces,
+                                 vectorized=False)
 
     @compliance_fn.defjvp
     def f_jvp(primals, tangents):
         (x, problem) = primals
         (x_dot, p_dot) = tangents
-        ce = compliance_fn(x, problem) # Primal out
+        ce = compliance_fn(x, problem)  # Primal out
         return ce, ce
 
     # Variables aliases
@@ -212,10 +216,11 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     p = cfg.penalty
 
     simp = lambda x: E_min + x**(p) * (E_0 - E_min)
+
     @jax.custom_vjp
     def compliance_loss_jax(x, problem):
         ce = compliance_fn(x, problem)
-        c = ce * simp(x) # SIMP law
+        c = ce * simp(x)  # SIMP law
         return jnp.sum(c)
 
     def compliance_fwd(x, problem):
@@ -229,7 +234,7 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
         E_0 = cfg.young
         p = cfg.penalty
         c = -ce * p * (x**(p - 1) * (E_0 - E_min))
-        # For problem, we have zero cotangents, 
+        # For problem, we have zero cotangents,
         return (c, None)
 
     compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)

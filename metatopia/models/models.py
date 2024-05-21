@@ -13,7 +13,7 @@ from typing import List, Callable, Tuple
 # Sine layer definition with custom init
 ###############################################################################
 class SineLayer(eqx.Module):
-    omega_0: float
+    omega_0: jax.Array
     is_first: bool
     in_features: int
     linear: eqx.nn.Linear
@@ -23,11 +23,14 @@ class SineLayer(eqx.Module):
                  out_features,
                  bias=True,
                  is_first=False,
-                 omega_0=30.0,
+                 omega_0: float = 30.0,
                  *,
                  key):
+        if isinstance(omega_0, float):
+            self.omega_0 = jnp.array(omega_0)
+        elif isinstance(omega_0, jnp.ndarray):
+            self.omega_0 = omega_0
 
-        self.omega_0 = omega_0
         self.is_first = is_first
         self.in_features = in_features
 
@@ -42,7 +45,7 @@ class SineLayer(eqx.Module):
 ###############################################################################
 class Siren(eqx.Module):
     layers: List
-    omega_0: float
+    omega_0: jax.Array
 
     def __init__(self,
                  in_features: int,
@@ -55,7 +58,7 @@ class Siren(eqx.Module):
                  key: jr.PRNGKey):
 
         # Store the omega_0 value
-        self.omega_0 = omega_0
+        self.omega_0 = jnp.array(omega_0)
         # First layer
         keys = jr.split(key, hidden_layers + 2)
         self.layers = []
@@ -94,10 +97,85 @@ class Siren(eqx.Module):
         return self.layers[-1](x)
 
 
+class NeuralImplicitFlow(eqx.Module):
+    omega_0: jax.Array
+    first_layer: SineLayer
+    resnet_blocks: List[List[SineLayer]]
+    output_layer: eqx.Module
+    omega_0: float
+
+    def __init__(self,
+                 in_features: int,
+                 hidden_features: int,
+                 out_features: int,
+                 outermost_linear: bool = False,
+                 num_resnet_blocks: int = 2,
+                 num_layers_per_block: int = 2,
+                 omega_0: float | jax.Array = 30.0,
+                 *,
+                 key: jr.PRNGKey):
+
+        # Store the input values
+        if isinstance(omega_0, float):
+            self.omega_0 = jnp.array(omega_0)
+        elif isinstance(omega_0, jnp.ndarray):
+            self.omega_0 = omega_0
+
+        # Split the keys for initialisation
+        num_layers = num_resnet_blocks * num_layers_per_block + 2
+        keys = jr.split(key, num_layers)
+
+        # First layer
+        self.first_layer = SineLayer(in_features=in_features,
+                                     out_features=hidden_features,
+                                     is_first=True,
+                                     omega_0=omega_0,
+                                     key=keys[0])
+        self.resnet_blocks = []
+
+        for i in range(num_resnet_blocks):
+            block_layers = [
+                SineLayer(in_features=hidden_features,
+                          out_features=hidden_features,
+                          is_first=False,
+                          omega_0=omega_0,
+                          key=keys[i * num_layers_per_block + j + 1])
+                for j in range(num_layers_per_block)
+            ]
+            self.resnet_blocks.append(block_layers)
+
+        if outermost_linear:
+            self.output_layer = eqx.nn.Linear(in_features=hidden_features,
+                                              out_features=out_features,
+                                              key=keys[-1])
+        else:
+            self.output_layer = SineLayer(in_features=hidden_features,
+                                          out_features=out_features,
+                                          is_first=False,
+                                          omega_0=omega_0,
+                                          key=keys[-1])
+
+    def __call__(self, x):
+        x = self.first_layer(x)
+
+        for block in self.resnet_blocks:
+            residual = x
+            for layer in block:
+                x = layer(x)
+
+            x = 0.5 * (x + residual)
+
+        x = self.output_layer(x)
+
+        return x
+
+
 ###############################################################################
 # Siren initialization utils
 ###############################################################################
-def get_siren_weight_init_fn(omega_0: float):
+def get_siren_weight_init_fn(omega_0: jax.Array | float):
+    # Note that there is no need for a custom initialisation for the biases
+    # becasue the default initialisation in Equinox is Glorot uniform
 
     def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
         out, in_ = weight.shape
@@ -122,8 +200,7 @@ def init_siren(model: Siren, *, key):
     siren_weight_init = get_siren_weight_init_fn(model.omega_0)
     is_firsts = [True] + [False] * (len(weights) - 1)
 
-    wkey, bkey = jr.split(key)
-    wkeys = jr.split(wkey, len(weights))
+    wkeys = jr.split(key, len(weights))
 
     new_weights = [
         siren_weight_init(weight, subkey, is_first)
@@ -135,7 +212,7 @@ def init_siren(model: Siren, *, key):
 
 
 ###############################################################################
-# Function to get an initialized Siren model
+# Function to get initialised models
 ###############################################################################
 def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
                     out_features: int, outermost_linear: bool, omega_0: float,
@@ -148,6 +225,24 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
                   outermost_linear=outermost_linear,
                   omega_0=omega_0,
                   key=key)
+
+    # NOTE: This will return the initialized model
+    return init_siren(model, key=key)
+
+
+def get_nif_model(in_features: int, hidden_features: int, out_features: int,
+                  num_resnet_blocks: int, num_layers_per_block: int,
+                  outermost_linear: bool, omega_0: float, *, key: jr.PRNGKey):
+
+    # Split the key
+    model = NeuralImplicitFlow(in_features=in_features,
+                               hidden_features=hidden_features,
+                               out_features=out_features,
+                               num_resnet_blocks=num_resnet_blocks,
+                               num_layers_per_block=num_layers_per_block,
+                               outermost_linear=outermost_linear,
+                               omega_0=omega_0,
+                               key=key)
 
     # NOTE: This will return the initialized model
     return init_siren(model, key=key)

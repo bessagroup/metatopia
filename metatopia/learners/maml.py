@@ -16,7 +16,7 @@ class MAMLState(AbstractMetaLearnerState):
 class MAML(AbstractMetaLearner):
 
     def initialise_learner_state(self, key):
-        meta_params = self.init_params
+        meta_params = self.params
         return MAMLState(meta_params=meta_params,
                          meta_opt_state=self.meta_opt.init(meta_params),
                          n_steps=0)
@@ -32,19 +32,19 @@ class MAML(AbstractMetaLearner):
         train_sample = self.preprocess_sample_fn(train_sample)
 
         def task_rollout_and_eval(params):
-            adapted_params, losses, metrics = self.adapt_single_task(
+            adapted_params, inner_losses, logs = self.adapt_single_task(
                 params, train_sample, inner_steps)
 
             meta_loss, _ = self.outer_loss_fn(adapted_params, self.static,
                                               test_sample)
 
-            return meta_loss, metrics
+            return meta_loss, logs
 
         (meta_loss,
-         metrics), meta_grad = jax.value_and_grad(task_rollout_and_eval,
-                                                  has_aux=True)(params)
+         logs), meta_grad = jax.value_and_grad(task_rollout_and_eval,
+                                               has_aux=True)(params)
 
-        return meta_loss, meta_grad, metrics
+        return meta_loss, meta_grad, logs
 
     def multi_task_loss_and_grad(self, params, batch, inner_steps):
         """
@@ -59,9 +59,15 @@ class MAML(AbstractMetaLearner):
         meta_loss = tree_mean(meta_losses, axis=0)
         meta_grad = tree_mean(meta_grads, axis=0)
 
+        # Calculate the L2 norm of the gradient for debugging
+        meta_grad_norm = tree_l2_norm(meta_grad)
+
+        jax.debug.print("Meta grad L2 norm: {x}", x=meta_grad_norm)
+
         return meta_loss, meta_grad, metrics
 
     def get_update_fn(self):
+
         def update_fn(carry, _):
             state, key = carry
             # Split the key

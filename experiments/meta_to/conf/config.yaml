@@ -8,21 +8,19 @@ topopt:
   penalty: 3.0
   r_min: 2
 
-# For now, this is empty but the idea is to include configurations 
-# for diffferent dataset generators
 learner:
-  batch_size: 5
+  batch_size: 1 # meta-batch size
   inner_lr: 1e-4
   outer_lr: 1e-5
   inner_steps: 5
-  outer_steps: 1_000
+  outer_steps: 500
 
 experiment:
   train: True
-  resume_checkpoint: "outputs/metatopia/16-05_13-54"
-  seed: 2024
+  resume_checkpoint: "outputs/metatopia/20-05_14-51"
+  seed: 2137
   validation_inner_steps: 
-  validation_batch_size: 
+  validation_batch_size: 32
   algorithm: Reptile
 
 # Output directory settings

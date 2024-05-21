@@ -59,10 +59,10 @@ class MAML(AbstractMetaLearner):
         meta_loss = tree_mean(meta_losses, axis=0)
         meta_grad = tree_mean(meta_grads, axis=0)
 
-        # Calculate the L2 norm of the gradient for debugging
-        meta_grad_norm = tree_l2_norm(meta_grad)
+        # # Calculate the L2 norm of the gradient for debugging
+        # meta_grad_norm = tree_l2_norm(meta_grad)
 
-        jax.debug.print("Meta grad L2 norm: {x}", x=meta_grad_norm)
+        # jax.debug.print("Meta grad L2 norm: {x}", x=meta_grad_norm)
 
         return meta_loss, meta_grad, metrics
 

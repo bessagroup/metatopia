@@ -24,6 +24,7 @@ from metatopia.learners import VRReptile, Reptile, MAML, learn
 # Loss functions - these are all specific to the sinusoidal regression task.
 ###############################################################################
 
+
 def mse_loss_fn(params, static, sample):
     X, Y = sample
     model = eqx.combine(params, static)
@@ -62,10 +63,9 @@ if __name__ == "__main__":
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
-    params, static = eqx.partition(model, eqx.is_inexact_array)
+    params, static = eqx.partition(model, eqx.is_array)
 
-    learner = MAML(init_params=params,
-                   static=static,
+    learner = MAML(model=model,
                    inner_loss_fn=inner_loss,
                    outer_loss_fn=outer_loss,
                    inner_opt=inner_opt,

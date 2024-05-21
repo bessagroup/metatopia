@@ -218,39 +218,39 @@ def get_2D_problem_generator_fn(domain_shape: Tuple[int, int],
         k1, k2 = jr.split(key)
         train_batch = single_generator(batch_size, key=k1)
 
-        @partial(jax.vmap, in_axes=(0, None, None))
-        def perturb_load_angle(sample, eps, key):
-            """
-            By perturbing the load angles, we create tasks, which differ
-            only slightly from the training tasks, thereby encouraging
-            better generalisation/ adversarial robustness.
+        # @partial(jax.vmap, in_axes=(0, None, None))
+        # def perturb_load_angle(sample, eps, key):
+        #     """
+        #     By perturbing the load angles, we create tasks, which differ
+        #     only slightly from the training tasks, thereby encouraging
+        #     better generalisation/ adversarial robustness.
 
-            """
-            forces = sample.forces
-            forces_x, forces_y = forces[:, :, 0], forces[:, :, 1]
+        #     """
+        #     forces = sample.forces
+        #     forces_x, forces_y = forces[:, :, 0], forces[:, :, 1]
 
-            load_nodes = sample.load_nodes
-            load_angles = sample.load_angles
+        #     load_nodes = sample.load_nodes
+        #     load_angles = sample.load_angles
 
-            # Perturbed angles
-            p_angles = load_angles + jr.normal(key=key,
-                                               shape=load_angles.shape) * eps
+        #     # Perturbed angles
+        #     p_angles = load_angles + jr.normal(key=key,
+        #                                        shape=load_angles.shape) * eps
 
-            p_forces_x = forces_x.at[tuple(load_nodes.T)].set(
-                jnp.cos(p_angles))
-            p_forces_y = forces_y.at[tuple(load_nodes.T)].set(
-                jnp.sin(p_angles))
-            p_forces = jnp.stack([p_forces_x, p_forces_y], axis=2)
+        #     p_forces_x = forces_x.at[tuple(load_nodes.T)].set(
+        #         jnp.cos(p_angles))
+        #     p_forces_y = forces_y.at[tuple(load_nodes.T)].set(
+        #         jnp.sin(p_angles))
+        #     p_forces = jnp.stack([p_forces_x, p_forces_y], axis=2)
 
-            return Problem(normals=sample.normals,
-                           forces=p_forces,
-                           xy_nodes=sample.xy_nodes,
-                           load_nodes=sample.load_nodes,
-                           load_angles=p_angles,
-                           target_vf=sample.target_vf)
+        #     return Problem(normals=sample.normals,
+        #                    forces=p_forces,
+        #                    xy_nodes=sample.xy_nodes,
+        #                    load_nodes=sample.load_nodes,
+        #                    load_angles=p_angles,
+        #                    target_vf=sample.target_vf)
 
-        eps = 1e-2
-        test_batch = perturb_load_angle(train_batch, eps, k2)
+        # eps = 1e-2
+        test_batch = train_batch
         return train_batch, test_batch
 
     return generator_fn

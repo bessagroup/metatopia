@@ -6,12 +6,10 @@ import jax
 import metatopia as mtp
 import metatopia.utils as mtpu
 from metatopia.filters import get_hoyer_filter, get_cone_filter
-from metatopia.learners import Reptile, MAML, learn
-from typing import Callable, Sequence, NamedTuple, List, Tuple
+from metatopia.learners import learn
 import optax
-from functools import partial, reduce
+from functools import partial
 import os
-
 import hydra
 from omegaconf import DictConfig, OmegaConf
 
@@ -51,15 +49,17 @@ def main(cfg: DictConfig) -> None:
     model_key, train_key, val_key = jr.split(key, 3)
 
     # 2. Define the neural reparameterisation model
-    siren = mtp.models.get_siren_model(in_features=2,
-                                       hidden_features=256,
-                                       hidden_layers=4,
-                                       out_features=1,
-                                       outermost_linear=True,
-                                       omega_0=30.0,
-                                       key=model_key)
+    # NOTE: NIF model performs better than SIREN due to skip connections
+    nif = mtp.models.get_nif_model(in_features=2,
+                                   hidden_features=256,
+                                   out_features=1,
+                                   omega_0=200.0,
+                                   num_resnet_blocks=2,
+                                   num_layers_per_block=2,
+                                   outermost_linear=True,
+                                   key=model_key)
 
-    domain_shape = (to_cfg.Nx, to_cfg.Ny)
+    domain_shape = (to_cfg.Ny, to_cfg.Nx)
 
     filters = [
         lambda rho, _: 10.0 * rho,  # Boosting the values before filtering
@@ -67,11 +67,11 @@ def main(cfg: DictConfig) -> None:
         get_hoyer_filter(),
     ]
 
-    design_model = mtp.models.DesignModel(base_model=siren,
+    design_model = mtp.models.DesignModel(base_model=nif,
                                           domain_shape=domain_shape,
                                           filters=filters)
 
-    init_params, static = eqx.partition(design_model, eqx.is_inexact_array)
+    init_params, static = eqx.partition(design_model, eqx.is_array)
 
     # 3. Set up a pseudorandom task generator and sample preprocessor
     task_generator_fn = mtp.dataset.get_2D_problem_generator_fn(
@@ -79,14 +79,6 @@ def main(cfg: DictConfig) -> None:
         p_edge=100.0,
         min_distance=to_cfg.Nx // 2,
         target_vf=0.1)
-
-    # task_generator_fn = mtp.dataset.get_2D_mock_problem_generator_fn(
-    #     domain_shape=domain_shape,
-    #     p_edge=100.0,
-    #     min_distance=to_cfg.Nx // 2,
-    #     target_vf=0.1,
-    #     n_tasks=5,
-    #     fixed_key=jr.PRNGKey(0))
 
     def preprocess_sample(sample) -> mtp.Problem:
         """
@@ -122,8 +114,7 @@ def main(cfg: DictConfig) -> None:
     algo_name = cfg.experiment.algorithm
 
     learner_algo = mtp.learners.get_learner_by_name(algo_name)
-    learner = learner_algo(init_params=init_params,
-                           static=static,
+    learner = learner_algo(model=design_model,
                            inner_loss_fn=inner_loss,
                            outer_loss_fn=outer_loss,
                            inner_opt=inner_opt,
@@ -193,7 +184,7 @@ def main(cfg: DictConfig) -> None:
         learner = eqx.tree_deserialise_leaves(
             f"{resume_checkpoint}/learner.eqx", learner)
 
-        generic_model = eqx.combine(learner.init_params, learner.static)
+        generic_model = eqx.combine(learner.params, learner.static)
 
         meta_model = eqx.tree_deserialise_leaves(
             f"{resume_checkpoint}/meta_model.eqx", generic_model)
@@ -201,9 +192,8 @@ def main(cfg: DictConfig) -> None:
         standard_model = eqx.tree_deserialise_leaves(
             f"{resume_checkpoint}/standard_model.eqx", generic_model)
 
-        meta_params, static = eqx.partition(meta_model, eqx.is_inexact_array)
-        init_params, static = eqx.partition(standard_model,
-                                            eqx.is_inexact_array)
+        meta_params, static = eqx.partition(meta_model, eqx.is_array)
+        init_params, static = eqx.partition(standard_model, eqx.is_array)
 
         with open(f"{resume_checkpoint}/meta_losses.npy", "rb") as f:
             meta_losses = jnp.load(f)
@@ -260,6 +250,7 @@ def main(cfg: DictConfig) -> None:
                     f" Standard: {avg_final_loss_standard:.5f}")
 
     n_plots = min(validation_batch_size, 4)
+
     mtpu.plot_validation_designs(final_designs_standard,
                                  final_designs_meta,
                                  compliances_standard,
@@ -273,6 +264,7 @@ def main(cfg: DictConfig) -> None:
     mtpu.plot_compliance_comparison(metrics_from_meta,
                                     metrics_from_standard,
                                     n_plots=n_plots)
+
     mtp.logger.info(f"Done.")
 
 

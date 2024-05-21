@@ -1,16 +1,10 @@
-import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
 import numpy as np
+import proplot as plt
 
-import seaborn as sns
-import pandas as pd
+from matplotlib.lines import Line2D
+
 import metatopia as mtp
-import xarray as xr
 import jax.numpy as jnp
-
-sns.set_style("ticks")
-sns.set_context("paper")
-sns.set_palette("Dark2")
 
 
 def plot_sinusoid_validation(X,
@@ -61,13 +55,18 @@ def plot_sinusoid_validation(X,
 
 
 def plot_meta_losses(meta_losses, window_size=10):
-    # Only plot the moving average if meta_losses exceed the window size
-    plt.figure(figsize=(8, 5))
+    cycle = plt.Cycle('Dark2')
+    fig = plt.figure(journal='nat1')
+    ax = fig.subplots()
+    n_iters = len(meta_losses)
 
-    # Adjust the x-axis values to start from 1 instead of 0
-    plt.plot(meta_losses, label="Meta-losses", linewidth=1, alpha=0.5)
+    m = ax.plot(meta_losses,
+                label="Meta-loss",
+                linewidth=1,
+                alpha=0.5,
+                cycle=cycle)
 
-    if len(meta_losses) >= 2 * window_size:
+    if n_iters >= 2 * window_size:
 
         def _moving_avg(data, window_size):
             return np.convolve(data,
@@ -78,93 +77,73 @@ def plot_meta_losses(meta_losses, window_size=10):
         ma_values = _moving_avg(meta_losses, window_size)
         ma_values = np.concatenate(([np.nan] * (window_size - 1), ma_values))
 
-        plt.plot(ma_values,
-                 label=f"Moving average (window size: {window_size})",
-                 linewidth=2)
+        m = ax.plot(ma_values,
+                    label=f"Moving average (window size: {window_size})",
+                    linewidth=2,
+                    cycle=cycle)
 
-    # Set the limits for the x-axis to display from 1 to the number of iterations
-    # plt.xlim(0, len(meta_losses))
-    plt.ylim(0, 1.1 * np.max(meta_losses))
-    plt.gca().xaxis.set_major_locator(MaxNLocator(integer=True))
+    exponent = np.floor(np.log10(n_iters))
+    xlocator = np.power(10, exponent)
+    xminorlocator = np.power(10, exponent - 1) if exponent > 1 else 'null'
 
-    plt.title("Evolution of meta-losses", fontsize=14)
-    plt.xlabel("Outer loop iteration")
-    plt.ylabel("Meta-loss")
-    plt.legend()
+    ax.format(xlim=(0, len(meta_losses) - 1),
+              ylim=(0, 1.1 * np.max(meta_losses)),
+              xlocator=xlocator,
+              xminorlocator=xminorlocator)
+
+    fig.format(xlabel='Outer loop iteration', ylabel='Meta-loss')
+    fig.legend(loc='t', ncols=2, center=True, frame=False)
+
     plt.show()
 
 
 def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
-    batch_size = len(meta_results.compliance)
-    colors = sns.color_palette()
+    cycle = plt.Cycle('Dark2')
+    fig = plt.figure(share=False, journal='nat1')
+    ax = fig.subplots()
 
-    iters = np.arange(0, meta_results.compliance.shape[1])
+    if n_plots is None:
+        n_plots = len(meta_results.compliance)
 
-    for i in range(batch_size if n_plots is None else n_plots):
+    n_iters = len(meta_results.compliance[0])
+    iters = np.arange(len(meta_results.compliance[0]))
 
-        plt.semilogy(
+    for i, c in zip(range(n_plots), cycle):
+        color = c['color']
+        ax.plot(
             iters,
             meta_results.compliance[i],
             label=f"Meta {i}",
             linewidth=2,
-            color=colors[i],
+            color=color,
         )
-        plt.semilogy(iters,
-                     standard_results.compliance[i],
-                     label=f"Standard {i}",
-                     linestyle="--",
-                     linewidth=1.5,
-                     color=colors[i])
+        ax.plot(iters,
+                standard_results.compliance[i],
+                label=f"Standard {i}",
+                linestyle="--",
+                linewidth=1.5,
+                color=color)
+    ax.legend(
+        loc='t',
+        ncols=2,
+        center=True,
+        frame=False,
+        labels=['Meta', 'Standard'],
+        handles=[
+            Line2D([0], [0], c='k', lw=2),
+            Line2D([0], [0], c='k', ls='--', lw=1.5)
+        ],
+    )
 
-    plt.title("Log compliance on validation task", fontsize=14)
-    plt.xlabel("Inner loop iteration")
-    plt.ylabel("Log compliance")
-    plt.gca().xaxis.set_major_locator(MaxNLocator(integer=True))
-    plt.legend()
-    plt.show()
+    ax.format(xlim=(0, iters[-1]),
+              yscale='log',
+              yformatter='sci',
+              xlocator=1,
+              xminorlocator='null',
+              xlabel="Inner loop iteration",
+              ylabel="Log compliance"),
 
-
-def plot_design(design):
-    cmap = sns.color_palette("Grays", as_cmap=True)
-    fig, ax = plt.subplots(1, figsize=(6, 6))
-    g = sns.heatmap(design, ax=ax, square=True, cmap=cmap, vmin=0, vmax=1)
-    ax.tick_params(left=False, bottom=False)
-    g.set_xticklabels([])
-    g.set_yticklabels([])
-    ax.set_title("Generated Design")
-    plt.show()
-
-
-def convert_to_xarray(designs):
-    # Create a DataArray with the designs
-    da = xr.DataArray(designs,
-                      dims=['design', 'x', 'y'],
-                      coords={
-                          'design': range(designs.shape[0]),
-                          'x': range(designs.shape[1]),
-                          'y': range(designs.shape[2])
-                      })
-    return da
-
-
-def plot_designs(designs):
-    cmap = sns.color_palette("Grays", as_cmap=True)
-    batch_size, Nx, Ny = designs.shape
-    da = convert_to_xarray(designs)
-    g = da.plot(x='x',
-                y='y',
-                col='design',
-                vmin=0,
-                vmax=1,
-                col_wrap=batch_size,
-                cmap=cmap,
-                add_colorbar=True)
-    for i, ax in enumerate(g.axs.flat):
-        # ax.set_aspect('equal')
-        ax.set_title(f"Task {i}")
-        ax.set_ylabel("")
-        ax.set_xlabel("")
-
+    fig.canvas.draw()
     plt.show()
 
 
@@ -175,9 +154,7 @@ def plot_validation_designs(designs_standard,
                             validation_batch=None,
                             n_plots=None):
 
-    n_plots = batch_size if n_plots is None else n_plots
-    cmap = sns.color_palette("Grays", as_cmap=True)
-
+    n_plots = validation_batch if n_plots is None else n_plots
     assert len(designs_standard) == len(
         designs_meta), "The two design arrays must have the same length."
 
@@ -189,64 +166,35 @@ def plot_validation_designs(designs_standard,
             [compliances_standard[:n_plots], compliances_meta[:n_plots]],
             axis=0)
 
-    da = convert_to_xarray(designs)
-    g = da.plot(x='x',
-                y='y',
-                col='design',
-                col_wrap=n_plots,
-                vmin=0,
-                vmax=1,
-                cmap=cmap,
-                add_colorbar=True,
-                zorder=1)
+    _, Ny, Nx = designs.shape
+    x = np.arange(Nx) + 0.5
+    y = np.arange(Ny) + 0.5
 
-    for i, ax in enumerate(g.axs.flat):
-        # Automatically expand limits with margins
-        # if validation_batch:
-        #     # Extract points for this subplot, assuming each sublist corresponds to a plot
-        #     xy_nodes = validation_batch.xy_nodes[i % batch_size].reshape(-1, 2)
-        #     load_nodes = validation_batch.load_nodes[i % batch_size].reshape(
-        #         -1, 2)
-        #     # load_angles = validation_batch.load_angles[i % batch_size].reshape(
-        #     #     -1, 1)
-        #     colors = sns.color_palette()
-        #     ax.scatter(xy_nodes[:, 1] - 0.5,
-        #                xy_nodes[:, 0] - 0.5,
-        #                color=colors[0],
-        #                edgecolors='black',
-        #                s=50,
-        #                clip_on=False,
-        #                zorder=3)
+    with plt.rc.context({'cmap': 'Grays'}):
+        fig = plt.figure()
+        axs = fig.subplots(ncols=n_plots, nrows=2, equal=True)
 
-        #     # X, Y = load_nodes[:, 1], load_nodes[:, 0]
-        #     # U = np.cos(load_angles)
-        #     # V = np.sin(load_angles)
+        for i, ax in enumerate(axs):
+            m = ax.pcolormesh(x,
+                              y,
+                              designs[i],
+                              antialiased=True,
+                              vmin=0,
+                              vmax=1,
+                              discrete=False)
+            ax.format(title=f"compliance: ${compliances[i]:.4}$"
+                      if compliances is not None else None)
 
-        #     ax.scatter(load_nodes[:, 1] - 0.5,
-        #                load_nodes[:, 0] - 0.5,
-        #                color=colors[1],
-        #                edgecolors='black',
-        #                s=50,
-        #                clip_on=False,
-        #                zorder=3)
-        # ax.quiver(X,
-        #           Y,
-        #           U,
-        #           V,
-        #           angles='uv',
-        #           width=0.01,
-        #           scale=10.0,
-        #           color='red',
-        #           edgecolor='black',
-        #           clip_on=False)
+        # Add a colorbar
+        fig.colorbar(m, loc='r', label='density', length=1.0)
 
-        if compliances_meta is not None and compliances_standard is not None:
-            ax.set_title(
-                f"Task {i % n_plots}, compliance: {compliances[i]: .4} ",
-                fontsize=8,
-                fontweight='bold')
-        ax.set_ylabel("Standard" if i == 0 else "Meta" if i == n_plots else "",
-                      fontsize=8,
-                      fontweight='bold')
-        ax.set_xlabel("")
-    plt.show()
+        axs.format(
+            xticks='null',
+            yticks='null',
+            leftlabels=('Standard', 'Meta'),
+            toplabels=tuple(f'Task {i}' for i in range(n_plots)),
+            aspect='equal',
+        )
+
+        fig.canvas.draw()
+        plt.show()

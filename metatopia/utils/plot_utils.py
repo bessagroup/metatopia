@@ -1,6 +1,8 @@
 import numpy as np
 import proplot as plt
 
+from matplotlib.lines import Line2D
+
 import metatopia as mtp
 import jax.numpy as jnp
 
@@ -54,7 +56,7 @@ def plot_sinusoid_validation(X,
 
 def plot_meta_losses(meta_losses, window_size=10):
     cycle = plt.Cycle('Dark2')
-    fig = plt.figure()
+    fig = plt.figure(journal='nat1')
     ax = fig.subplots()
     n_iters = len(meta_losses)
 
@@ -97,7 +99,7 @@ def plot_meta_losses(meta_losses, window_size=10):
 
 def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
     cycle = plt.Cycle('Dark2')
-    fig = plt.figure(share=False, refaspect=1.0)
+    fig = plt.figure(share=False, journal='nat1')
     ax = fig.subplots()
 
     if n_plots is None:
@@ -121,7 +123,17 @@ def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
                 linestyle="--",
                 linewidth=1.5,
                 color=color)
-    ax.legend(loc='r', ncols=2, center=True, frame=False)
+    ax.legend(
+        loc='t',
+        ncols=2,
+        center=True,
+        frame=False,
+        labels=['Meta', 'Standard'],
+        handles=[
+            Line2D([0], [0], c='k', lw=2),
+            Line2D([0], [0], c='k', ls='--', lw=1.5)
+        ],
+    )
 
     ax.format(xlim=(0, iters[-1]),
               yscale='log',
@@ -184,6 +196,5 @@ def plot_validation_designs(designs_standard,
             aspect='equal',
         )
 
-        fig.format(suptitle='Validation Designs')
         fig.canvas.draw()
         plt.show()

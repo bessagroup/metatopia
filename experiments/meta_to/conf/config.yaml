@@ -13,11 +13,11 @@ learner:
   inner_lr: 1e-4
   outer_lr: 1e-5
   inner_steps: 5
-  outer_steps: 500
+  outer_steps: 5
 
 experiment:
-  train: True
-  resume_checkpoint: "outputs/metatopia/20-05_14-51"
+  train: False
+  resume_checkpoint: "outputs/metatopia/21-05_02-04"
   seed: 2137
   validation_inner_steps: 
   validation_batch_size: 32

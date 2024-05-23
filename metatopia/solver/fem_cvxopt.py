@@ -102,6 +102,12 @@ def displace_cvxopt(x_phys,
 
     index_map, keep, indices = _get_dof_indices(freedofs, fixdofs, k_ylist,
                                                 k_xlist)
+
+    # Explicit casting is needed when using JAX version > 0.4.25
+    # indices = np.asarray(indices)
+    # k_entries = np.asarray(k_entries)
+    # forces = np.asarray(forces)
+
     K = cvxopt.spmatrix(k_entries[keep], indices[0, :], indices[1, :])
     B = cvxopt.matrix(forces[freedofs])
     cvxopt.cholmod.linsolve(K, B)
@@ -153,6 +159,8 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 
     def compliance_fn_cvxopt(x, normals, forces):
+        x = np.asarray(x)
+
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())

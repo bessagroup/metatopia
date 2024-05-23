@@ -7,53 +7,6 @@ import metatopia as mtp
 import jax.numpy as jnp
 
 
-def plot_sinusoid_validation(X,
-                             Ys,
-                             Ys0,
-                             amp,
-                             phase,
-                             data,
-                             labels,
-                             inner_steps,
-                             inner_steps_val,
-                             n_plots=2,
-                             algo_name="MAML"):
-    fig, ax = plt.subplots(n_plots, 1, figsize=(8, 6))
-    sines = lambda x, amp, phase: amp * np.sin(x + phase)
-
-    for id, (Y, Y0) in enumerate(zip(Ys, Ys0)):
-        ax[id].set_title(f"task #{id + 1}", fontsize=9)
-        ax[id].plot(X, Y, label=f"{algo_name}", linewidth=2)
-        ax[id].plot(X, Y0, label=f"Standard", linewidth=2)
-        ax[id].plot(
-            X,
-            sines(X, amp[id], phase[id]),
-            linestyle="--",
-            color="k",
-            label="Ground Truth",
-            linewidth=1,
-        )
-        ax[id].scatter(
-            data[id],
-            labels[id],
-            color="k",
-            s=50,
-            label="Observations",
-            zorder=3,
-        )
-        ax[id].set_xlim(-5.0, 5.0)
-        ax[id].set_ylim(X.min(), 1.5 * X.max())
-        ax[id].legend(framealpha=0.5, fontsize=8)
-        if id == n_plots - 1:
-            break
-
-    fig.suptitle(
-        f"Model fit - {algo_name} vs. standard initialisation ($m=${inner_steps}, $m'=${inner_steps_val})",
-        fontsize=14)
-    plt.tight_layout()
-    plt.show()
-
-
 def plot_meta_losses(meta_losses, window_size=10):
     cycle = plt.Cycle('Dark2')
     fig = plt.figure(journal='nat1')
@@ -138,8 +91,6 @@ def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
     ax.format(xlim=(0, iters[-1]),
               yscale='log',
               yformatter='sci',
-              xlocator=1,
-              xminorlocator='null',
               xlabel="Inner loop iteration",
               ylabel="Log compliance"),
 
@@ -192,7 +143,7 @@ def plot_validation_designs(designs_standard,
             xticks='null',
             yticks='null',
             leftlabels=('Standard', 'Meta'),
-            toplabels=tuple(f'Task {i}' for i in range(n_plots)),
+            toplabels=tuple(f'Task {i + 1}' for i in range(n_plots)),
             aspect='equal',
         )
 

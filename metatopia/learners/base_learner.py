@@ -95,11 +95,10 @@ class AbstractMetaLearner(eqx.Module):
         init_carry = (init_params, opt_state)
 
         (adapted_params, _), (inner_losses,
-                              logs) = eqxi.scan(scan_fn,
-                                                init_carry,
-                                                None,
-                                                length=inner_steps,
-                                                kind='checkpointed')
+                              logs) = jax.lax.scan(scan_fn,
+                                                   init_carry,
+                                                   None,
+                                                   length=inner_steps)
         # Calculate the final metrics
         final_loss, final_logs = self.inner_loss_fn(adapted_params,
                                                     self.static, sample)
@@ -155,12 +154,11 @@ def learn(learner: AbstractMetaLearner, key: jnp.ndarray):
 
     outer_steps = learner.learner_cfg.outer_steps
 
-    (final_state, key), (meta_losses, metrics) = eqxi.scan(update_fn,
-                                                           init=(init_state,
-                                                                 data_key),
-                                                           xs=None,
-                                                           length=outer_steps,
-                                                           kind='checkpointed')
+    (final_state, key), (meta_losses,
+                         metrics) = jax.lax.scan(update_fn,
+                                                 init=(init_state, data_key),
+                                                 xs=None,
+                                                 length=outer_steps)
 
     # Calculate the final metrics
     final_meta_losses, final_metrics = update_fn((final_state, key), None)[1]

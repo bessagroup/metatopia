@@ -1,10 +1,7 @@
 import equinox as eqx
-from equinox import AbstractClassVar
 import jax.numpy as jnp
 import jax.random as jr
 import jax
-from jaxtyping import PyTree
-from typing import NamedTuple, Callable
 from functools import partial
 import metatopia as mtp
 from abc import abstractmethod
@@ -12,7 +9,8 @@ from abc import abstractmethod
 import optax
 import optimistix as optx
 import inspect
-from metatopia.utils import tree_mean, tree_add_scalar_mul, tree_l2_norm, plot_meta_losses, plot_sinusoid_validation
+from metatopia.utils import plot_meta_losses
+from plot import plot_sinusoid_validation
 from dataset import generate_sin_tasks, generate_sinusoids
 import time
 
@@ -138,8 +136,6 @@ if __name__ == "__main__":
         phase,
         data,
         labels,
-        learner_cfg.inner_steps,
-        validation_steps,
         n_plots=3,
         algo_name="Reptile",
     )

@@ -42,8 +42,9 @@ def main(cfg: DictConfig) -> None:
     to_cfg, learner_cfg = build_configs(cfg)
 
     # 1. Define the optimisers
-    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
-    meta_opt = optax.adam(learner_cfg.outer_lr)
+    # NOTE: For Reptile, we use Adam without momentum
+    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8, b1=0.0, b2=0.0)
+    meta_opt = optax.sgd(learner_cfg.outer_lr)
 
     key = jr.PRNGKey(cfg.experiment.seed)
     model_key, train_key, val_key = jr.split(key, 3)

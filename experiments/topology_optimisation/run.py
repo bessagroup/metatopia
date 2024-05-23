@@ -43,7 +43,7 @@ def main(cfg: DictConfig) -> None:
 
     # 1. Define the optimisers
     # NOTE: For Reptile, we use Adam without momentum
-    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8, b1=0.0, b2=0.0)
+    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
     meta_opt = optax.sgd(learner_cfg.outer_lr)
 
     key = jr.PRNGKey(cfg.experiment.seed)
@@ -75,7 +75,7 @@ def main(cfg: DictConfig) -> None:
     init_params, static = eqx.partition(design_model, eqx.is_array)
 
     # 3. Set up a pseudorandom task generator and sample preprocessor
-    task_generator_fn = mtp.dataset.get_2D_problem_generator_fn(
+    task_generator_fn = mtp.task_generation.get_2D_problem_generator_fn(
         domain_shape=domain_shape,
         p_edge=100.0,
         min_distance=to_cfg.Nx // 2,

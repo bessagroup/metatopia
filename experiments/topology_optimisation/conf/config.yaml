@@ -9,18 +9,18 @@ topopt:
   r_min: 2
 
 learner:
-  batch_size: 1 # meta-batch size
+  batch_size: 1
   inner_lr: 1e-4
   outer_lr: 1e-5
   inner_steps: 10
-  outer_steps: 10
+  outer_steps: 500
 
 experiment:
   train: True
   resume_checkpoint: "outputs/metatopia/21-05_14-59"
   seed: 2137
   validation_inner_steps: 
-  validation_batch_size: 32
+  validation_batch_size: 10
   algorithm: Reptile
 
 # Output directory settings

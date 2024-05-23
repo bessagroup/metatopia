@@ -1,5 +1,5 @@
-from .__version__ import __version__
-from ._src.base import (
+from metatopia.__version__ import __version__
+from metatopia._src.base import (
     Problem,
     TopOptResult,
     TopOptConfig,
@@ -7,13 +7,16 @@ from ._src.base import (
     LearnerConfig,
     TaskGenerator,
 )
-from ._src.logger import logger
-import jax
+from metatopia._src.logger import logger
 
-_backend = jax.default_backend()
-logger.info(f"Running version {__version__} on the {_backend.upper()}.")
-del _backend
+try:
+    import jax
+    _backend = jax.default_backend()
+    logger.info(f"Running version {__version__} on the {_backend.upper()}.")
+    del _backend
+except ImportError:
+    logger.error("JAX not found. Please install JAX to use Metatopia.")
 
-# Import the core functionality
-from . import (dataset as dataset, filters as filters, solver as solver, models
-               as models, utils as utils)
+# Import the core modules
+from metatopia import (task_generation, filters, solver, models, utils,
+                       learners)

@@ -1,0 +1,8 @@
+jax[cuda12]==0.4.25
+lineax==0.0.4
+equinox
+optimistix
+optax
+proplot
+cvxopt
+hydra-core

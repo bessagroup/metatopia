@@ -87,7 +87,8 @@ def main(cfg: DictConfig) -> None:
         which is passed to the loss function to avoid recalculating it at every
         inner step.
         """
-        ref_design = design_model(coords, sample)
+        ref_design = jnp.ones(domain_shape) * sample.target_vf
+        # design_model(coords, sample)
         reference_compliance = solver(ref_design, sample)
         get_leaf = lambda t: t.reference_compliance
         return eqx.tree_at(get_leaf,

@@ -111,6 +111,7 @@ def main(cfg: DictConfig) -> None:
     algo_name = cfg.experiment.algorithm
 
     learner_algo = mtp.learners.get_learner_by_name(algo_name)
+
     learner = learner_algo(model=design_model,
                            inner_loss_fn=inner_loss,
                            outer_loss_fn=outer_loss,
@@ -119,7 +120,7 @@ def main(cfg: DictConfig) -> None:
                            task_generator_fn=task_generator_fn,
                            learner_cfg=learner_cfg,
                            preprocess_sample_fn=preprocess_sample,
-                           log_every_n=10)
+                           log_every_n=learner_cfg.outer_steps // 10)
 
     ####################################################################
     # Training
@@ -131,7 +132,8 @@ def main(cfg: DictConfig) -> None:
                          f"batch_size of {learner_cfg.batch_size}."))
 
         t0 = time.time()
-        meta_model, meta_losses, metrics = eqx.filter_jit(learn)(learner, train_key)
+        meta_model, meta_losses, metrics = eqx.filter_jit(learn)(learner,
+                                                                 train_key)
 
         elapsed = time.time() - t0
 

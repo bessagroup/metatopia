@@ -13,7 +13,7 @@ from typing import List, Callable, Tuple
 # Sine layer definition with custom init
 ###############################################################################
 class SineLayer(eqx.Module):
-    omega_0: jax.Array
+    omega_0: float
     is_first: bool
     in_features: int
     linear: eqx.nn.Linear
@@ -26,10 +26,8 @@ class SineLayer(eqx.Module):
                  omega_0: float = 30.0,
                  *,
                  key):
-        if isinstance(omega_0, float):
-            self.omega_0 = jnp.array(omega_0)
-        elif isinstance(omega_0, jnp.ndarray):
-            self.omega_0 = omega_0
+
+        self.omega_0 = omega_0
 
         self.is_first = is_first
         self.in_features = in_features
@@ -45,7 +43,7 @@ class SineLayer(eqx.Module):
 ###############################################################################
 class Siren(eqx.Module):
     layers: List
-    omega_0: jax.Array
+    omega_0: float
 
     def __init__(self,
                  in_features: int,
@@ -58,7 +56,7 @@ class Siren(eqx.Module):
                  key: jr.PRNGKey):
 
         # Store the omega_0 value
-        self.omega_0 = jnp.array(omega_0)
+        self.omega_0 = omega_0
         # First layer
         keys = jr.split(key, hidden_layers + 2)
         self.layers = []
@@ -98,11 +96,10 @@ class Siren(eqx.Module):
 
 
 class NeuralImplicitFlow(eqx.Module):
-    omega_0: jax.Array
+    omega_0: float
     first_layer: SineLayer
     resnet_blocks: List[List[SineLayer]]
     output_layer: eqx.Module
-    omega_0: float
 
     def __init__(self,
                  in_features: int,
@@ -111,15 +108,12 @@ class NeuralImplicitFlow(eqx.Module):
                  outermost_linear: bool = False,
                  num_resnet_blocks: int = 2,
                  num_layers_per_block: int = 2,
-                 omega_0: float | jax.Array = 30.0,
+                 omega_0: float = 30.0,
                  *,
                  key: jr.PRNGKey):
 
         # Store the input values
-        if isinstance(omega_0, float):
-            self.omega_0 = jnp.array(omega_0)
-        elif isinstance(omega_0, jnp.ndarray):
-            self.omega_0 = omega_0
+        self.omega_0 = omega_0
 
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
@@ -173,13 +167,22 @@ class NeuralImplicitFlow(eqx.Module):
 ###############################################################################
 # Siren initialization utils
 ###############################################################################
-def get_siren_weight_init_fn(omega_0: jax.Array | float):
+def get_siren_weight_init_fn(omega_0: float):
     # Note that there is no need for a custom initialisation for the biases
     # becasue the default initialisation in Equinox is Glorot uniform
 
-    def siren_weight_init(weight: jax.Array, key: jr.PRNGKey, is_first: bool):
+    def siren_weight_init(
+        weight: jax.Array,
+        key: jr.PRNGKey,
+        is_first: bool,
+    ):
         out, in_ = weight.shape
-        lim = 1. / in_ if is_first else math.sqrt(6. / in_) / omega_0
+
+        if is_first:
+            lim = 1. / in_
+        else:
+            lim = math.sqrt(6. / in_) / omega_0
+
         return jax.random.uniform(key, (out, in_),
                                   weight.dtype,
                                   minval=-lim,
@@ -269,6 +272,7 @@ class DesignModel(eqx.Module):
     base_model: eqx.Module
     domain_shape: Tuple[int, int]
     filters: List[Callable]
+    boost_factor: jax.Array = jnp.array([5.0])
 
     def apply_filters(self, rho, sample):
         # Apply the filters in sequence
@@ -276,5 +280,6 @@ class DesignModel(eqx.Module):
 
     def __call__(self, input, sample):
         rho = jax.vmap(self.base_model)(input)
-        filtered = self.apply_filters(rho, sample)
+        rho_boosted = rho * self.boost_factor
+        filtered = self.apply_filters(rho_boosted, sample)
         return filtered.reshape(self.domain_shape)

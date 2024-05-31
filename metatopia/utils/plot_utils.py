@@ -40,7 +40,7 @@ def plot_meta_losses(meta_losses, window_size=10):
     xminorlocator = np.power(10, exponent - 1) if exponent > 1 else 'null'
 
     ax.format(xlim=(0, len(meta_losses) - 1),
-              ylim=(0, 1.1 * np.max(meta_losses)),
+              ylim=(0, 1.1 * np.nanmax(meta_losses)),
               xlocator=xlocator,
               xminorlocator=xminorlocator)
 
@@ -100,12 +100,15 @@ def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
 
 def plot_validation_designs(designs_standard,
                             designs_meta,
-                            compliances_standard=None,
-                            compliances_meta=None,
-                            validation_batch=None,
+                            standard_results,
+                            meta_results,
                             n_plots=None):
 
-    n_plots = validation_batch if n_plots is None else n_plots
+    n_plots = len(designs_standard) if n_plots is None else n_plots
+
+    compliances_meta = meta_results.compliance[:, -1]
+    compliances_standard = standard_results.compliance[:, -1]
+
     assert len(designs_standard) == len(
         designs_meta), "The two design arrays must have the same length."
 

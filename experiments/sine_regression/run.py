@@ -23,21 +23,20 @@ from metatopia.learners import VRReptile, Reptile, MAML, learn
 ###############################################################################
 
 
-def mse_loss_fn(params, static, sample):
+def mse_loss_fn(model, sample):
     X, Y = sample
-    model = eqx.combine(params, static)
     pred = jax.vmap(model)(X)
     return jnp.square(Y - pred).mean()
 
 
-def inner_loss(params, static, sample):
-    inner_loss = mse_loss_fn(params, static, sample)
+def inner_loss(model, sample):
+    inner_loss = mse_loss_fn(model, sample)
     return inner_loss, None
 
 
-def outer_loss(params, static, sample):
+def outer_loss(model, sample):
     X, Y = sample
-    outer_loss = mse_loss_fn(params, static, sample)
+    outer_loss = mse_loss_fn(model, sample)
     return outer_loss, None
 
 
@@ -63,20 +62,24 @@ if __name__ == "__main__":
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
     params, static = eqx.partition(model, eqx.is_array)
 
-    learner = MAML(model=model,
-                   inner_loss_fn=inner_loss,
-                   outer_loss_fn=outer_loss,
-                   inner_opt=inner_opt,
-                   meta_opt=meta_opt,
-                   task_generator_fn=task_generator_fn,
-                   learner_cfg=learner_cfg,
-                   log_every_n=1000)
+    learner_name = "MAML"
+    learner_algo = mtp.learners.get_learner_by_name(learner_name)
+
+    learner = learner_algo(model=model,
+                           inner_loss_fn=inner_loss,
+                           outer_loss_fn=outer_loss,
+                           inner_opt=inner_opt,
+                           meta_opt=meta_opt,
+                           task_generator_fn=task_generator_fn,
+                           learner_cfg=learner_cfg,
+                           log_every_n=1000)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
-    meta_params, meta_losses, metrics = learn(learner, key)
+    meta_model, meta_losses, metrics = learn(learner, key)
+    meta_params, static = eqx.partition(meta_model, eqx.is_array)
 
     t1 = time.time()
     elapsed = t1 - t0
@@ -97,29 +100,27 @@ if __name__ == "__main__":
     validation_batch = (data, labels)
 
     adapted_meta_params, loss_history, _ = learner.adapt(
-        meta_params, validation_batch, validation_steps)
+        meta_params, static, validation_batch, validation_steps)
     adapted_init_params, loss_history, _ = learner.adapt(
-        params, validation_batch, validation_steps)
+        params, static, validation_batch, validation_steps)
+
+    adapted_meta_model = eqx.combine(adapted_meta_params, static)
+    adapted_std_model = eqx.combine(adapted_init_params, static)
 
     def apply_model(params, static, X):
         model = eqx.combine(params, static)
         return jax.vmap(model)(X)
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
-
     Ys = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_meta_params,
                                                         static, X)
     Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
                                                          static, X)
 
-    # The overall performance should be judged by the performance on
-    # validation tasks, not the training tasks.
-    avg_loss_meta, _ = jax.vmap(outer_loss,
-                                in_axes=(0, None, 0))(adapted_meta_params,
-                                                      static, validation_batch)
-    avg_loss_std, _ = jax.vmap(outer_loss,
-                               in_axes=(0, None, 0))(adapted_init_params,
-                                                     static, validation_batch)
+    avg_loss_meta = learner.evaluate(adapted_meta_params, static,
+                                     validation_batch)
+    avg_loss_std = learner.evaluate(adapted_init_params, static,
+                                    validation_batch)
 
     mtp.logger.info(f"Meta-learner average loss: {avg_loss_meta.mean():.4f}")
     mtp.logger.info(
@@ -137,5 +138,5 @@ if __name__ == "__main__":
         data,
         labels,
         n_plots=3,
-        algo_name="Reptile",
+        algo_name=learner_name,
     )

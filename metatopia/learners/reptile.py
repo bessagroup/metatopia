@@ -1,10 +1,11 @@
 import equinox as eqx
 from jaxtyping import PyTree
 import jax.random as jr
+import jax.numpy as jnp
 import jax
 from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
-from metatopia.utils import (tree_mean, tree_std, tree_add_scalar_mul,
-                             verbose_print, tree_l2_norm, tree_div)
+from metatopia.utils import (tree_mean, tree_add_scalar_mul, verbose_print,
+                             tree_l2_norm)
 import jax.tree_util as jtu
 
 
@@ -12,8 +13,9 @@ class ReptileState(AbstractMetaLearnerState):
     """
     State of the Reptile meta-learner.
     """
-    meta_params: PyTree
-    meta_opt_state: PyTree
+    params: PyTree
+    static: PyTree
+    opt_state: PyTree
     n_steps: int
 
 
@@ -23,10 +25,12 @@ class Reptile(AbstractMetaLearner):
     """
 
     def initialise_learner_state(self, key):
-        meta_params = self.params
-        return ReptileState(meta_params=meta_params,
-                            meta_opt_state=self.meta_opt.init(meta_params),
-                            n_steps=0)
+        params, static = eqx.partition(self.model, eqx.is_array)
+
+        return ReptileState(params=params,
+                            static=static,
+                            opt_state=self.meta_opt.init(params),
+                            n_steps=jnp.array(0))
 
     def meta_grad(self, adapted_params, meta_params):
         avg_adapted_params = tree_mean(adapted_params, axis=0)
@@ -36,10 +40,11 @@ class Reptile(AbstractMetaLearner):
         factor = self.learner_cfg.inner_lr * self.learner_cfg.inner_steps
         return jtu.tree_map(lambda x: x / factor, meta_grad)
 
-    def get_update_fn(self):
+    def get_update_fn(self, static_state):
 
         def update_fn(carry, _):
-            state, key = carry
+            dynamic_state, key = carry
+            meta_state = eqx.combine(static_state, dynamic_state)
 
             key, subkey = jr.split(key, 2)
 
@@ -47,27 +52,39 @@ class Reptile(AbstractMetaLearner):
                 batch_size=self.learner_cfg.batch_size, key=subkey)
 
             adapted_params, inner_losses, logs = self.adapt(
-                state.meta_params, train_batch, self.learner_cfg.inner_steps)
+                meta_state.params, meta_state.static, train_batch,
+                self.learner_cfg.inner_steps)
 
-            meta_losses = self.batched_meta_loss(adapted_params, train_batch)
+            meta_losses = self.evaluate(adapted_params, meta_state.static,
+                                        train_batch)
             meta_loss = tree_mean(meta_losses, axis=0)
 
-            meta_grad = self.meta_grad(adapted_params, state.meta_params)
-            updates, meta_opt_state = self.meta_opt.update(
-                meta_grad, state.meta_opt_state)
+            meta_grad = self.meta_grad(adapted_params, meta_state.params)
 
-            meta_params = eqx.apply_updates(state.meta_params, updates)
+            updates, opt_state = self.meta_opt.update(meta_grad,
+                                                      meta_state.opt_state)
+
+            params = eqx.apply_updates(meta_state.params, updates)
 
             # Evaluates to True if log_every_n is not 0 or None
             if self.log_every_n:
-                verbose_print(state.n_steps, meta_loss,
+                verbose_print(meta_state.n_steps, meta_loss,
                               self.learner_cfg.outer_steps, self.log_every_n)
 
-            updated_state = ReptileState(meta_params=meta_params,
-                                         meta_opt_state=meta_opt_state,
-                                         n_steps=state.n_steps + 1)
+            new_state = ReptileState(params=params,
+                                     static=meta_state.static,
+                                     opt_state=opt_state,
+                                     n_steps=meta_state.n_steps + 1)
 
-            return (updated_state, key), (meta_loss, logs)
+            new_dynamic_state, new_static_state = eqx.partition(
+                new_state, eqx.is_array)
+
+            # jax.debug.print('new_static_state {x}', x=new_static_state)
+            # jax.debug.print('static_state {x}', x=static_state)
+
+            assert eqx.tree_equal(static_state, new_static_state) is True
+
+            return (new_dynamic_state, key), (meta_loss, logs)
 
         return update_fn
 
@@ -97,7 +114,7 @@ class VRReptile(Reptile):
         adapted_params, inner_losses, logs = self.adapt(
             init_meta_params, train_batch, self.learner_cfg.inner_steps)
 
-        meta_losses = self.batched_meta_loss(adapted_params, train_batch)
+        meta_losses = self.evaluate(adapted_params, train_batch)
         meta_loss = tree_mean(meta_losses, axis=0)
 
         meta_grad = self.meta_grad(adapted_params, init_meta_params)
@@ -131,7 +148,7 @@ class VRReptile(Reptile):
             adapted_params, loss_history, logs = self.adapt(
                 state.meta_params, train_batch, self.learner_cfg.inner_steps)
 
-            meta_losses = self.batched_meta_loss(adapted_params, train_batch)
+            meta_losses = self.evaluate(adapted_params, train_batch)
             meta_loss = tree_mean(meta_losses, axis=0)
             meta_grad = self.meta_grad(adapted_params, state.meta_params)
 

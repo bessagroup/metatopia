@@ -6,7 +6,7 @@ import operator
 # Copied from jax_opt
 
 
-def merge_scan_with_final_outputs(accumulated, final):
+def append_final_results(accumulated, final):
     """
     Useful for combining the outputs of a scan function with a final output.
     """

@@ -47,10 +47,12 @@ class Problem(eqx.Module):
     normals: jax.Array  # Shape (2, Nx+1, Ny+1)
     forces: jax.Array
     xy_nodes: jax.Array
+    x_or_y_nodes: jax.Array
     load_nodes: jax.Array
     load_angles: jax.Array
     target_vf: float
     reference_compliance: float = None
+    sampled_nodes: jax.Array = None
     name: str | None = None
 
 

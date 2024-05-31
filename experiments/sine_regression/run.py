@@ -65,6 +65,11 @@ if __name__ == "__main__":
     learner_name = "MAML"
     learner_algo = mtp.learners.get_learner_by_name(learner_name)
 
+    disable_logging = True
+
+    if disable_logging:
+        mtp.logger.setLevel("ERROR")
+
     learner = learner_algo(model=model,
                            inner_loss_fn=inner_loss,
                            outer_loss_fn=outer_loss,
@@ -83,6 +88,9 @@ if __name__ == "__main__":
 
     t1 = time.time()
     elapsed = t1 - t0
+
+    if disable_logging:
+        mtp.logger.setLevel("INFO")
 
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
@@ -121,6 +129,8 @@ if __name__ == "__main__":
                                      validation_batch)
     avg_loss_std = learner.evaluate(adapted_init_params, static,
                                     validation_batch)
+    
+
 
     mtp.logger.info(f"Meta-learner average loss: {avg_loss_meta.mean():.4f}")
     mtp.logger.info(

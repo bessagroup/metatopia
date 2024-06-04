@@ -88,12 +88,11 @@ class AbstractMetaLearner(eqx.Module):
 
         def scan_fn(carry, _):
             params, opt_state = carry
-            model = eqx.combine(params, static)
 
-            (loss,
-             metrics), grads = eqx.filter_value_and_grad(self.inner_loss_fn,
-                                                         has_aux=True)(model,
-                                                                       sample)
+            (loss, metrics), grads = jax.value_and_grad(self.inner_loss_fn,
+                                                        has_aux=True)(params,
+                                                                      static,
+                                                                      sample)
 
             updates, opt_state = self.inner_opt.update(grads, opt_state)
             params = eqx.apply_updates(params, updates)
@@ -108,10 +107,9 @@ class AbstractMetaLearner(eqx.Module):
                                                       init_carry,
                                                       None,
                                                       length=inner_steps)
-        # Calculate the final metrics
-        adapted_model = eqx.combine(adapted_params, static)
 
-        final_loss, final_metrics = self.inner_loss_fn(adapted_model, sample)
+        final_loss, final_metrics = self.inner_loss_fn(adapted_params, static,
+                                                       sample)
         inner_losses = append_final_results(inner_losses, final_loss)
         metrics = append_final_results(metrics, final_metrics)
 
@@ -136,8 +134,7 @@ class AbstractMetaLearner(eqx.Module):
         loss on adapted params.
         """
         sample = self.preprocess_sample_fn(sample)
-        model = eqx.combine(params, static)
-        loss, _ = self.outer_loss_fn(model, sample)
+        loss, _ = self.outer_loss_fn(params, static, sample)
         return loss
 
     def evaluate(self, params, static, batch):

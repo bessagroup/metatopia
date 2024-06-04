@@ -23,20 +23,21 @@ from metatopia.learners import learn
 ###############################################################################
 
 
-def mse_loss_fn(model, sample):
+def mse_loss_fn(params, static, sample):
+    model = eqx.combine(params, static)
     X, Y = sample
     pred = jax.vmap(model)(X)
     return jnp.square(Y - pred).mean()
 
 
-def inner_loss(model, sample):
-    inner_loss = mse_loss_fn(model, sample)
+def inner_loss(params, static, sample):
+    inner_loss = mse_loss_fn(params, static, sample)
     return inner_loss, None
 
 
-def outer_loss(model, sample):
+def outer_loss(params, static, sample):
     X, Y = sample
-    outer_loss = mse_loss_fn(model, sample)
+    outer_loss = mse_loss_fn(params, static, sample)
     return outer_loss, None
 
 
@@ -54,7 +55,20 @@ if __name__ == "__main__":
     learner_cfg = default_learner_cfg()
 
     key = jr.PRNGKey(0)
-    model = mtp.models.get_simple_mlp_model(key=key)
+    in_size = 1
+    out_size = 1
+    width_size = 40
+    depth = 2
+
+    embedding_dim = 10
+
+    model = mtp.models.MLPContext(in_features=in_size,
+                                  out_features=out_size,
+                                  hidden_features=width_size,
+                                  hidden_layers=depth,
+                                  concatenate_context=True,
+                                  embedding_dim=embedding_dim,
+                                  key=jr.PRNGKey(0))
 
     inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(learner_cfg.outer_lr)
@@ -62,7 +76,7 @@ if __name__ == "__main__":
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
     params, static = eqx.partition(model, eqx.is_array)
 
-    learner_name = "Reptile"
+    learner_name = "CAVIA"
     learner_algo = mtp.learners.get_learner_by_name(learner_name)
 
     learner = learner_algo(model=model,
@@ -76,6 +90,7 @@ if __name__ == "__main__":
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
+
     meta_model, meta_losses, metrics = eqx.filter_jit(learn)(
         learner=learner,
         learner_cfg=learner_cfg,

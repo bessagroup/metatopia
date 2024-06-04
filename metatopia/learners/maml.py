@@ -29,7 +29,7 @@ class MAML(AbstractMetaLearner):
         train_sample = self.preprocess_sample_fn(train_sample)
 
         def task_rollout_and_eval(params):
-            adapted_params, inner_losses, logs = self.adapt_single_task(
+            adapted_params, _, logs = self.adapt_single_task(
                 params, static, train_sample, inner_steps)
 
             meta_loss = self.evaluate_single_task(adapted_params, static,

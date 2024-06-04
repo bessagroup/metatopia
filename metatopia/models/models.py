@@ -44,6 +44,8 @@ class SineLayer(eqx.Module):
 class Siren(eqx.Module):
     layers: List
     omega_0: float
+
+    # Context
     concatenate_context: bool
     embedding_dim: int
     context_params: jax.Array
@@ -112,11 +114,17 @@ class Siren(eqx.Module):
         return self.layers[-1](x)
 
 
+########################################################################
 class NeuralImplicitFlow(eqx.Module):
     omega_0: float
     first_layer: SineLayer
     resnet_blocks: List[List[SineLayer]]
     output_layer: eqx.Module
+
+    # Context
+    concatenate_context: bool
+    embedding_dim: int
+    context_params: jax.Array
 
     def __init__(self,
                  in_features: int,
@@ -126,6 +134,8 @@ class NeuralImplicitFlow(eqx.Module):
                  num_resnet_blocks: int = 2,
                  num_layers_per_block: int = 2,
                  omega_0: float = 30.0,
+                 concatenate_context: bool = False,
+                 embedding_dim: int | None = None,
                  *,
                  key: jr.PRNGKey):
 
@@ -135,6 +145,14 @@ class NeuralImplicitFlow(eqx.Module):
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
         keys = jr.split(key, num_layers)
+
+        self.concatenate_context = concatenate_context
+        self.embedding_dim = embedding_dim
+
+        self.context_params = jnp.zeros(shape=(embedding_dim, ))
+
+        if concatenate_context and embedding_dim is not None:
+            in_features += embedding_dim
 
         # First layer
         self.first_layer = SineLayer(in_features=in_features,
@@ -167,6 +185,12 @@ class NeuralImplicitFlow(eqx.Module):
                                           key=keys[-1])
 
     def __call__(self, x):
+
+        if self.concatenate_context and self.embedding_dim is not None:
+            x = jnp.concatenate(
+                (x, jnp.resize(self.context_params, (self.embedding_dim, ))),
+                axis=-1)
+
         x = self.first_layer(x)
 
         for block in self.resnet_blocks:
@@ -179,6 +203,48 @@ class NeuralImplicitFlow(eqx.Module):
         x = self.output_layer(x)
 
         return x
+
+
+###############################################################################
+class MLPContext(eqx.Module):
+
+    mlp: eqx.Module
+    # Context
+    concatenate_context: bool
+    embedding_dim: int
+    context_params: jax.Array
+
+    def __init__(self,
+                 in_features: int,
+                 hidden_features: int,
+                 hidden_layers: int,
+                 out_features: int,
+                 concatenate_context: bool = False,
+                 embedding_dim: int | None = None,
+                 *,
+                 key: jr.PRNGKey):
+
+        self.concatenate_context = concatenate_context
+        self.embedding_dim = embedding_dim
+
+        self.context_params = jnp.zeros(shape=(embedding_dim, ))
+
+        if concatenate_context and embedding_dim is not None:
+            in_features += embedding_dim
+
+        self.mlp = eqx.nn.MLP(in_size=in_features,
+                              out_size=out_features,
+                              width_size=hidden_features,
+                              depth=hidden_layers,
+                              key=key)
+
+    def __call__(self, x):
+        if self.concatenate_context and self.embedding_dim is not None:
+            x = jnp.concatenate(
+                (x, jnp.resize(self.context_params, (self.embedding_dim, ))),
+                axis=-1)
+
+        return self.mlp(x)
 
 
 ###############################################################################

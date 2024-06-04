@@ -8,8 +8,6 @@ from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
 from metatopia.utils import verbose_print, tree_l2_norm, tree_mean
 
 
-
-
 class MAMLState(AbstractMetaLearnerState):
     params: PyTree
     static: PyTree
@@ -18,13 +16,6 @@ class MAMLState(AbstractMetaLearnerState):
 
 
 class MAML(AbstractMetaLearner):
-
-    def initialise_learner_state(self, key):
-        params, static = eqx.partition(self.model, eqx.is_array)
-        return MAMLState(params=params,
-                         static=static,
-                         opt_state=self.meta_opt.init(params),
-                         n_steps=jnp.array(0))
 
     def single_task_loss_and_grad(self, params, static, sample, inner_steps):
         """
@@ -65,23 +56,26 @@ class MAML(AbstractMetaLearner):
 
         return meta_loss, meta_grad, metrics
 
-    def get_update_fn(self, static_state):
+    def initialise_learner_state(self, *, key):
+        params, static = eqx.partition(self.model, eqx.is_array)
+        return MAMLState(params=params,
+                         static=static,
+                         opt_state=self.meta_opt.init(params),
+                         n_steps=jnp.array(0))
+
+    def get_update_fn(self, static_state, learner_cfg, task_generator_fn):
 
         def update_fn(carry, _):
             dynamic_state, key = carry
             meta_state = eqx.combine(static_state, dynamic_state)
-
-            # Split the key
             key, subkey = jr.split(key, 2)
-
-            # Generate a batch of tasks
-            batch = self.task_generator_fn(
-                batch_size=self.learner_cfg.batch_size, key=subkey)
+            batch = task_generator_fn(batch_size=learner_cfg.batch_size,
+                                      key=subkey)
 
             # Get current meta loss and gradients
             meta_loss, meta_grad, metrics = self.multi_task_loss_and_grad(
                 meta_state.params, meta_state.static, batch,
-                self.learner_cfg.inner_steps)
+                learner_cfg.inner_steps)
 
             # Calculate the update
             updates, meta_opt_state = self.meta_opt.update(
@@ -93,7 +87,7 @@ class MAML(AbstractMetaLearner):
             # Evaluates to True if log_every_n is not 0 or None
             if self.log_every_n:
                 verbose_print(meta_state.n_steps, meta_loss,
-                              self.learner_cfg.outer_steps, self.log_every_n)
+                              learner_cfg.outer_steps, self.log_every_n)
 
             new_state = MAMLState(params=meta_params,
                                   static=meta_state.static,

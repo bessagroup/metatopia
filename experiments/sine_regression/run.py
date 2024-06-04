@@ -16,7 +16,7 @@ import time
 
 jax.config.update("jax_enable_x64", True)
 
-from metatopia.learners import VRReptile, Reptile, MAML, learn
+from metatopia.learners import learn
 
 ###############################################################################
 # Loss functions - these are all specific to the sinusoidal regression task.
@@ -52,8 +52,8 @@ if __name__ == "__main__":
         )
 
     learner_cfg = default_learner_cfg()
-    key = jr.PRNGKey(0)
 
+    key = jr.PRNGKey(0)
     model = mtp.models.get_simple_mlp_model(key=key)
 
     inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
@@ -62,35 +62,29 @@ if __name__ == "__main__":
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
     params, static = eqx.partition(model, eqx.is_array)
 
-    learner_name = "MAML"
+    learner_name = "Reptile"
     learner_algo = mtp.learners.get_learner_by_name(learner_name)
-
-    verbose = False
-
-    if not verbose:
-        mtp.logger.setLevel("ERROR")
 
     learner = learner_algo(model=model,
                            inner_loss_fn=inner_loss,
                            outer_loss_fn=outer_loss,
                            inner_opt=inner_opt,
                            meta_opt=meta_opt,
-                           task_generator_fn=task_generator_fn,
-                           learner_cfg=learner_cfg,
                            log_every_n=1000)
 
     mtp.logger.info(
         f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
     )
     t0 = time.time()
-    meta_model, meta_losses, metrics = learn(learner, key)
+    meta_model, meta_losses, metrics = eqx.filter_jit(learn)(
+        learner=learner,
+        learner_cfg=learner_cfg,
+        task_generator_fn=task_generator_fn,
+        key=key)
     meta_params, static = eqx.partition(meta_model, eqx.is_array)
 
     t1 = time.time()
     elapsed = t1 - t0
-
-    if not verbose:
-        mtp.logger.setLevel("INFO")
 
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
@@ -133,9 +127,6 @@ if __name__ == "__main__":
     mtp.logger.info(f"Meta-learner average loss: {avg_loss_meta.mean():.4f}")
     mtp.logger.info(
         f"Standard learner average loss: {avg_loss_std.mean():.4f}")
-
-    # Visualize the results
-    n_plots = 2
 
     plot_sinusoid_validation(
         X,

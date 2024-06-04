@@ -50,7 +50,6 @@ def main(cfg: DictConfig) -> None:
     model_key, train_key, val_key = jr.split(key, 3)
 
     # 2. Define the neural reparameterisation model
-    # NOTE: NIF model performs better than SIREN due to skip connections
     nif = mtp.models.get_nif_model(in_features=2,
                                    hidden_features=256,
                                    out_features=1,
@@ -74,7 +73,7 @@ def main(cfg: DictConfig) -> None:
 
     # 3. Set up a pseudorandom task generator and sample preprocessor
     task_generator_fn = mtp.task_generation.get_2D_problem_generator_fn(
-        domain_shape=domain_shape, p_edge=10.0, min_distance=10, target_vf=0.6)
+        domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=None)
 
     def preprocess_sample(sample) -> mtp.Problem:
         """
@@ -83,7 +82,6 @@ def main(cfg: DictConfig) -> None:
         inner step.
         """
         ref_design = jnp.ones(domain_shape) * sample.target_vf
-        # design_model(coords, sample)
         reference_compliance = solver(ref_design, sample)
         get_leaf = lambda t: t.reference_compliance
         return eqx.tree_at(get_leaf,
@@ -117,8 +115,6 @@ def main(cfg: DictConfig) -> None:
                            outer_loss_fn=outer_loss,
                            inner_opt=inner_opt,
                            meta_opt=meta_opt,
-                           task_generator_fn=task_generator_fn,
-                           learner_cfg=learner_cfg,
                            preprocess_sample_fn=preprocess_sample,
                            log_every_n=learner_cfg.outer_steps // 10)
 
@@ -132,8 +128,8 @@ def main(cfg: DictConfig) -> None:
                          f"batch_size of {learner_cfg.batch_size}."))
 
         t0 = time.time()
-        meta_model, meta_losses, metrics = eqx.filter_jit(learn)(learner,
-                                                                 train_key)
+        meta_model, meta_losses, metrics = eqx.filter_jit(learn)(
+            learner, learner_cfg, task_generator_fn, key=train_key)
 
         elapsed = time.time() - t0
 

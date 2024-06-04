@@ -13,7 +13,7 @@ learner:
   inner_lr: 1e-4
   outer_lr: 1e-5
   inner_steps: 10
-  outer_steps: 1_000
+  outer_steps: 5_00
 
 experiment:
   train: True

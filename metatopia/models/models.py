@@ -44,6 +44,9 @@ class SineLayer(eqx.Module):
 class Siren(eqx.Module):
     layers: List
     omega_0: float
+    concatenate_context: bool
+    embedding_dim: int
+    context_params: jax.Array
 
     def __init__(self,
                  in_features: int,
@@ -52,11 +55,20 @@ class Siren(eqx.Module):
                  out_features: int,
                  outermost_linear: bool = False,
                  omega_0: float = 30.0,
+                 concatenate_context: bool = False,
+                 embedding_dim: int | None = None,
                  *,
                  key: jr.PRNGKey):
 
-        # Store the omega_0 value
         self.omega_0 = omega_0
+        self.concatenate_context = concatenate_context
+        self.embedding_dim = embedding_dim
+
+        self.context_params = jnp.zeros(shape=(embedding_dim, ))
+
+        if concatenate_context and embedding_dim is not None:
+            in_features += embedding_dim
+
         # First layer
         keys = jr.split(key, hidden_layers + 2)
         self.layers = []
@@ -90,6 +102,11 @@ class Siren(eqx.Module):
                           key=keys[-1]))
 
     def __call__(self, x):
+        if self.concatenate_context and self.embedding_dim is not None:
+            x = jnp.concatenate(
+                (x, jnp.resize(self.context_params, (self.embedding_dim, ))),
+                axis=-1)
+
         for layer in self.layers[:-1]:
             x = layer(x)  # Note: Activations are already included
         return self.layers[-1](x)

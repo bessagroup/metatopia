@@ -45,14 +45,14 @@ def plot_meta_losses(meta_losses, window_size=10):
               xminorlocator=xminorlocator)
 
     fig.format(xlabel='Outer loop iteration', ylabel='Meta-loss')
-    fig.legend(loc='t', ncols=2, center=True, frame=False)
+    fig.legend(loc='b', ncols=2, center=True, frame=False)
 
     plt.show()
 
 
 def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
     cycle = plt.Cycle('Dark2')
-    fig = plt.figure(share=False, journal='nat1')
+    fig = plt.figure(share=False)
     ax = fig.subplots()
 
     if n_plots is None:
@@ -83,8 +83,8 @@ def plot_compliance_comparison(meta_results, standard_results, n_plots=None):
         frame=False,
         labels=['Meta', 'Standard'],
         handles=[
-            Line2D([0], [0], c='k', lw=2),
-            Line2D([0], [0], c='k', ls='--', lw=1.5)
+            Line2D([0], [0], c='gray', lw=2),
+            Line2D([0], [0], c='gray', ls='--', lw=1.5)
         ],
     )
 

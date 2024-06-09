@@ -50,14 +50,20 @@ def main(cfg: DictConfig) -> None:
     model_key, train_key, val_key = jr.split(key, 3)
 
     # 2. Define the neural reparameterisation model
-    nif = mtp.models.get_nif_model(in_features=2,
-                                   hidden_features=256,
-                                   out_features=1,
-                                   omega_0=200.0,
-                                   num_resnet_blocks=2,
-                                   num_layers_per_block=2,
-                                   outermost_linear=True,
-                                   key=model_key)
+    embedding_dim = None
+
+    nif = mtp.models.get_nif_model(
+        in_features=2,
+        hidden_features=256,
+        out_features=1,
+        omega_0=200.0,
+        num_resnet_blocks=2,
+        num_layers_per_block=2,
+        outermost_linear=True,
+        concatenate_context=False,
+        embedding_dim=embedding_dim,
+        key=model_key,
+    )
 
     domain_shape = (to_cfg.Ny, to_cfg.Nx)
 
@@ -72,8 +78,10 @@ def main(cfg: DictConfig) -> None:
                                           boost_factor=10.0)
 
     # 3. Set up a pseudorandom task generator and sample preprocessor
-    task_generator_fn = mtp.task_generation.get_2D_problem_generator_fn(
-        domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=None)
+    # task_generator_fn = mtp.task_generation.get_2D_problem_generator_fn(
+    #     domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=0.1)
+    
+    task_generator_fn = mtp.task_generation.get_2D_mock_problem_generator_fn(domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=0.1)
 
     def preprocess_sample(sample) -> mtp.Problem:
         """
@@ -93,11 +101,12 @@ def main(cfg: DictConfig) -> None:
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
     coords = mtpu.get_grid_coords(domain_shape)
 
-    def inner_loss(model, sample):
-        input = coords
-        rho = model(input, sample)
+    def inner_loss(params, static, sample):
+        model = eqx.combine(params, static)
+        rho = model(coords, sample)
         compliance = solver(rho, sample)
-        loss = compliance / sample.reference_compliance
+        loss = compliance
+        # / sample.reference_compliance
         volume = jnp.mean(rho)
         results = mtp.TopOptResult(compliance=compliance, volume=volume)
 
@@ -107,8 +116,8 @@ def main(cfg: DictConfig) -> None:
 
     # 5a. Set up the meta-learner and train!
     algo_name = cfg.experiment.algorithm
-
     learner_algo = mtp.learners.get_learner_by_name(algo_name)
+    log_every_n = learner_cfg.outer_steps // 10
 
     learner = learner_algo(model=design_model,
                            inner_loss_fn=inner_loss,
@@ -116,7 +125,7 @@ def main(cfg: DictConfig) -> None:
                            inner_opt=inner_opt,
                            meta_opt=meta_opt,
                            preprocess_sample_fn=preprocess_sample,
-                           log_every_n=learner_cfg.outer_steps // 10)
+                           log_every_n=1)
 
     ####################################################################
     # Training

@@ -103,10 +103,11 @@ class AbstractMetaLearner(eqx.Module):
         init_carry = (params, opt_state)
 
         (adapted_params, _), (inner_losses,
-                              metrics) = jax.lax.scan(scan_fn,
-                                                      init_carry,
-                                                      None,
-                                                      length=inner_steps)
+                              metrics) = eqxi.scan(scan_fn,
+                                                   init_carry,
+                                                   None,
+                                                   length=inner_steps,
+                                                   kind='checkpointed')
 
         final_loss, final_metrics = self.inner_loss_fn(adapted_params, static,
                                                        sample)
@@ -143,8 +144,8 @@ class AbstractMetaLearner(eqx.Module):
         tasks. Typically used with the adapt method to evaluate the meta
         loss on adapted params.
         """
-        return eqx.filter_vmap(self.evaluate_single_task)(params, static,
-                                                          batch)
+        return eqx.filter_vmap(self.evaluate_single_task,
+                               in_axes=(0, None, 0))(params, static, batch)
 
     @abstractmethod
     def initialise_learner_state(self, learner_cfg, *, key):
@@ -179,11 +180,12 @@ def learn(learner: AbstractMetaLearner, learner_cfg: mtp.LearnerConfig,
                                       task_generator_fn=task_generator_fn)
 
     (dynamic_final_state,
-     key), (meta_losses,
-            metrics) = jax.lax.scan(update_fn,
-                                    init=(dynamic_init_state, data_key),
-                                    xs=None,
-                                    length=learner_cfg.outer_steps)
+     key), (meta_losses, metrics) = eqxi.scan(update_fn,
+                                              init=(dynamic_init_state,
+                                                    data_key),
+                                              xs=None,
+                                              length=learner_cfg.outer_steps,
+                                              kind='checkpointed')
 
     # Calculate the final metrics
     final_meta_losses, final_metrics = update_fn((dynamic_final_state, key),
@@ -196,8 +198,3 @@ def learn(learner: AbstractMetaLearner, learner_cfg: mtp.LearnerConfig,
     learned_model = eqx.combine(final_state.params, final_state.static)
 
     return learned_model, meta_losses, metrics
-
-
-# How can we improve the learn function? It would make sense to isolate the
-# meta model from the dataset. Learner_cfg should also be just passed as an
-# argument. The function should be more general and not tied to the

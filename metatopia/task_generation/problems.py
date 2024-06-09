@@ -104,7 +104,6 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
                                  p_edge,
                                  min_distance,
                                  key=key)
-    
 
     # One xy support, two x or y support, and one load
     xy_nodes = sampled_nodes[0, :]
@@ -148,7 +147,7 @@ def generate_random_2D_problem(domain_shape: Tuple[int, int], p_edge: float,
                    x_or_y_nodes=x_or_y_nodes,
                    load_nodes=load_nodes,
                    load_angles=load_angles,
-                   target_vf=target_vf, 
+                   target_vf=target_vf,
                    sampled_nodes=sampled_nodes)
 
 
@@ -192,6 +191,8 @@ def get_2D_mock_problem_generator_fn(domain_shape: Tuple[int, int],
     def generator_fn(batch_size: int, *, key: jr.PRNGKey):
         # Randomly draw one of the keys based on the input key
         random_int = jr.randint(key, (), 0, n_tasks)
+        
+        jax.debug.print("Fixed key: {x}", x=fixed_keys[random_int])
 
         # Make the whole batch the same task
         train_batch = single_generator(batch_size, key=fixed_keys[random_int])

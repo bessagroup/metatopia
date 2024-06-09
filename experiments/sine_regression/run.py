@@ -49,23 +49,22 @@ if __name__ == "__main__":
             outer_lr=1e-3,
             inner_steps=10,
             outer_steps=5_000,
-            batch_size=10,
+            batch_size=25,
         )
 
     learner_cfg = default_learner_cfg()
 
+    validation_batch_size = 1_000
+    validation_steps = learner_cfg.inner_steps
+
     key = jr.PRNGKey(0)
-    in_size = 1
-    out_size = 1
-    width_size = 40
-    depth = 2
+    key, val_key = jr.split(key)
 
-    embedding_dim = 10
-
-    model = mtp.models.MLPContext(in_features=in_size,
-                                  out_features=out_size,
-                                  hidden_features=width_size,
-                                  hidden_layers=depth,
+    embedding_dim = 4
+    model = mtp.models.MLPContext(in_features=1,
+                                  out_features=1,
+                                  hidden_features=40,
+                                  hidden_layers=2,
                                   concatenate_context=True,
                                   embedding_dim=embedding_dim,
                                   key=jr.PRNGKey(0))
@@ -74,7 +73,6 @@ if __name__ == "__main__":
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     task_generator_fn = partial(generate_sin_tasks, num_points=10)
-    params, static = eqx.partition(model, eqx.is_array)
 
     learner_name = "CAVIA"
     learner_algo = mtp.learners.get_learner_by_name(learner_name)
@@ -96,7 +94,6 @@ if __name__ == "__main__":
         learner_cfg=learner_cfg,
         task_generator_fn=task_generator_fn,
         key=key)
-    meta_params, static = eqx.partition(meta_model, eqx.is_array)
 
     t1 = time.time()
     elapsed = t1 - t0
@@ -106,38 +103,41 @@ if __name__ == "__main__":
     # Validation
     plot_meta_losses(meta_losses)
 
-    validation_batch_size = 100
-    val_key = jr.PRNGKey(1)
-    validation_steps = learner_cfg.inner_steps
-
     # Note - for out of distribution tasks, we can use the exponentials
     data, labels, amp, phase = generate_sinusoids(validation_batch_size,
                                                   10,
                                                   key=key)
     validation_batch = (data, labels)
 
-    adapted_meta_params, loss_history, _ = learner.adapt(
-        meta_params, static, validation_batch, validation_steps)
-    adapted_init_params, loss_history, _ = learner.adapt(
-        params, static, validation_batch, validation_steps)
+    if learner_name == "CAVIA":
+        context_filter, shared_filter = learner.get_tree_filters()
 
-    adapted_meta_model = eqx.combine(adapted_meta_params, static)
-    adapted_std_model = eqx.combine(adapted_init_params, static)
+        context_params, context_static = eqx.partition(meta_model,
+                                                       context_filter)
 
-    def apply_model(params, static, X):
-        model = eqx.combine(params, static)
-        return jax.vmap(model)(X)
+        context_params_init, context_static_init = eqx.partition(
+            model, context_filter)
 
-    X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
-    Ys = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_meta_params,
-                                                        static, X)
-    Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
-                                                         static, X)
+        adapted_params_meta, loss_history, _ = learner.adapt(
+            context_params, context_static, validation_batch, validation_steps)
 
-    avg_loss_meta = learner.evaluate(adapted_meta_params, static,
-                                     validation_batch)
-    avg_loss_std = learner.evaluate(adapted_init_params, static,
-                                    validation_batch)
+        adapted_params_init, loss_history, _ = learner.adapt(
+            context_params_init, context_static_init, validation_batch,
+            validation_steps)
+
+        @partial(jax.vmap, in_axes=(0, None, None))
+        def apply_model(params, static, X):
+            model = eqx.combine(params, static)
+            return jax.vmap(model)(X)
+
+        X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
+        Ys0 = apply_model(adapted_params_init, context_static_init, X)
+        Ys = apply_model(adapted_params_meta, context_static, X)
+
+        avg_loss_meta = learner.evaluate(adapted_params_meta, context_static,
+                                         validation_batch)
+        avg_loss_std = learner.evaluate(adapted_params_init,
+                                        context_static_init, validation_batch)
 
     mtp.logger.info(f"Meta-learner average loss: {avg_loss_meta.mean():.4f}")
     mtp.logger.info(
@@ -151,6 +151,6 @@ if __name__ == "__main__":
         phase,
         data,
         labels,
-        n_plots=3,
+        n_plots=5,
         algo_name=learner_name,
     )

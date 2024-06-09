@@ -11,9 +11,9 @@ topopt:
 learner:
   batch_size: 1
   inner_lr: 1e-4
-  outer_lr: 1e-5
-  inner_steps: 10
-  outer_steps: 5_00
+  outer_lr: 1e-6
+  inner_steps: 5
+  outer_steps: 100
 
 experiment:
   train: True

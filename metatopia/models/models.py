@@ -149,7 +149,10 @@ class NeuralImplicitFlow(eqx.Module):
         self.concatenate_context = concatenate_context
         self.embedding_dim = embedding_dim
 
-        self.context_params = jnp.zeros(shape=(embedding_dim, ))
+        if embedding_dim is not None:
+            self.context_params = jnp.zeros(shape=(embedding_dim, ))
+        else:
+            self.context_params = None
 
         if concatenate_context and embedding_dim is not None:
             in_features += embedding_dim
@@ -187,9 +190,13 @@ class NeuralImplicitFlow(eqx.Module):
     def __call__(self, x):
 
         if self.concatenate_context and self.embedding_dim is not None:
+
             x = jnp.concatenate(
                 (x, jnp.resize(self.context_params, (self.embedding_dim, ))),
                 axis=-1)
+
+            # For SIREN, we clip the input to [-1, 1]
+            x = jnp.clip(x, -1.0, 1.0)
 
         x = self.first_layer(x)
 
@@ -316,9 +323,17 @@ def get_siren_model(in_features: int, hidden_features: int, hidden_layers: int,
     return init_siren(model, key=key)
 
 
-def get_nif_model(in_features: int, hidden_features: int, out_features: int,
-                  num_resnet_blocks: int, num_layers_per_block: int,
-                  outermost_linear: bool, omega_0: float, *, key: jr.PRNGKey):
+def get_nif_model(in_features: int,
+                  hidden_features: int,
+                  out_features: int,
+                  num_resnet_blocks: int,
+                  num_layers_per_block: int,
+                  outermost_linear: bool,
+                  omega_0: float,
+                  concatenate_context=False,
+                  embedding_dim=None,
+                  *,
+                  key: jr.PRNGKey):
 
     # Split the key
     model = NeuralImplicitFlow(in_features=in_features,
@@ -328,6 +343,8 @@ def get_nif_model(in_features: int, hidden_features: int, out_features: int,
                                num_layers_per_block=num_layers_per_block,
                                outermost_linear=outermost_linear,
                                omega_0=omega_0,
+                               concatenate_context=concatenate_context,
+                               embedding_dim=embedding_dim,
                                key=key)
 
     # NOTE: This will return the initialized model
@@ -363,6 +380,7 @@ class DesignModel(eqx.Module):
 
     def __call__(self, input, sample):
         rho = jax.vmap(self.base_model)(input)
+
         rho_boosted = rho * self.boost_factor
         filtered = self.apply_filters(rho_boosted, sample)
         return filtered.reshape(self.domain_shape)

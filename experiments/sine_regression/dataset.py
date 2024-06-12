@@ -9,43 +9,37 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as onp
 import matplotlib.pyplot as plt
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Dict, Callable
+import equinox as eqx
+from equinox import AbstractVar
+from abc import abstractmethod
+from functools import partial
 
 # Authorship and Credits
 # =============================================================================
 __author__ = 'Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)'
 __credits__ = ['Igor Kuszczak']
 __status__ = 'WIP'
+
 # =============================================================================
-#
 
 
-def generate_sinusoids(
-    batch_size: int,
-    num_points: int,
-    *,
-    key: jax.random.PRNGKey,
-) -> Tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+def generate_sinusoids(batch_size: int, num_points: int,
+                       key: jr.PRNGKey) -> Tuple[jax.Array, jax.Array]:
     """
     Return data generated from sinusoids with a random amplitude and phase
     y = A * sin(x + phase)
     """
     k1, k2, k3 = jr.split(key, 3)
-    dtype = jnp.float64
 
-    amp = jr.uniform(key=k1,
-                     shape=(batch_size, 1, 1),
-                     dtype=dtype,
-                     minval=0.1,
-                     maxval=5.0)
+    amp = jr.uniform(key=k1, shape=(batch_size, 1, 1), minval=0.1, maxval=5.0)
+
     phase = jr.uniform(key=k2,
                        shape=(batch_size, 1, 1),
-                       dtype=dtype,
-                       minval=0.1,
+                       minval=0.0,
                        maxval=jnp.pi)
     samples_x = jr.uniform(key=k3,
                            shape=(batch_size, num_points, 1),
-                           dtype=dtype,
                            minval=-5.0,
                            maxval=5.0)
 
@@ -53,10 +47,10 @@ def generate_sinusoids(
 
     return samples_x, samples_y, amp, phase
 
-
+@eqx.filter_jit
 def generate_sin_tasks(
-    batch_size: int, num_points: int, *, key: jax.random.PRNGKey
-) -> Tuple[Tuple[jax.Array, jax.Array], Tuple[jax.Array, jax.Array]]:
+        batch_size: int, num_points: int,
+        key: jax.random.PRNGKey) -> Dict[str, Tuple[jax.Array, jax.Array]]:
     """Generates random batches of sinusoidal tasks, dividing them into
     meta-train and meta-test sets of equal size
 
@@ -71,14 +65,53 @@ def generate_sin_tasks(
 
     Returns
     -------
-    Tuple[Tuple[jax.Array, jax.Array], Tuple[jax.Array, jax.Array]]
-        Two tuples, representing the meta-training and meta-testing 
-        batches, respectively.
+    Dict[str, Tuple[jax.Array, jax.Array]]
+        Dictionary with meta-training and meta-testing batches.
     """
-    x, y, _, _ = generate_sinusoids(batch_size, num_points * 2, key=key)
+    x, y, amp, phase = generate_sinusoids(batch_size, num_points * 2, key=key)
 
     # Split half-half for meta-train and meta-val
     meta_train_x, meta_test_x = jnp.split(x, 2, axis=1)
     meta_train_y, meta_test_y = jnp.split(y, 2, axis=1)
 
-    return (meta_train_x, meta_train_y), (meta_test_x, meta_test_y)
+    return {
+        'train': (meta_train_x, meta_train_y),
+        'test': (meta_test_x, meta_test_y),
+        'amp': amp,
+        'phase': phase
+    }
+
+
+class AbstractTaskIterator:
+    generator_fn: AbstractVar[Callable]
+    batch_size: AbstractVar[int]
+    key: AbstractVar[jr.PRNGKey]
+
+    def init_key(self, seed: int) -> None:
+        return jr.PRNGKey(seed)
+
+    def __iter__(self) -> 'AbstractTaskIterator':
+        return self
+
+    def __next__(self):
+        self.key, subkey = jr.split(self.key)
+        return self.generator_fn(self.batch_size, key=subkey)
+
+
+class SinTaskIterator(AbstractTaskIterator):
+    batch_size: int
+    key: jr.PRNGKey
+    generator_fn: Callable
+
+    def __init__(self, batch_size: int, num_points: int, seed: int):
+        self.batch_size = batch_size
+        self.key = jr.PRNGKey(seed)
+        self.generator_fn = partial(generate_sin_tasks, num_points=num_points)
+
+
+def sin_task_iterator(batch_size: int,
+                      num_points: int,
+                      seed=int) -> SinTaskIterator:
+    return SinTaskIterator(batch_size=batch_size,
+                           num_points=num_points,
+                           seed=seed)

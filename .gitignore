@@ -173,3 +173,8 @@ outputs/
 *.pdf
 *.png
 *.svg
+*.jpg
+
+# NVIDIA 
+*.nsys-rep
+*.sqlite

@@ -4,19 +4,18 @@ import numpy as np
 from matplotlib.lines import Line2D
 
 
-def plot_sinusoid_validation(X,
-                             Ys,
-                             Ys0,
-                             amp,
-                             phase,
-                             data,
-                             labels,
-                             n_plots=2,
-                             algo_name="MAML"):
+def plot_sinusoid_validation(X, Ys, Ys0, batch, n_plots=2, algo_name="MAML"):
+
     cycle = pplt.Cycle('Dark2')
 
     fig = pplt.figure(share=True)
     axs = fig.subplots(ncols=n_plots)
+
+    amp, phase = batch['amp'], batch['phase']
+
+    # Note - this is a little bit hacky - for validation batch, there should
+    # be no split between train and test
+    data, labels = batch['train']
 
     sines = lambda x, amp, phase: amp * np.sin(x + phase)
 
@@ -60,18 +59,6 @@ def plot_sinusoid_validation(X,
                           c='k',
                           linestyle='None'),
                ])
-
-    #         ax.legend(
-    #         loc='t',
-    #         ncols=2,
-    #         center=True,
-    #         frame=False,
-    #         labels=['Meta', 'Standard'],
-    #         handles=[
-    #             Line2D([0], [0], c='k', lw=2),
-    #             Line2D([0], [0], c='k', ls='--', lw=1.5)
-    #         ],
-    #     )
 
     fig.canvas.draw()
     pplt.show()

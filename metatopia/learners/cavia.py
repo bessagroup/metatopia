@@ -76,7 +76,7 @@ class CAVIA(AbstractMetaLearner):
         # Context filters
         context_filter = jax.tree_util.tree_map(lambda _: False, self.model)
         context_filter = eqx.tree_at(
-            lambda tree: tree.base_model.context_params,
+            lambda tree: tree.context_params,
             context_filter,
             replace=True,
         )
@@ -84,7 +84,7 @@ class CAVIA(AbstractMetaLearner):
         # Shared param filters
         shared_filter = jax.tree_util.tree_map(eqx.is_array, self.model)
         shared_filter = eqx.tree_at(
-            lambda tree: tree.base_model.context_params,
+            lambda tree: tree.context_params,
             shared_filter,
             replace=False,
         )

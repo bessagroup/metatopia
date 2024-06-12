@@ -1,4 +1,4 @@
-from .base_learner import AbstractMetaLearner, learn
+from .base_learner import SimpleMetaModel, learn
 from .maml import MAML
 from .reptile import Reptile
 from .cavia import CAVIA

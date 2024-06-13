@@ -6,6 +6,7 @@ import metatopia as mtp
 #from metatopia import Problem
 import equinox as eqx
 import jax.numpy as jnp
+import os
 
 jax.config.update("jax_enable_x64", True)
 
@@ -202,6 +203,8 @@ def random_problem(width=64, height=64, target_vf=0.5,
 # ----------------------------------------------------------
 np.random.seed(0)
 Nx, Ny = 64, 64
+data_path = "dataset_10"
+os.makedirs(data_path, exist_ok=True)
 
 topopt_cfg = {
     "Nx": Nx,
@@ -226,7 +229,9 @@ key = jax.random.PRNGKey(0)
 
 key, key_problem = jax.random.split(key)
 
-for i in range(n_problems):
+#for i in range(n_problems):
+j = 0
+while j < n_problems:
     random_vf  = jax.random.uniform(key_problem, shape=(), 
                                     minval=vf_min, maxval=vf_max)
 
@@ -243,6 +248,13 @@ for i in range(n_problems):
         print("Compliance: ", problem.reference_compliance)
         #save the problem with PICKLE????
 
+        data = {'normals' : problem.normals, 
+                'forces' : problem.forces,
+                'target_vf' : problem.target_vf, 
+                'reference_compliance' : problem.reference_compliance}
+
+        np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
+        j += 1
 
     print(gray_value_compliance)
  

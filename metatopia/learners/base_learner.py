@@ -53,23 +53,23 @@ class SimpleMetaModel(AbstractMetaModel, strict=True):
         return self.model(x)
 
 
-class ContextMetaModel(AbstractMetaModel, strict=True):
-    """
-    A meta-model with additional functions which allow
-    """
+# class ContextMetaModel(AbstractMetaModel, strict=True):
+#     """
+#     A meta-model with additional functions which allow
+#     """
 
-    model: eqx.Module
-    context_filter: Callable
-    shared_filter: Callable
+#     model: eqx.Module
+#     context_filter: Callable
+#     shared_filter: Callable
 
-    def partition_context(self):
-        return eqx.partition(self, self.context_filter)
+#     def partition_context(self):
+#         return eqx.partition(self, self.context_filter)
 
-    def partition_shared(self):
-        return eqx.partition(self, self.shared_filter)
+#     def partition_shared(self):
+#         return eqx.partition(self, self.shared_filter)
 
-    def __call__(self, x):
-        return self.model(x)
+#     def __call__(self, x):
+#         return self.model(x)
 
 
 class AbstractMetaLearnerState(eqx.Module, strict=True):
@@ -83,7 +83,7 @@ class AbstractMetaLearnerState(eqx.Module, strict=True):
 
 
 class AbstractMetaLearner(eqx.Module, strict=True):
-    meta_model: AbstractVar[AbstractMetaModel]
+    model: AbstractVar[eqx.Module]
 
     inner_opt: AbstractVar[optax.GradientTransformation]
     meta_opt: AbstractVar[optax.GradientTransformation]
@@ -102,7 +102,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self, params, static, batch, steps
     ) -> Tuple[PyTree, jax.Array, PyTree]:
         """
-        Returns the adapted parameters, inner losses and metrics for given initial parameters.
+        Returns the adapted parameters, inner losses and metrics for
+        given initial parameters.
         """
 
     @abstractmethod
@@ -136,31 +137,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         )(adapted_params, static, batch["test"])
 
         return adapted_params, losses, metrics
-
-
-# class AbstractCompositeMetaLearner(eqx.Module, strict=True):
-#     """
-#     Composite meta-learner applies a specific update scheme, like CAVIA
-#     to the base meta-learner.
-#     """
-
-#     base_learner: AbstractVar[AbstractMetaLearner]
-
-#     @abstractmethod
-#     def update(
-#         self,
-#         state: AbstractMetaLearnerState,
-#         batch: Any,
-#         cfg: mtp.LearnerConfig,
-#     ):
-#         """
-#         Returns an updated meta learner state given the meta-batch.
-#         """
-#         pass
-
-
-# def CAVIA(AbstractCompositeMetaLearner):
-#     def up
 
 
 def learn(

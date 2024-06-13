@@ -40,48 +40,71 @@ def outer_loss(params, static, sample):
 
 if __name__ == "__main__":
 
-    def default_learner_cfg():
-        # Same as in https://arxiv.org/abs/1703.03400
-        return mtp.LearnerConfig(
-            inner_lr=1e-2,
-            outer_lr=1e-3,
-            inner_steps=10,
-            outer_steps=5_000,
-            batch_size=25,
-        )
-
-    learner_cfg = default_learner_cfg()
+    # 1. Define the learner configuration
+    learner_cfg = mtp.LearnerConfig(
+        inner_lr=1e-2,
+        outer_lr=1e-3,
+        inner_steps=10,
+        outer_steps=10_000,
+        batch_size=25,
+    )
 
     validation_batch_size = 1_000
     validation_steps = learner_cfg.inner_steps
 
-    key = jr.PRNGKey(1)
-    key, val_key = jr.split(key)
+    # 2. Define the dataset iterators for training and validation
+    train_task_iterator_fn = partial(
+        sin_task_iterator, num_points=10, split_train_test=True
+    )
+    val_task_iterator_fn = partial(
+        sin_task_iterator, num_points=10, split_train_test=False
+    )
 
+    # 3. Define the optimizers
+    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
+    meta_opt = optax.adam(learner_cfg.outer_lr)
+
+    # 4. Define the prediction model
     model = eqx.nn.MLP(
         in_size=1, out_size=1, width_size=40, depth=2, key=jr.PRNGKey(0)
     )
 
-    meta_model = mtp.learners.SimpleMetaModel(model=model)
+    # 5. Define the filters used to distinguish shared and context params
 
-    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
-    meta_opt = optax.adam(learner_cfg.outer_lr)
+    last_layer = lambda m: m.layers[-1]
 
-    train_task_iterator_fn = partial(
-        sin_task_iterator, num_points=10, split_train_test=True
+    context_filter = jax.tree_util.tree_map(lambda _: False, model)
+    context_filter = eqx.tree_at(
+        last_layer,
+        context_filter,
+        replace=True,
     )
 
-    mtp.logger.info(
-        f"Starting a MAML training loop with {learner_cfg.outer_steps} outer"
-        f"and {learner_cfg.inner_steps} inner steps."
+    shared_filter = jax.tree_util.tree_map(eqx.is_array, model)
+    shared_filter = eqx.tree_at(
+        last_layer,
+        shared_filter,
+        replace=False,
     )
 
-    learner = mtp.learners.MAML(
-        meta_model=meta_model,
+    base_learner = mtp.learners.MAML(
+        model=model,
         inner_opt=inner_opt,
         meta_opt=meta_opt,
         inner_loss_fn=inner_loss,
         outer_loss_fn=outer_loss,
+    )
+
+    learner = mtp.learners.CAVIA(
+        base_learner=base_learner,
+        model=model,
+        context_filter=context_filter,
+        shared_filter=shared_filter,
+    )
+
+    mtp.logger.info(
+        f"Starting {learner.name} training loop with {learner_cfg.outer_steps} outer "
+        f"and {learner_cfg.inner_steps} inner steps."
     )
 
     t0 = time.time()
@@ -92,6 +115,7 @@ if __name__ == "__main__":
         task_iterator_fn=train_task_iterator_fn,
         seed=1,
     )
+
     t1 = time.time()
 
     elapsed = t1 - t0
@@ -99,30 +123,51 @@ if __name__ == "__main__":
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     # Validation
-    val_task_iterator_fn = partial(
-        sin_task_iterator, num_points=10, split_train_test=False
-    )
 
     validation_batch = next(
         val_task_iterator_fn(batch_size=validation_batch_size, seed=1)
     )
 
-    params, static = learned_meta_model.partition()
-    params_init, static_init = meta_model.partition()
+    if learner.name == "CAVIA":
+        context_params, context_static = eqx.partition(
+            learned_meta_model, context_filter
+        )
 
-    adapted_params, losses_meta, metrics = learner.adapt_and_evaluate(
-        params,
-        static,
-        validation_batch,
-        validation_steps,
-    )
+        context_params_init, context_static_init = eqx.partition(
+            model, context_filter
+        )
 
-    adapted_params_init, losses_std, metrics = learner.adapt_and_evaluate(
-        params_init,
-        static_init,
-        validation_batch,
-        validation_steps,
-    )
+        adapted_params, losses_meta, metrics = learner.adapt_and_evaluate(
+            context_params,
+            context_static,
+            validation_batch,
+            validation_steps,
+        )
+
+        adapted_params_init, losses_std, metrics = learner.adapt_and_evaluate(
+            context_params_init,
+            context_static_init,
+            validation_batch,
+            validation_steps,
+        )
+
+    else:
+        params, static = eqx.partition(learned_meta_model, eqx.is_array)
+        params_init, static_init = eqx.partition(model, eqx.is_array)
+
+        adapted_params, losses_meta, _ = learner.adapt_and_evaluate(
+            params,
+            static,
+            validation_batch,
+            validation_steps,
+        )
+
+        adapted_params_init, losses_std, _ = learner.adapt_and_evaluate(
+            params_init,
+            static_init,
+            validation_batch,
+            validation_steps,
+        )
 
     @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):
@@ -130,22 +175,23 @@ if __name__ == "__main__":
         return jax.vmap(model)(X)
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
-    Ys0 = apply_model(adapted_params_init, static_init, X)
-    Ys = apply_model(adapted_params, static, X)
 
-    mtp.logger.info(
-        f"Loss with meta-learned init: {jnp.mean(losses_meta):.4f}"
-    )
-    mtp.logger.info(f"Loss with random init: {jnp.mean(losses_std):.4f}")
+    if learner.name == "CAVIA":
+        Ys0 = apply_model(adapted_params_init, context_static_init, X)
+        Ys = apply_model(adapted_params, context_static, X)
+    else:
+        Ys0 = apply_model(adapted_params_init, static_init, X)
+        Ys = apply_model(adapted_params, static, X)
+
+    mean_std_loss = jnp.mean(losses_std)
+    mean_meta_loss = jnp.mean(losses_meta)
+
+    mtp.logger.info(f"{'Validation loss (standard):':<30}{mean_std_loss:.4f}")
+    mtp.logger.info(f"{'Validation loss (meta):':<30}{mean_meta_loss:.4f}")
 
     # Plots
     plot_meta_losses(meta_losses)
 
     plot_sinusoid_validation(
-        X,
-        Ys,
-        Ys0,
-        validation_batch,
-        n_plots=5,
-        algo_name="MAML",
+        X, Ys, Ys0, validation_batch, n_plots=4, algo_name="MAML"
     )

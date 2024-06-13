@@ -13,7 +13,6 @@ from metatopia.utils import append_final_results
 from .base_learner import (
     AbstractMetaLearner,
     AbstractMetaLearnerState,
-    SimpleMetaModel,
 )
 
 
@@ -24,7 +23,8 @@ class MAMLState(AbstractMetaLearnerState):
 
 
 class MAML(AbstractMetaLearner):
-    meta_model: SimpleMetaModel
+    name: str = "MAML"
+    model: eqx.Module
     inner_opt: optax.GradientTransformation
     meta_opt: optax.GradientTransformation
     inner_loss_fn: Callable
@@ -32,13 +32,13 @@ class MAML(AbstractMetaLearner):
 
     def __init__(
         self,
-        meta_model: SimpleMetaModel,
+        model: eqx.Module,
         inner_opt: optax.GradientTransformation,
         meta_opt: optax.GradientTransformation,
         inner_loss_fn: Callable,
         outer_loss_fn: Callable,
     ):
-        self.meta_model = meta_model
+        self.model = model
 
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
@@ -50,7 +50,7 @@ class MAML(AbstractMetaLearner):
         """
         Returns the initial state for the meta-learner.
         """
-        params, static = self.meta_model.partition()
+        params, static = eqx.partition(self.model, eqx.is_array)
 
         return MAMLState(
             params=params, static=static, opt_state=self.meta_opt.init(params)

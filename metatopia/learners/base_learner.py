@@ -124,8 +124,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self,
         params: PyTree,
         static: PyTree,
-        train_batch: Any,
-        test_batch: Any,
+        batch: Any,
         steps: int,
     ) -> Tuple[PyTree, jax.Array, PyTree]:
         """
@@ -133,13 +132,11 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         based on the inner loss function and evaluates the outer loss function
         on all tasks in the batch.
         """
-        adapted_params, _, metrics = self.adapt(
-            params, static, train_batch, steps
-        )
+        adapted_params, *_ = self.adapt(params, static, batch["train"], steps)
 
         losses, metrics = eqx.filter_vmap(
             self.outer_loss_fn, in_axes=(0, None, 0)
-        )(params, static, test_batch)
+        )(adapted_params, static, batch["test"])
 
         return adapted_params, losses, metrics
 

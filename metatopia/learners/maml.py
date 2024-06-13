@@ -41,10 +41,11 @@ class MAML(AbstractMetaLearner):
         inner_loss_fn: Callable,
         outer_loss_fn: Callable,
     ):
-
         self.meta_model = meta_model
+
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
+
         self.inner_loss_fn = inner_loss_fn
         self.outer_loss_fn = outer_loss_fn
 
@@ -58,54 +59,11 @@ class MAML(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
-    # def adapt_single_task(
-    #     self, params: PyTree, static: PyTree, sample: Any, steps: int
-    # ) -> Tuple[PyTree, jnp.ndarray, PyTree]:
-    #     """
-    #     This function adapts the meta_model parameters based on a single task
-    #     using the inner optimizer. It iteratively applies gradient
-    #     updates to the meta_model parameters for a number of steps defined by
-    #     inner_steps.
-    #     """
-    #     # Initialise the inner optimiser and preprocess the sample
-    #     opt_state = self.inner_opt.init(params)
-
-    #     def scan_fn(carry, _):
-    #         params, opt_state = carry
-
-    #         (loss, metrics), grads = jax.value_and_grad(
-    #             self.inner_loss_fn, has_aux=True
-    #         )(params, static, sample)
-
-    #         updates, opt_state = self.inner_opt.update(grads, opt_state)
-    #         params = eqx.apply_updates(params, updates)
-
-    #         # Loss and aux are accumulated
-    #         return (params, opt_state), (loss, metrics)
-
-    #     (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
-    #         scan_fn,
-    #         (params, opt_state),
-    #         None,
-    #         length=steps,
-    #         kind="checkpointed",
-    #     )
-
-    #     final_loss, final_metrics = self.inner_loss_fn(
-    #         adapted_params, static, sample
-    #     )
-
-    #     inner_losses = append_final_results(inner_losses, final_loss)
-    #     metrics = append_final_results(metrics, final_metrics)
-
-    #     return adapted_params, inner_losses, metrics
-
     def adapt(
         self, params: PyTree, static: PyTree, batch: Any, steps: int
     ) -> Tuple[PyTree, jax.Array, PyTree]:
 
         def single_task(params, static, sample, steps):
-
             def scan_fn(carry, _):
                 params, opt_state = carry
 
@@ -118,7 +76,6 @@ class MAML(AbstractMetaLearner):
                 params = eqx.apply_updates(params, updates)
 
                 return (params, opt_state), (loss, metrics)
-            
 
             opt_state = self.inner_opt.init(params)
 
@@ -129,6 +86,12 @@ class MAML(AbstractMetaLearner):
                 length=steps,
                 kind="checkpointed",
             )
+
+            final_loss, final_metrics = self.inner_loss_fn(
+                adapted_params, static, sample
+            )
+            inner_losses = append_final_results(inner_losses, final_loss)
+            metrics = append_final_results(metrics, final_metrics)
 
             return adapted_params, inner_losses, metrics
 
@@ -141,11 +104,11 @@ class MAML(AbstractMetaLearner):
         Returns an updated meta learner state given the meta-batch.
         """
 
-        def multi_task_loss(params, static, batch_train, batch_test, steps):
-
+        def multi_task_loss(params, static, batch, steps):
             _, losses, metrics = self.adapt_and_evaluate(
-                params, static, batch_train, batch_test, steps
+                params, static, batch, steps
             )
+
             return jnp.mean(losses), metrics
 
         (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
@@ -153,11 +116,13 @@ class MAML(AbstractMetaLearner):
         )(
             state.params,
             state.static,
-            batch["train"],
-            batch["test"],
+            batch,
             cfg.inner_steps,
         )
-        meta_grad = tree_mean(meta_grad, axis=0)
+
+        # meta_grad_norm = tree_l2_norm(meta_grad)
+        # jax.debug.print("Meta-grad norm: {x}", x=meta_grad_norm)
+        # meta_grad = tree_mean(meta_grad, axis=0)
 
         # Calculate the update
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)

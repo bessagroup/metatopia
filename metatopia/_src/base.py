@@ -1,10 +1,12 @@
 """
 Base class definitions.
 """
-from typing import NamedTuple, Tuple, Callable
+from typing import Callable, NamedTuple
+
 import equinox as eqx
 import jax
 import jax.random as jr
+
 
 # There are three types of configs pertaining to topology optimisation,
 # dataset generation, and the meta-learning algorithm

@@ -1,15 +1,12 @@
 import equinox as eqx
-import jax.random as jr
-import jax.numpy as jnp
-import jax.tree_util as jtu
-from jaxtyping import PyTree
 import jax
+import jax.numpy as jnp
+import jax.random as jr
+from jaxtyping import PyTree
 
-from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
-from .maml import MAML
-import metatopia as mtp
+from metatopia.utils import tree_mean, verbose_print
 
-from metatopia.utils import verbose_print, tree_l2_norm, tree_mean
+from .base_learner import AbstractMetaLearner
 
 
 class CAVIAState(eqx.Module):

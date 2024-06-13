@@ -1,12 +1,11 @@
-import equinox as eqx
-import jax.random as jr
-import jax.numpy as jnp
-import jax
-
-from functools import reduce
 import math
+from functools import reduce
+from typing import Callable, List, Tuple
 
-from typing import List, Callable, Tuple
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import jax.random as jr
 
 
 ###############################################################################

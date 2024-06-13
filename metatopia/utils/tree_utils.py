@@ -1,7 +1,9 @@
+import operator
+
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
-import operator
+
 
 # Copied from jax_opt
 

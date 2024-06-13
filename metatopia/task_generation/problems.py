@@ -1,12 +1,12 @@
+from functools import partial
+from typing import Tuple
+
+import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax.tree_util as jtu
-import jax
-import numpy as np
-from typing import NamedTuple, Tuple
-import equinox as eqx
-from functools import partial
+
 from metatopia import Problem
+
 
 ###############################################################################
 # Example problem factory

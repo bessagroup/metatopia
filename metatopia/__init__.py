@@ -1,13 +1,14 @@
 from metatopia.__version__ import __version__
 from metatopia._src.base import (
-    Problem,
-    TopOptResult,
-    TopOptConfig,
     DatasetConfig,
     LearnerConfig,
+    Problem,
     TaskGenerator,
+    TopOptConfig,
+    TopOptResult,
 )
 from metatopia._src.logger import logger
+
 
 try:
     import jax
@@ -18,5 +19,4 @@ except ImportError:
     logger.error("JAX not found. Please install JAX to use Metatopia.")
 
 # Import the core modules
-from metatopia import (task_generation, filters, solver, models, utils,
-                       learners)
+from metatopia import filters, learners, models, solver, task_generation, utils

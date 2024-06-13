@@ -4,21 +4,18 @@ Module description
 
 # Modules
 # =============================================================================
+from abc import abstractmethod
+from typing import Any, Callable, Tuple
+
 import equinox as eqx
-import equinox.internal as eqxi
-import jax.numpy as jnp
-import jax.tree_util as jtu
-import jax.random as jr
 import jax
-from jax import Array
-from functools import partial
-from jaxtyping import PyTree
-from typing import Callable, Any, Tuple
+import jax.numpy as jnp
+import optax
 from equinox import AbstractVar
+from jaxtyping import PyTree
 
 import metatopia as mtp
-from abc import abstractmethod
-import optax
+
 
 # Authorship and Credits
 # =============================================================================

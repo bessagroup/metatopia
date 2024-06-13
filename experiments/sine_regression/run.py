@@ -1,21 +1,20 @@
+import time
+from functools import partial
+
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax
-from functools import partial
 import metatopia as mtp
-from abc import abstractmethod
-
 import optax
-
+from dataset import sin_task_iterator
+from metatopia.learners import learn
 from metatopia.utils import plot_meta_losses
 from plot import plot_sinusoid_validation
-from dataset import sin_task_iterator
-import time
+
 
 jax.config.update("jax_enable_x64", True)
 
-from metatopia.learners import learn
 
 ###############################################################################
 # Loss functions - these are all specific to the sinusoidal regression task.
@@ -73,7 +72,8 @@ if __name__ == "__main__":
     )
 
     mtp.logger.info(
-        f"Starting a MAML training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
+        f"Starting a MAML training loop with {learner_cfg.outer_steps} outer"
+        f"and {learner_cfg.inner_steps} inner steps."
     )
 
     learner = mtp.learners.MAML(

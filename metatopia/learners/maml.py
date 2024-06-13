@@ -1,23 +1,20 @@
-import equinox as eqx
-import jax.random as jr
-import jax.numpy as jnp
-import jax.tree_util as jtu
-from jaxtyping import PyTree
 from typing import Any, Callable, Tuple
+
+import equinox as eqx
+import equinox.internal as eqxi
 import jax
+import jax.numpy as jnp
 import optax
+from jaxtyping import PyTree
+
+import metatopia as mtp
+from metatopia.utils import append_final_results
+
 from .base_learner import (
     AbstractMetaLearner,
     AbstractMetaLearnerState,
     SimpleMetaModel,
-    AbstractMetaModel,
 )
-from metatopia.utils import verbose_print, tree_l2_norm, tree_mean
-from equinox import AbstractVar
-from metatopia.utils import append_final_results
-import equinox.internal as eqxi
-import metatopia as mtp
-from functools import partial
 
 
 class MAMLState(AbstractMetaLearnerState):
@@ -120,14 +117,7 @@ class MAML(AbstractMetaLearner):
             cfg.inner_steps,
         )
 
-        # meta_grad_norm = tree_l2_norm(meta_grad)
-        # jax.debug.print("Meta-grad norm: {x}", x=meta_grad_norm)
-        # meta_grad = tree_mean(meta_grad, axis=0)
-
-        # Calculate the update
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
-
-        # Apply the update
         params = eqx.apply_updates(state.params, updates)
 
         new_state = MAMLState(
@@ -135,55 +125,3 @@ class MAML(AbstractMetaLearner):
         )
 
         return new_state, meta_loss, metrics
-
-        # meta_loss, meta_grad, metrics = self.multi_task_loss_and_grad(
-        #     state.params, state.static, batch, cfg.inner_steps
-        # )
-
-        # # Calculate the update
-        # updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
-
-        # # Apply the update
-        # params = eqx.apply_updates(state.params, updates)
-
-        # new_state = MAMLState(
-        #     params=params, static=state.static, opt_state=opt_state
-        # )
-
-        # return new_state, meta_loss, metrics
-
-    # def single_task_loss_and_grad(self, params, static, sample, steps):
-    #     """
-    #     Adapt the meta-learner to a single task and evaluate the loss and gradient
-    #     on a test sample. This is used in MAML-like algorithms.
-    #     """
-
-    #     def task_rollout_and_eval(params):
-    #         adapted_params, _, logs = self.adapt_single_task(
-    #             params, static, sample["train"], steps
-    #         )
-
-    #         meta_loss, metrics = self.evaluate_single_task(
-    #             adapted_params, static, sample["test"]
-    #         )
-
-    #         return meta_loss, metrics
-
-    #     (meta_loss, metrics), meta_grad = jax.value_and_grad(
-    #         task_rollout_and_eval, has_aux=True
-    #     )(params)
-
-    #     return meta_loss, meta_grad, metrics
-
-    # def multi_task_loss_and_grad(self, params, static, batch, steps):
-    #     """
-    #     Evaluates the meta-learner loss and gradient on a batch of tasks.
-    #     """
-    #     meta_losses, meta_grads, metrics = eqx.filter_vmap(
-    #         self.single_task_loss_and_grad, in_axes=(None, None, 0, None)
-    #     )(params, static, batch, steps)
-
-    #     meta_loss = jnp.mean(meta_losses, axis=0)
-    #     meta_grad = tree_mean(meta_grads, axis=0)
-
-    #     return meta_loss, meta_grad, metrics

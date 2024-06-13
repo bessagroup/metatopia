@@ -1,7 +1,7 @@
+import jax
 import nvidia.dali.fn as fn
 from nvidia.dali.plugin.jax import data_iterator
 
-import jax
 
 print(f"JAX running on {jax.default_backend()}")
 
@@ -28,8 +28,8 @@ iterator = iterator_fn(batch_size=8, seed=0)
 
 batch = next(iterator)
 
-from matplotlib import gridspec
 import matplotlib.pyplot as plt
+from matplotlib import gridspec
 
 
 def show_image(images):

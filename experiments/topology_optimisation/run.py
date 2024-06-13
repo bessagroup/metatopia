@@ -1,19 +1,19 @@
+import os
+import time
+from functools import partial
+
 import equinox as eqx
+import hydra
+import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax
-
 import metatopia as mtp
 import metatopia.utils as mtpu
-from metatopia.filters import get_hoyer_filter, get_cone_filter
-from metatopia.learners import learn
 import optax
-from functools import partial
-import os
-import hydra
+from metatopia.filters import get_cone_filter, get_hoyer_filter
+from metatopia.learners import learn
 from omegaconf import DictConfig, OmegaConf
 
-import time
 
 jax.config.update("jax_enable_x64", True)
 
@@ -203,7 +203,7 @@ def main(cfg: DictConfig) -> None:
     ####################################################################
     # Validation
     ####################################################################
-    mtp.logger.info(f"Starting validation.")
+    mtp.logger.info("Starting validation.")
     t0 = time.time()
 
     # Make a new task generator
@@ -268,7 +268,7 @@ def main(cfg: DictConfig) -> None:
                                     standard_results,
                                     n_plots=n_plots)
 
-    mtp.logger.info(f"Done.")
+    mtp.logger.info("Done.")
 
 
 if __name__ == "__main__":

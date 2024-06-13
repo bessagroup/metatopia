@@ -1,10 +1,10 @@
-import jax.numpy as jnp
-from typing import Callable, Tuple
-import metatopia as mtp
-import jax.lax as lax
+from typing import Tuple
+
 import jax
-from functools import wraps
+import jax.numpy as jnp
 from jax.experimental import io_callback
+
+import metatopia as mtp
 
 
 def get_grid_coords(shape: Tuple[int, int]) -> jax.Array:

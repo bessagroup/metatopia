@@ -1,10 +1,10 @@
-import jax.numpy as jnp
-import numpy as np
 import cvxopt
 import cvxopt.cholmod
 import jax
+import jax.numpy as jnp
+import numpy as np
 
-from metatopia import TopOptConfig, Problem
+from metatopia import TopOptConfig
 
 
 def get_stiffness_matrix(young, poisson):

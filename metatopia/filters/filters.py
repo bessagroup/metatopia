@@ -1,11 +1,10 @@
-from functools import partial
+from typing import Tuple
+
 import jax
 import jax.numpy as jnp
-import numpy as np
-
 import jax.scipy.signal as jsps
+import numpy as np
 import optimistix as optx
-from typing import Tuple
 
 
 # This wrapper allows for dynamically configuring the filters

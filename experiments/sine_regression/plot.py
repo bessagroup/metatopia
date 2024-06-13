@@ -1,6 +1,5 @@
-import proplot as pplt
 import numpy as np
-
+import proplot as pplt
 from matplotlib.lines import Line2D
 
 

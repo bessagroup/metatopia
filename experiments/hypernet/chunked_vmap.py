@@ -1,8 +1,10 @@
+import time
+
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import equinox as eqx
-import time
+
 
 jax.config.update("jax_enable_x64", True)
 

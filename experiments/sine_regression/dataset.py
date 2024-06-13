@@ -4,16 +4,15 @@ Dataset utilities
 
 # Modules
 # =============================================================================
+from functools import partial
+from typing import Callable, Dict, Tuple
+
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import numpy as onp
-import matplotlib.pyplot as plt
-from typing import Optional, Tuple, Dict, Callable
-import equinox as eqx
 from equinox import AbstractVar
-from abc import abstractmethod
-from functools import partial
+
 
 # Authorship and Credits
 # =============================================================================

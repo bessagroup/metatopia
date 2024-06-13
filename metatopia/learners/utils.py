@@ -1,4 +1,4 @@
-from metatopia.learners import MAML, Reptile, CAVIA
+from metatopia.learners import CAVIA, MAML, Reptile
 
 
 def get_learner_by_name(learner_name):

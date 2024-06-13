@@ -1,12 +1,13 @@
 import equinox as eqx
-from jaxtyping import PyTree
-import jax.random as jr
-import jax.numpy as jnp
 import jax
-from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
-from metatopia.utils import (tree_mean, tree_add_scalar_mul, verbose_print,
-                             tree_l2_norm)
+import jax.numpy as jnp
+import jax.random as jr
 import jax.tree_util as jtu
+from jaxtyping import PyTree
+
+from metatopia.utils import tree_add_scalar_mul, tree_mean, verbose_print
+
+from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
 
 
 class ReptileState(AbstractMetaLearnerState):

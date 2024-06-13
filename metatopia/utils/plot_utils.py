@@ -1,10 +1,7 @@
+import jax.numpy as jnp
 import numpy as np
 import proplot as plt
-
 from matplotlib.lines import Line2D
-
-import metatopia as mtp
-import jax.numpy as jnp
 
 
 def plot_meta_losses(meta_losses, window_size=10):

@@ -133,8 +133,10 @@ if __name__ == "__main__":
     Ys0 = apply_model(adapted_params_init, static_init, X)
     Ys = apply_model(adapted_params, static, X)
 
-    mtp.logger.info(f"Loss with meta-learned init: {jnp.mean(losses_std):.4f}")
-    mtp.logger.info(f"Loss with random init: {jnp.mean(losses_meta):.4f}")
+    mtp.logger.info(
+        f"Loss with meta-learned init: {jnp.mean(losses_meta):.4f}"
+    )
+    mtp.logger.info(f"Loss with random init: {jnp.mean(losses_std):.4f}")
 
     # Plots
     plot_meta_losses(meta_losses)

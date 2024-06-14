@@ -45,7 +45,7 @@ if __name__ == "__main__":
         inner_lr=1e-2,
         outer_lr=1e-3,
         inner_steps=10,
-        outer_steps=10_000,
+        outer_steps=5_000,
         batch_size=25,
     )
 
@@ -65,28 +65,37 @@ if __name__ == "__main__":
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     # 4. Define the prediction model
-    model = eqx.nn.MLP(
-        in_size=1, out_size=1, width_size=40, depth=2, key=jr.PRNGKey(0)
+    # model = eqx.nn.MLP(
+    #     in_size=1, out_size=1, width_size=40, depth=2, key=jr.PRNGKey(0)
+    # )
+
+    model = mtp.models.MLPContext(
+        in_features=1,
+        hidden_features=40,
+        hidden_layers=2,
+        out_features=1,
+        concatenate_context=True,
+        embedding_dim=4,
+        key=jr.PRNGKey(0),
     )
 
-    # 5. Define the filters used to distinguish shared and context params
+    def get_context_filters_by_name(name: "str"):
+        name_to_where = {
+            "ANIL": lambda m: m.layers[-1],
+            "CAVIA": lambda m: m.context_params,
+            "INIT": None,
+        }
 
-    last_layer = lambda m: m.layers[-1]
+        where = name_to_where[name]
+        context_filter = mtp.learners.create_filter_spec(model, where)
+        shared_filter = mtp.learners.create_filter_spec(
+            model, where, inverse=True
+        )
+        return shared_filter, context_filter
 
-    context_filter = jax.tree_util.tree_map(lambda _: False, model)
-    context_filter = eqx.tree_at(
-        last_layer,
-        context_filter,
-        replace=True,
-    )
+    shared_filter, context_filter = get_context_filters_by_name("INIT")
 
-    shared_filter = jax.tree_util.tree_map(eqx.is_array, model)
-    shared_filter = eqx.tree_at(
-        last_layer,
-        shared_filter,
-        replace=False,
-    )
-
+    # 5. Define the base meta-learner
     base_learner = mtp.learners.MAML(
         model=model,
         inner_opt=inner_opt,
@@ -95,11 +104,10 @@ if __name__ == "__main__":
         outer_loss_fn=outer_loss,
     )
 
-    learner = mtp.learners.CAVIA(
+    learner = mtp.learners.ContextMetaLearner(
         base_learner=base_learner,
-        model=model,
-        context_filter=context_filter,
         shared_filter=shared_filter,
+        context_filter=context_filter,
     )
 
     mtp.logger.info(
@@ -117,57 +125,35 @@ if __name__ == "__main__":
     )
 
     t1 = time.time()
-
     elapsed = t1 - t0
-
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     # Validation
-
     validation_batch = next(
         val_task_iterator_fn(batch_size=validation_batch_size, seed=1)
     )
 
-    if learner.name == "CAVIA":
-        context_params, context_static = eqx.partition(
-            learned_meta_model, context_filter
-        )
+    context_params, context_static = eqx.partition(
+        learned_meta_model, context_filter
+    )
 
-        context_params_init, context_static_init = eqx.partition(
-            model, context_filter
-        )
+    context_params_init, context_static_init = eqx.partition(
+        model, context_filter
+    )
 
-        adapted_params, losses_meta, metrics = learner.adapt_and_evaluate(
-            context_params,
-            context_static,
-            validation_batch,
-            validation_steps,
-        )
+    adapted_params, losses_meta, metrics = learner.adapt_and_evaluate(
+        context_params,
+        context_static,
+        validation_batch,
+        validation_steps,
+    )
 
-        adapted_params_init, losses_std, metrics = learner.adapt_and_evaluate(
-            context_params_init,
-            context_static_init,
-            validation_batch,
-            validation_steps,
-        )
-
-    else:
-        params, static = eqx.partition(learned_meta_model, eqx.is_array)
-        params_init, static_init = eqx.partition(model, eqx.is_array)
-
-        adapted_params, losses_meta, _ = learner.adapt_and_evaluate(
-            params,
-            static,
-            validation_batch,
-            validation_steps,
-        )
-
-        adapted_params_init, losses_std, _ = learner.adapt_and_evaluate(
-            params_init,
-            static_init,
-            validation_batch,
-            validation_steps,
-        )
+    adapted_params_init, losses_std, metrics = learner.adapt_and_evaluate(
+        context_params_init,
+        context_static_init,
+        validation_batch,
+        validation_steps,
+    )
 
     @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):
@@ -176,12 +162,8 @@ if __name__ == "__main__":
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
-    if learner.name == "CAVIA":
-        Ys0 = apply_model(adapted_params_init, context_static_init, X)
-        Ys = apply_model(adapted_params, context_static, X)
-    else:
-        Ys0 = apply_model(adapted_params_init, static_init, X)
-        Ys = apply_model(adapted_params, static, X)
+    Ys0 = apply_model(adapted_params_init, context_static_init, X)
+    Ys = apply_model(adapted_params, context_static, X)
 
     mean_std_loss = jnp.mean(losses_std)
     mean_meta_loss = jnp.mean(losses_meta)
@@ -193,5 +175,5 @@ if __name__ == "__main__":
     plot_meta_losses(meta_losses)
 
     plot_sinusoid_validation(
-        X, Ys, Ys0, validation_batch, n_plots=4, algo_name="MAML"
+        X, Ys, Ys0, validation_batch, n_plots=4, algo_name=learner.name
     )

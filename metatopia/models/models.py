@@ -215,9 +215,9 @@ class NeuralImplicitFlow(eqx.Module):
 class MLPContext(eqx.Module):
 
     mlp: eqx.Module
-    # Context
     concatenate_context: bool
     embedding_dim: int
+    
     context_params: jax.Array
 
     def __init__(self,

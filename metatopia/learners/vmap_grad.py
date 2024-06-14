@@ -1,20 +1,26 @@
-import jax
-import jax.numpy as jnp
+from typing import Callable
+
+import equinox as eqx
 import jax.random as jr
-
-
-def f(x):
-    sins = jnp.sin(x)
-    return jnp.mean(sins)
+import jax.tree_util as jtu
 
 
 key = jr.PRNGKey(0)
-x = jr.normal(key=key, shape=(1000, 2))
+model = eqx.nn.MLP(1, 2, 3, 4, key=key)
+where = lambda m: m.layers[-1]
+inverse = False
 
-f_vmap = jax.vmap(f)
-reduced_f_vmap = 
 
-value, grad = jax.value_and_grad(f_vmap)(x)
+def create_filter_spec(model: eqx.Module, where: Callable, inverse: bool):
+    if not inverse:
+        base_filter = jtu.tree_map(lambda _: False, model)
+        filter_spec = eqx.tree_at(where, base_filter, replace=True)
+    else:
+        base_filter = jtu.tree_map(eqx.is_array, model)
+        filter_spec = eqx.tree_at(where, base_filter, replace=False)
 
-print("Value:", value)
-print("Gradient:", grad)
+    return filter_spec
+
+
+context_filter = create_filter_spec(model, where, inverse)
+

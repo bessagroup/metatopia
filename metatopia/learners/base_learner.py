@@ -22,56 +22,9 @@ import metatopia as mtp
 __author__ = "Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)"
 __credits__ = ["Igor Kuszczak"]
 __status__ = "WIP"
+
+
 # =============================================================================
-
-
-class AbstractMetaModel(eqx.Module, strict=True):
-    """
-    Meta model consists of a base model, inner and outer loss functions, and
-    optionally, filter functions which are used to partition the model into
-    context (task-specific) and shared (meta) parameters.
-    """
-
-    model: AbstractVar[eqx.Module]
-
-    def __call__(self, x):
-        return self.model(x)
-
-
-class SimpleMetaModel(AbstractMetaModel, strict=True):
-    """
-    A simple meta-model that does not require any filter functions.
-    """
-
-    model: eqx.Module
-    partition_filter: Callable = eqx.is_array
-
-    def partition(self):
-        return eqx.partition(self, self.partition_filter)
-
-    def __call__(self, x):
-        return self.model(x)
-
-
-# class ContextMetaModel(AbstractMetaModel, strict=True):
-#     """
-#     A meta-model with additional functions which allow
-#     """
-
-#     model: eqx.Module
-#     context_filter: Callable
-#     shared_filter: Callable
-
-#     def partition_context(self):
-#         return eqx.partition(self, self.context_filter)
-
-#     def partition_shared(self):
-#         return eqx.partition(self, self.shared_filter)
-
-#     def __call__(self, x):
-#         return self.model(x)
-
-
 class AbstractMetaLearnerState(eqx.Module, strict=True):
     """
     Base class for the state of a meta-learner.
@@ -90,6 +43,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
     inner_loss_fn: AbstractVar[Callable]
     outer_loss_fn: AbstractVar[Callable]
+
+    name: AbstractVar[str]
 
     @abstractmethod
     def init_state(self) -> AbstractMetaLearnerState:
@@ -137,6 +92,61 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         )(adapted_params, static, batch["test"])
 
         return adapted_params, losses, metrics
+
+
+class AbstractContextMetaLearner(eqx.Module, strict=True):
+    base_learner: AbstractVar[AbstractMetaLearner]
+    shared_filter: AbstractVar[Callable]
+    context_filter: AbstractVar[Callable]
+    
+    name: AbstractVar[str]
+
+    @property
+    def model(self):
+        return self.base_learner.model
+
+    @property
+    def inner_loss_fn(self):
+        return self.base_learner.inner_loss_fn
+
+    @property
+    def outer_loss_fn(self):
+        return self.base_learner.outer_loss_fn
+
+    @property
+    def meta_opt(self):
+        return self.base_learner.meta_opt
+
+    @property
+    def inner_opt(self):
+        return self.base_learner.inner_opt
+
+    @property
+    def adapt_and_evaluate(self):
+        return self.base_learner.adapt_and_evaluate
+
+    @abstractmethod
+    def init_state(self):
+        """
+        Returns the initial state for the meta-learner.
+        """
+        pass
+
+    @abstractmethod
+    def adapt(
+        self, params: PyTree, static: PyTree, batch: Any, steps: int
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+
+        pass
+
+    @abstractmethod
+    def update(
+        self,
+        state: AbstractMetaLearnerState,
+        batch: Any,
+        cfg: mtp.LearnerConfig,
+    ):
+        pass
 
 
 def learn(

@@ -52,3 +52,4 @@ def tree_mean(tree, axis=0):
 
 def tree_std(tree, axis=0):
     return jax.tree_util.tree_map(lambda g: g.std(axis=axis), tree)
+

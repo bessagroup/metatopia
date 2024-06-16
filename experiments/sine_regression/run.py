@@ -44,7 +44,7 @@ if __name__ == "__main__":
     learner_cfg = mtp.LearnerConfig(
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=10,
+        inner_steps=1,
         outer_steps=5_000,
         batch_size=25,
     )
@@ -54,14 +54,14 @@ if __name__ == "__main__":
 
     # 2. Define the dataset iterators for training and validation
     train_task_iterator_fn = partial(
-        sin_task_iterator, num_points=10, split_train_test=False
+        sin_task_iterator, num_points=10, split_train_test=True
     )
     val_task_iterator_fn = partial(
         sin_task_iterator, num_points=10, split_train_test=False
     )
 
     # 3. Define the optimizers
-    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
+    inner_opt = optax.sgd(learner_cfg.inner_lr)
     meta_opt = optax.adam(learner_cfg.outer_lr)
 
     # 4. Define the prediction model
@@ -79,7 +79,7 @@ if __name__ == "__main__":
         key=jr.PRNGKey(0),
     )
 
-    def get_context_filters_by_name(name: "str"):
+    def get_context_filters_by_name(name: str):
         name_to_where_fn = {
             "ANIL": lambda m: m.layers[-1],
             "CAVIA": lambda m: m.context_params,
@@ -92,7 +92,7 @@ if __name__ == "__main__":
         )
         return shared_filter, context_filter
 
-    def get_learner_by_name(name: "str"):
+    def get_learner_by_name(name: str):
         name_to_learner_class = {
             "MAML": mtp.learners.MAML,
             "Reptile": mtp.learners.Reptile,

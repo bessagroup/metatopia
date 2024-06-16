@@ -83,8 +83,7 @@ class MAML(AbstractMetaLearner):
             (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
                 scan_fn,
                 (params, opt_state),
-                None,
-                length=steps,
+                jnp.arange(steps)
             )
 
             final_loss, final_metrics = self.inner_loss_fn(
@@ -99,11 +98,7 @@ class MAML(AbstractMetaLearner):
             params, static, batch, steps
         )
 
-    def update(self, state: MAMLState, batch: Any, cfg: mtp.LearnerConfig):
-        """
-        Returns an updated meta learner state given the meta-batch.
-        """
-
+    def meta_loss_and_grad(self, params, static, batch, steps):
         def multi_task_loss(params, static, batch, steps):
             _, losses, metrics = self.adapt_and_evaluate(
                 params, static, batch, steps
@@ -111,9 +106,15 @@ class MAML(AbstractMetaLearner):
 
             return jnp.mean(losses), metrics
 
-        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
-            multi_task_loss, has_aux=True
-        )(
+        return eqx.filter_value_and_grad(multi_task_loss, has_aux=True)(
+            params, static, batch, steps
+        )
+
+    def update(self, state: MAMLState, batch: Any, cfg: mtp.LearnerConfig):
+        """
+        Returns an updated meta learner state given the meta-batch.
+        """
+        (meta_loss, metrics), meta_grad = self.meta_loss_and_grad(
             state.params,
             state.static,
             batch,

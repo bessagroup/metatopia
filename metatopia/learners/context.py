@@ -40,6 +40,13 @@ class ContextMetaLearner(AbstractContextMetaLearner):
     context_filter: PyTree
     name: str = "ContextML"
 
+    def __post_init__(self):
+        if self.base_learner.name == "Reptile":
+            mtp.logger.warning(
+                "Reptile's update rule is incompatible with ContextML. "
+                "Use a MAML-like base learner to ensure efficient learning."
+            )
+
     def init_state(self):
         """
         Returns the initial state for the meta-learner.
@@ -58,6 +65,16 @@ class ContextMetaLearner(AbstractContextMetaLearner):
 
         return self.base_learner.adapt(params, static, batch, steps)
 
+    # def adapt_and_evaluate(self, params, static, batch, steps):
+    #     meta_model = eqx.combine(params, static)
+    #     context_params, context_static = eqx.partition(
+    #         meta_model, self.context_filter
+    #     )
+    #     adapted_params, losses, metrics = self.base_learner.adapt_and_evaluate(
+    #         context_params, context_static, batch, steps
+    #     )
+    #     return adapted_params, losses, metrics
+
     def update(
         self,
         state: ContextMetaLearnerState,
@@ -68,16 +85,14 @@ class ContextMetaLearner(AbstractContextMetaLearner):
         Returns an updated meta learner state given the meta-batch.
         """
 
-        # Params should be the first argument cause it's the one that will be updated
+        # [NOTE]: Only works for MAML for now
         def multi_task_loss(params, static, batch, steps):
-            # Extract the context parameters
-            meta_model = eqx.combine(params, static)
+            model = eqx.combine(params, static)
             context_params, context_static = eqx.partition(
-                meta_model, self.context_filter
+                model, self.context_filter
             )
-
             # Adapt only the context parameters
-            _, losses, metrics = self.base_learner.adapt_and_evaluate(
+            _, losses, metrics = self.adapt_and_evaluate(
                 context_params, context_static, batch, steps
             )
 

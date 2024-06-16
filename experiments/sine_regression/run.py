@@ -54,7 +54,7 @@ if __name__ == "__main__":
 
     # 2. Define the dataset iterators for training and validation
     train_task_iterator_fn = partial(
-        sin_task_iterator, num_points=10, split_train_test=True
+        sin_task_iterator, num_points=10, split_train_test=False
     )
     val_task_iterator_fn = partial(
         sin_task_iterator, num_points=10, split_train_test=False
@@ -80,23 +80,33 @@ if __name__ == "__main__":
     )
 
     def get_context_filters_by_name(name: "str"):
-        name_to_where = {
+        name_to_where_fn = {
             "ANIL": lambda m: m.layers[-1],
             "CAVIA": lambda m: m.context_params,
-            "INIT": None,
+            "vanilla": None,
         }
-
-        where = name_to_where[name]
+        where = name_to_where_fn[name]
         context_filter = mtp.learners.create_filter_spec(model, where)
         shared_filter = mtp.learners.create_filter_spec(
             model, where, inverse=True
         )
         return shared_filter, context_filter
 
-    shared_filter, context_filter = get_context_filters_by_name("INIT")
+    def get_learner_by_name(name: "str"):
+        name_to_learner_class = {
+            "MAML": mtp.learners.MAML,
+            "Reptile": mtp.learners.Reptile,
+        }
+        return name_to_learner_class[name]
+
+    learner_name = "MAML"
+    base_learner_class = get_learner_by_name(learner_name)
+
+    context_name = "CAVIA"
+    shared_filter, context_filter = get_context_filters_by_name(context_name)
 
     # 5. Define the base meta-learner
-    base_learner = mtp.learners.MAML(
+    base_learner = base_learner_class(
         model=model,
         inner_opt=inner_opt,
         meta_opt=meta_opt,
@@ -111,13 +121,15 @@ if __name__ == "__main__":
     )
 
     mtp.logger.info(
-        f"Starting {learner.name} training loop with {learner_cfg.outer_steps} outer "
+        f"Training {context_name} {base_learner.name} for "
+        f"{learner_cfg.outer_steps} outer "
         f"and {learner_cfg.inner_steps} inner steps."
     )
 
+    # 6. Training loop
     t0 = time.time()
 
-    learned_meta_model, meta_losses = learn(
+    learned_meta_model, meta_losses, metrics = learn(
         learner=learner,
         cfg=learner_cfg,
         task_iterator_fn=train_task_iterator_fn,
@@ -128,7 +140,7 @@ if __name__ == "__main__":
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
-    # Validation
+    # 7. Validation batch
     validation_batch = next(
         val_task_iterator_fn(batch_size=validation_batch_size, seed=1)
     )
@@ -173,7 +185,6 @@ if __name__ == "__main__":
 
     # Plots
     plot_meta_losses(meta_losses)
-
     plot_sinusoid_validation(
         X, Ys, Ys0, validation_batch, n_plots=4, algo_name=learner.name
     )

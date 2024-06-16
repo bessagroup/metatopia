@@ -72,30 +72,33 @@ def main(cfg: DictConfig) -> None:
         get_hoyer_filter(),
     ]
 
-    design_model = mtp.models.DesignModel(base_model=nif,
-                                          domain_shape=domain_shape,
-                                          filters=filters,
-                                          boost_factor=10.0)
+    design_model = mtp.models.DesignModel(
+        base_model=nif,
+        domain_shape=domain_shape,
+        filters=filters,
+        boost_factor=10.0,
+    )
 
     # 3. Set up a pseudorandom task generator and sample preprocessor
     # task_generator_fn = mtp.task_generation.get_2D_problem_generator_fn(
     #     domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=0.1)
-    
-    task_generator_fn = mtp.task_generation.get_2D_mock_problem_generator_fn(domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=0.1)
+
+    task_generator_fn = mtp.task_generation.get_2D_mock_problem_generator_fn(
+        domain_shape=domain_shape, p_edge=10.0, min_distance=16, target_vf=0.1
+    )
 
     def preprocess_sample(sample) -> mtp.Problem:
         """
-        This function calculates the reference compliance for a given sample, 
+        This function calculates the reference compliance for a given sample,
         which is passed to the loss function to avoid recalculating it at every
         inner step.
         """
         ref_design = jnp.ones(domain_shape) * sample.target_vf
         reference_compliance = solver(ref_design, sample)
         get_leaf = lambda t: t.reference_compliance
-        return eqx.tree_at(get_leaf,
-                           sample,
-                           reference_compliance,
-                           is_leaf=lambda x: x is None)
+        return eqx.tree_at(
+            get_leaf, sample, reference_compliance, is_leaf=lambda x: x is None
+        )
 
     # 4. Set up the solver and deifne the loss function
     solver = mtp.solver.setup_solver_cvxopt(to_cfg)
@@ -119,48 +122,60 @@ def main(cfg: DictConfig) -> None:
     learner_algo = mtp.learners.get_learner_by_name(algo_name)
     log_every_n = learner_cfg.outer_steps // 10
 
-    learner = learner_algo(model=design_model,
-                           inner_loss_fn=inner_loss,
-                           outer_loss_fn=outer_loss,
-                           inner_opt=inner_opt,
-                           meta_opt=meta_opt,
-                           preprocess_sample_fn=preprocess_sample,
-                           log_every_n=1)
+    learner = learner_algo(
+        model=design_model,
+        inner_loss_fn=inner_loss,
+        outer_loss_fn=outer_loss,
+        inner_opt=inner_opt,
+        meta_opt=meta_opt,
+        preprocess_sample_fn=preprocess_sample,
+        log_every_n=1,
+    )
 
     ####################################################################
     # Training
     ####################################################################
     def train():
-        mtp.logger.info((f"Starting a {algo_name} meta-training loop with "
-                         f"{learner_cfg.outer_steps} outer "
-                         f"and {learner_cfg.inner_steps} inner steps, "
-                         f"batch_size of {learner_cfg.batch_size}."))
+        mtp.logger.info(
+            (
+                f"Starting a {algo_name} meta-training loop with "
+                f"{learner_cfg.outer_steps} outer "
+                f"and {learner_cfg.inner_steps} inner steps, "
+                f"batch_size of {learner_cfg.batch_size}."
+            )
+        )
 
         t0 = time.time()
         meta_model, meta_losses, metrics = eqx.filter_jit(learn)(
-            learner, learner_cfg, task_generator_fn, key=train_key)
+            learner, learner_cfg, task_generator_fn, key=train_key
+        )
 
         elapsed = time.time() - t0
 
         mtp.logger.info(f"Meta-training completed in {elapsed:.3f} seconds.")
 
         if learner_cfg.outer_steps > 0:
-            mtp.logger.info("Time per outer step: "
-                            f"{elapsed/learner_cfg.outer_steps:.3f} seconds.")
+            mtp.logger.info(
+                "Time per outer step: "
+                f"{elapsed/learner_cfg.outer_steps:.3f} seconds."
+            )
 
         return learner, meta_model, meta_losses, metrics
 
     def serialise(learner, meta_model, standard_model, meta_losses):
 
-        output_dir = hydra.core.hydra_config.HydraConfig.get(
-        ).runtime.output_dir
+        output_dir = (
+            hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+        )
 
         mtp.logger.info(
-            f"Saving trained models in {os.path.abspath(output_dir)}.")
+            f"Saving trained models in {os.path.abspath(output_dir)}."
+        )
 
         # 6a. Save the trained models
-        eqx.tree_serialise_leaves(f"{output_dir}/standard_model.eqx",
-                                  standard_model)
+        eqx.tree_serialise_leaves(
+            f"{output_dir}/standard_model.eqx", standard_model
+        )
 
         eqx.tree_serialise_leaves(f"{output_dir}/meta_model.eqx", meta_model)
 
@@ -218,28 +233,33 @@ def main(cfg: DictConfig) -> None:
         validation_steps = learner_cfg.inner_steps
 
     # Get new (in-distribution) designs and adapt them
-    validation_batch, _ = task_generator_fn(batch_size=validation_batch_size,
-                                            key=val_key)
+    validation_batch, _ = task_generator_fn(
+        batch_size=validation_batch_size, key=val_key
+    )
 
     # Get the adapted parameters from two starting points (meta and standard)
     meta_params, static = eqx.partition(meta_model, eqx.is_array)
     init_params, _ = eqx.partition(standard_model, eqx.is_array)
 
     adapted_from_meta, losses_from_meta, meta_results = learner.adapt(
-        meta_params, static, validation_batch, validation_steps)
+        meta_params, static, validation_batch, validation_steps
+    )
 
-    adapted_from_standard, losses_from_standard, standard_results = learner.adapt(
-        init_params, static, validation_batch, validation_steps)
+    adapted_from_standard, losses_from_standard, standard_results = (
+        learner.adapt(init_params, static, validation_batch, validation_steps)
+    )
 
     @partial(jax.vmap, in_axes=(0, None, 0))
     def multi_generate_design(params, static, sample):
         model = eqx.combine(params, static)
         return model(coords, sample)
 
-    final_designs_meta = multi_generate_design(adapted_from_meta, static,
-                                               validation_batch)
-    final_designs_standard = multi_generate_design(adapted_from_standard,
-                                                   static, validation_batch)
+    final_designs_meta = multi_generate_design(
+        adapted_from_meta, static, validation_batch
+    )
+    final_designs_standard = multi_generate_design(
+        adapted_from_standard, static, validation_batch
+    )
 
     t1 = time.time()
     elapsed = t1 - t0
@@ -249,24 +269,28 @@ def main(cfg: DictConfig) -> None:
     avg_final_loss_meta = jnp.mean(losses_from_meta[:, -1])
     avg_final_loss_standard = jnp.mean(losses_from_standard[:, -1])
 
-    mtp.logger.info(f"Average loss (validation set):"
-                    f" Meta: {avg_final_loss_meta:.5f},"
-                    f" Standard: {avg_final_loss_standard:.5f}")
+    mtp.logger.info(
+        f"Average loss (validation set):"
+        f" Meta: {avg_final_loss_meta:.5f},"
+        f" Standard: {avg_final_loss_standard:.5f}"
+    )
 
     n_plots = min(validation_batch_size, 4)
 
-    mtpu.plot_validation_designs(final_designs_standard,
-                                 final_designs_meta,
-                                 standard_results,
-                                 meta_results,
-                                 n_plots=n_plots)
+    mtpu.plot_validation_designs(
+        final_designs_standard,
+        final_designs_meta,
+        standard_results,
+        meta_results,
+        n_plots=n_plots,
+    )
 
     if learner_cfg.outer_steps > 0:
         mtpu.plot_meta_losses(meta_losses)
 
-    mtpu.plot_compliance_comparison(meta_results,
-                                    standard_results,
-                                    n_plots=n_plots)
+    mtpu.plot_compliance_comparison(
+        meta_results, standard_results, n_plots=n_plots
+    )
 
     mtp.logger.info("Done.")
 

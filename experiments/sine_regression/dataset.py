@@ -70,13 +70,17 @@ def generate_sin_tasks(
     Dict[str, Tuple[jax.Array, jax.Array]]
         Dictionary with meta-training and meta-testing batches.
     """
-    x, y, amp, phase = generate_sinusoids(batch_size, num_points * 2, key=key)
+    if split_train_test:
+        x, y, amp, phase = generate_sinusoids(
+            batch_size, num_points * 2, key=key
+        )
+        meta_train_x, meta_test_x = jnp.split(x, 2, axis=1)
+        meta_train_y, meta_test_y = jnp.split(y, 2, axis=1)
 
-    # Split half-half for meta-train and meta-val
-    meta_train_x, meta_test_x = jnp.split(x, 2, axis=1)
-    meta_train_y, meta_test_y = jnp.split(y, 2, axis=1)
-
-    if not split_train_test:
+    else:
+        meta_train_x, meta_train_y, amp, phase = generate_sinusoids(
+            batch_size, num_points, key=key
+        )
         meta_test_x, meta_test_y = meta_train_x, meta_train_y
 
     return {

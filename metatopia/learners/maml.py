@@ -23,6 +23,10 @@ class MAMLState(AbstractMetaLearnerState):
 
 
 class MAML(AbstractMetaLearner):
+    """
+    https://arxiv.org/abs/1703.03400
+    """
+
     name: str = "MAML"
     model: eqx.Module
     inner_opt: optax.GradientTransformation
@@ -76,12 +80,11 @@ class MAML(AbstractMetaLearner):
 
             opt_state = self.inner_opt.init(params)
 
-            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
+            (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
                 scan_fn,
                 (params, opt_state),
                 None,
                 length=steps,
-                kind="checkpointed",
             )
 
             final_loss, final_metrics = self.inner_loss_fn(

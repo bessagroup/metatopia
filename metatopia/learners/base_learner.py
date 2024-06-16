@@ -10,6 +10,7 @@ from typing import Any, Callable, Tuple
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.tree_util as jtu
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
@@ -98,7 +99,7 @@ class AbstractContextMetaLearner(eqx.Module, strict=True):
     base_learner: AbstractVar[AbstractMetaLearner]
     shared_filter: AbstractVar[Callable]
     context_filter: AbstractVar[Callable]
-    
+
     name: AbstractVar[str]
 
     @property
@@ -161,17 +162,22 @@ def learn(
     update = eqx.filter_jit(learner.update)
 
     meta_losses = []
+    metrics_list = []
     iterator = task_iterator_fn(batch_size=cfg.batch_size, seed=seed)
 
-    for step, batch in zip(range(cfg.outer_steps), iterator):
+    for step in range(cfg.outer_steps):
+        batch = next(iterator)
         state, meta_loss, metrics = update(state, batch, cfg)
 
         if step % 1000 == 0 or step == cfg.outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         meta_losses.append(meta_loss)
+        metrics_list.append(metrics)
 
     meta_losses = jnp.stack(meta_losses)
+    metrics = jtu.tree_map(lambda e: jnp.stack(e), *metrics_list)
+
     learned_model = eqx.combine(state.params, state.static)
 
-    return learned_model, meta_losses
+    return learned_model, meta_losses, metrics

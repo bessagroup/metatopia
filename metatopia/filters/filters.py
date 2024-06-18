@@ -9,9 +9,8 @@ import optimistix as optx
 
 # This wrapper allows for dynamically configuring the filters
 def get_hoyer_filter():
-
     def _hoyer_filter(design, sample):
-        return hoyer_volume_enforcing_filter(design, sample.target_vf)
+        return hoyer_volume_enforcing_filter(design, sample["target_vf"])
 
     return _hoyer_filter
 
@@ -25,12 +24,14 @@ def get_cone_filter(domain_shape, r_min: float):
 
 def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):
     design = (jnp.tanh(beta * eta) + jnp.tanh(beta * (design - eta))) / (
-        jnp.tanh(beta * eta) + jnp.tanh(beta * (1 - eta)))
+        jnp.tanh(beta * eta) + jnp.tanh(beta * (1 - eta))
+    )
     return design
 
 
-def cone_filter(design: jax.Array, domain_shape: Tuple,
-                r_min: float) -> jax.Array:
+def cone_filter(
+    design: jax.Array, domain_shape: Tuple, r_min: float
+) -> jax.Array:
 
     # Reshape to the actual design shape
     design = design.reshape(domain_shape)

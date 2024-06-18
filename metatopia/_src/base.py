@@ -1,6 +1,7 @@
 """
 Base class definitions.
 """
+
 from typing import Callable, NamedTuple
 
 import equinox as eqx
@@ -16,6 +17,7 @@ class TopOptResult(eqx.Module):
     """
     A generic container for the results of a topology optimization problem.
     """
+
     compliance: float
     volume: float
 
@@ -36,6 +38,7 @@ class LearnerConfig(NamedTuple):
     inner_steps: int
     outer_steps: int
     batch_size: int
+    log_every_n: int
 
 
 class DatasetConfig(NamedTuple):
@@ -46,22 +49,18 @@ class Problem(eqx.Module):
     """
     Description of a topology optimization problem.
     """
+
     normals: jax.Array  # Shape (2, Nx+1, Ny+1)
     forces: jax.Array
-    xy_nodes: jax.Array
-    x_or_y_nodes: jax.Array
-    load_nodes: jax.Array
-    load_angles: jax.Array
     target_vf: float
-    reference_compliance: float = None
-    sampled_nodes: jax.Array = None
-    name: str | None = None
+    reference_compliance: float
 
 
 class TaskGenerator(eqx.Module):
     """
     Generates a batch of tasks for the meta-learner to train on.
     """
+
     batch_size: int
     generator_fn: Callable
 

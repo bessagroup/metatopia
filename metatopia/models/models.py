@@ -419,6 +419,14 @@ class DesignModel(eqx.Module):
     filters: List[Callable]
     boost_factor: jax.Array = jnp.array([5.0])
 
+    @property
+    def output_layer(self):
+        return self.base_model.output_layer
+
+    @property
+    def context_params(self):
+        return self.base_model.context_params
+
     def apply_filters(self, rho, sample):
         # Apply the filters in sequence
         return reduce(lambda r, f: f(r, sample), self.filters, rho)

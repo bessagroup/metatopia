@@ -44,9 +44,10 @@ if __name__ == "__main__":
     learner_cfg = mtp.LearnerConfig(
         inner_lr=1e-2,
         outer_lr=1e-3,
-        inner_steps=1,
+        inner_steps=5,
         outer_steps=5_000,
         batch_size=25,
+        log_every_n=1000,
     )
 
     validation_batch_size = 1_000
@@ -102,7 +103,7 @@ if __name__ == "__main__":
     learner_name = "MAML"
     base_learner_class = get_learner_by_name(learner_name)
 
-    context_name = "CAVIA"
+    context_name = "ANIL"
     shared_filter, context_filter = get_context_filters_by_name(context_name)
 
     # 5. Define the base meta-learner

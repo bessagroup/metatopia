@@ -86,7 +86,7 @@ class Reptile(AbstractMetaLearner):
             opt_state = self.inner_opt.init(params)
 
             (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
-                scan_fn, (params, opt_state), None, length=steps
+                scan_fn, (params, opt_state), jnp.arange(steps)
             )
 
             final_loss, final_metrics = self.inner_loss_fn(

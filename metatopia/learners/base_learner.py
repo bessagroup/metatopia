@@ -86,11 +86,11 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         based on the inner loss function and evaluates the outer loss function
         on all tasks in the batch.
         """
-        adapted_params, *_ = self.adapt(params, static, batch["train"], steps)
+        adapted_params, *_ = self.adapt(params, static, batch, steps)
 
         losses, metrics = eqx.filter_vmap(
             self.outer_loss_fn, in_axes=(0, None, 0)
-        )(adapted_params, static, batch["test"])
+        )(adapted_params, static, batch)
 
         return adapted_params, losses, metrics
 
@@ -154,6 +154,7 @@ def learn(
     learner: AbstractMetaLearner,
     cfg: mtp.LearnerConfig,
     task_iterator_fn: Callable,
+    batch_postprocess_fn: Callable = None,
     *,
     seed: int = 0,
 ):
@@ -166,18 +167,24 @@ def learn(
     iterator = task_iterator_fn(batch_size=cfg.batch_size, seed=seed)
 
     for step in range(cfg.outer_steps):
-        batch = next(iterator)
+        batch = mtp.dataset.get_next(iterator)
+        if batch_postprocess_fn is not None:
+            batch = batch_postprocess_fn(batch)
+
         state, meta_loss, metrics = update(state, batch, cfg)
 
-        if step % 1000 == 0 or step == cfg.outer_steps - 1:
+        if step % cfg.log_every_n == 0 or step == cfg.outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         meta_losses.append(meta_loss)
-        metrics_list.append(metrics)
+        # metrics_list.append(metrics)
 
-    meta_losses = jnp.stack(meta_losses)
-    metrics = jtu.tree_map(lambda e: jnp.stack(e), *metrics_list)
+    if meta_losses:
+        meta_losses = jnp.stack(meta_losses)
+    else:
+        meta_losses = jnp.array([])
+    # metrics = jtu.tree_map(lambda e: jnp.stack(e), *metrics_list)
 
     learned_model = eqx.combine(state.params, state.static)
 
-    return learned_model, meta_losses, metrics
+    return learned_model, meta_losses, None

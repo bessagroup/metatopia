@@ -1,47 +1,66 @@
+import os
+import shutil
+import tempfile
+import time
+from glob import glob
+
 import jax
-import nvidia.dali.fn as fn
+import matplotlib.pyplot as plt
+import numpy as np
+from metatopia import Problem
+from nvidia.dali import fn, pipeline_def
+from nvidia.dali.plugin import jax as dax
 from nvidia.dali.plugin.jax import data_iterator
 
 
-print(f"JAX running on {jax.default_backend()}")
-
-image_dir = "experiments/dali/images"
+data_dir = "experiments/dali/g_data/dataset_1k/dataset_1k"
 
 
-def simple_pipeline():
-    jpegs, labels = fn.readers.file(file_root=image_dir,
-                                    name="image_reader",
-                                    random_shuffle=True)
-    images = fn.decoders.image(jpegs)
-    images = images.gpu()
-    images = fn.resize(images, resize_x=256, resize_y=256)
+@data_iterator(
+    output_map=["forces", "normals", "target_vf", "reference_compliance"],
+    reader_name="forces",
+    auto_reset=True,
+)
+def iterator_fn():
+    forces = fn.readers.numpy(
+        file_root=data_dir, file_filter="*forces.npy", name="forces"
+    )
+    normals = fn.readers.numpy(
+        file_root=data_dir, file_filter="*normals.npy", name="normals"
+    )
+    target_vf = fn.readers.numpy(
+        file_root=data_dir, file_filter="*target_vf.npy", name="target_vf"
+    )
 
-    return images, labels
+    reference_compliance = fn.readers.numpy(
+        file_root=data_dir,
+        file_filter="*reference_compliance.npy",
+        name="ref_compliance",
+    )
 
-
-# Iterator functions produces iterators given a batch size
-iterator_fn = data_iterator(simple_pipeline,
-                            output_map=["images", "labels"],
-                            reader_name="image_reader")
-
-iterator = iterator_fn(batch_size=8, seed=0)
-
-batch = next(iterator)
-
-import matplotlib.pyplot as plt
-from matplotlib import gridspec
-
-
-def show_image(images):
-    columns = 4
-    rows = (images.shape[0] + 1) // (columns)
-    plt.figure(figsize=(12, (12 // columns) * rows))
-    gs = gridspec.GridSpec(rows, columns)
-    for j in range(rows * columns):
-        plt.subplot(gs[j])
-        plt.axis("off")
-        plt.imshow(images[j])
-    plt.show()
+    return forces, normals, target_vf, reference_compliance
 
 
-show_image(batch["images"])
+batch_size = 1
+n_test = 2_000
+iterator = iterator_fn(batch_size=batch_size)
+
+
+def get_next(iterator):
+    try:
+        return next(iterator)
+    except StopIteration:
+        iterator.reset()
+        return next(iterator)
+
+
+start = time.time()
+batch = get_next(iterator)
+problem = Problem(**batch)
+print(problem)
+
+print(batch)
+end = time.time()
+
+
+# data1 = run(pipe1())

@@ -14,7 +14,7 @@ def plot_sinusoid_validation(X, Ys, Ys0, batch, n_plots=2, algo_name="MAML"):
 
     # Note - this is a little bit hacky - for validation batch, there should
     # be no split between train and test
-    data, labels = batch["train"]
+    data, labels = batch["x"], batch["y"]
 
     sines = lambda x, amp, phase: amp * np.sin(x + phase)
 

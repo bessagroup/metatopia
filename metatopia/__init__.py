@@ -1,6 +1,7 @@
 from metatopia.__version__ import __version__
 from metatopia._src.base import (
     DatasetConfig,
+    ExperimentConfig,
     LearnerConfig,
     Problem,
     TaskGenerator,

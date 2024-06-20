@@ -127,12 +127,6 @@ def main(cfg: DictConfig) -> None:
         context_name, design_model
     )
 
-    learner = mtp.learners.ContextMetaLearner(
-        base_learner=base_learner,
-        shared_filter=shared_filter,
-        context_filter=context_filter,
-    )
-
     # 6. Training loop
     t0 = time.time()
 

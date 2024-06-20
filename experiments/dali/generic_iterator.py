@@ -38,7 +38,7 @@ def iterator_fn():
         name="ref_compliance",
     )
 
-    return forces, normals, target_vf, reference_compliance
+    return train, test
 
 
 batch_size = 1

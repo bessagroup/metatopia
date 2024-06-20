@@ -2,7 +2,8 @@
 Base class definitions.
 """
 
-from typing import Callable, NamedTuple
+from pathlib import Path
+from typing import Callable, Literal, NamedTuple
 
 import equinox as eqx
 import jax
@@ -39,6 +40,18 @@ class LearnerConfig(NamedTuple):
     outer_steps: int
     batch_size: int
     log_every_n: int
+
+
+class ExperimentConfig(NamedTuple):
+    mode: Literal["train", "load"]
+    resume_checkpoint: Path
+    base_learner: str
+    context_learner: str
+    model_seed: int
+    train_seed: int
+    validation_seed: int
+    validation_steps: int
+    validation_batch_size: int
 
 
 class DatasetConfig(NamedTuple):

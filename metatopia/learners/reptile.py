@@ -1,4 +1,4 @@
-from typing import Any, Callable, Tuple, Union
+from typing import Any, Callable, Union
 
 import equinox as eqx
 import equinox.internal as eqxi

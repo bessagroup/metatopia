@@ -149,7 +149,6 @@ def validate(
 
     mtp.logger.info(f"{'Validation loss (standard):':<30}{mean_std_loss:.4f}")
     mtp.logger.info(f"{'Validation loss (meta):':<30}{mean_meta_loss:.4f}")
-
     if plot_results:
         plot_meta_losses(meta_losses)
         plot_sinusoid_validation(
@@ -166,17 +165,14 @@ def main(cfg: DictConfig) -> None:
     # Parse the Hydra configuration
     learner_cfg, experiment_cfg = parse_configs(cfg)
 
-    # Define the dataset iterators
-    train_iterator_fn, test_iterator_fn = get_train_test_iterators()
-
     # Define the model
     model = mtp.models.MLPContext(
         in_features=1,
         hidden_features=40,
         hidden_layers=2,
         out_features=1,
-        concatenate_context=True,
-        embedding_dim=4,
+        concatenate_context=False,
+        embedding_dim=0,
         key=jr.PRNGKey(0),
     )
 
@@ -189,12 +185,15 @@ def main(cfg: DictConfig) -> None:
 
     base_learner_class = mtpl.get_learner_by_name(learner_name)
 
-    context_filter, shared_filter = mtpl.get_context_filters_by_name(
-        context_name, model
-    )
+    context_filter = eqx.is_array
+    shared_filter = eqx.is_array
+
+    # context_filter, shared_filter = mtpl.get_context_filters_by_name(
+    #     context_name, model
+    # )
 
     # Define the learners - base and context
-    learner = base_learner_class(
+    learner = mtpl.iMAML(
         model=model,
         inner_opt=inner_opt,
         meta_opt=meta_opt,

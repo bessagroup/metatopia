@@ -10,7 +10,6 @@ from typing import Any, Callable, Tuple, Union
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-import jax.tree as jt
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
@@ -60,13 +59,13 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         Returns the initial state for the meta-learner.
         """
 
-    @abstractmethod
-    def meta_loss_value_and_grad(
-        self, params, static, train_batch, test_batch, steps
-    ):
-        """
-        Returns the meta loss value and its gradient.
-        """
+    # @abstractmethod
+    # def meta_loss_value_and_grad(
+    #     self, params, static, train_batch, test_batch, steps
+    # ):
+    #     """
+    #     Returns the meta loss value and its gradient.
+    #     """
 
     @abstractmethod
     def update(
@@ -84,43 +83,45 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     # [NOTE]: For now, all of the implememented learners fit the following
     # adapt signature. This might change in the future.
 
+    def adapt_single_task(
+        self, params: PyTree, static: PyTree, sample: Any, steps: int
+    ):
+        def scan_fn(carry, _):
+            params, opt_state = carry
+            (loss, metrics), grads = jax.value_and_grad(
+                self.inner_loss_fn, has_aux=True
+            )(params, static, sample)
+
+            updates, opt_state = self.inner_opt.update(grads, opt_state)
+            params = eqx.apply_updates(params, updates)
+
+            return (params, opt_state), (loss, metrics)
+
+        opt_state = self.inner_opt.init(params)
+
+        (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
+            scan_fn, (params, opt_state), jnp.arange(steps)
+        )
+
+        final_loss, final_metrics = self.inner_loss_fn(
+            adapted_params, static, sample
+        )
+        inner_losses = append_final_results(inner_losses, final_loss)
+        metrics = append_final_results(metrics, final_metrics)
+
+        return adapted_params, static, inner_losses, metrics
+
     def adapt(
         self, params: PyTree, static: PyTree, batch: Any, steps: int
     ) -> Tuple[PyTree, jax.Array, PyTree]:
-
-        def single_task(params, static, sample, steps):
-            def scan_fn(carry, _):
-                params, opt_state = carry
-                (loss, metrics), grads = jax.value_and_grad(
-                    self.inner_loss_fn, has_aux=True
-                )(params, static, sample)
-
-                updates, opt_state = self.inner_opt.update(grads, opt_state)
-                params = eqx.apply_updates(params, updates)
-
-                return (params, opt_state), (loss, metrics)
-
-            opt_state = self.inner_opt.init(params)
-
-            (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
-                scan_fn, (params, opt_state), jnp.arange(steps)
-            )
-
-            final_loss, final_metrics = self.inner_loss_fn(
-                adapted_params, static, sample
-            )
-            inner_losses = append_final_results(inner_losses, final_loss)
-            metrics = append_final_results(metrics, final_metrics)
-
-            return adapted_params, inner_losses, metrics
 
         model = eqx.combine(params, static)
         context_params, context_static = eqx.partition(
             model, self.context_filter
         )
 
-        adapted_params, inner_losses, metrics = eqx.filter_vmap(
-            single_task, in_axes=(None, None, 0, None)
+        adapted_params, static, inner_losses, metrics = eqx.filter_vmap(
+            self.adapt_single_task, in_axes=(None, None, 0, None)
         )(context_params, context_static, batch, steps)
 
         # [NOTE]: Returning the context_static ensures that the model

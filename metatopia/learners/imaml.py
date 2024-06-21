@@ -1,4 +1,4 @@
-from typing import Any, Callable, Union
+from typing import Any, Callable, Tuple, Union
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -10,7 +10,12 @@ from jax.scipy.sparse.linalg import cg
 from jaxtyping import PyTree
 
 import metatopia as mtp
-from metatopia.utils import tree_mean
+from metatopia.utils import (
+    append_final_results,
+    tree_add_scalar_mul,
+    tree_l2_norm,
+    tree_mean,
+)
 
 from .base_learner import (
     AbstractMetaLearner,
@@ -42,6 +47,9 @@ class iMAML(AbstractMetaLearner):
     outer_loss_fn: Callable
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
+    cg_reg: float
+    cg_damping: float
+    lambda_: float
 
     def __init__(
         self,
@@ -50,6 +58,9 @@ class iMAML(AbstractMetaLearner):
         meta_opt: optax.GradientTransformation,
         inner_loss_fn: Callable,
         outer_loss_fn: Callable,
+        cg_reg: float = 1.0,
+        cg_damping: float = 10.0,
+        lambda_: float = 0.5,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
@@ -64,6 +75,10 @@ class iMAML(AbstractMetaLearner):
         self.context_filter = context_filter
         self.shared_filter = shared_filter
 
+        self.cg_damping = cg_damping
+        self.cg_reg = cg_reg
+        self.lambda_ = lambda_
+
     def init_state(self):
         """
         Returns the initial state for the meta-learner.
@@ -74,12 +89,101 @@ class iMAML(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
+    def proximal_regularization(self, params, init_params):
+        diff = tree_add_scalar_mul(params, -1.0, init_params)
+        reg = self.lambda_ * 0.5 * tree_l2_norm(diff, squared=True)
+        return reg
+
+    def imaml_inner_loss(self, params, static, sample, init_params):
+        loss, metrics = self.inner_loss_fn(params, static, sample)
+        reg = self.proximal_regularization(params, init_params)
+        return loss + reg, metrics
+
+    def adapt_single_task(
+        self, params: PyTree, static: PyTree, sample: Any, steps: int
+    ):
+        init_params = params
+
+        def scan_fn(carry, _):
+            params, opt_state = carry
+            (loss, metrics), grads = jax.value_and_grad(
+                self.imaml_inner_loss, has_aux=True
+            )(params, static, sample, init_params)
+
+            updates, opt_state = self.inner_opt.update(grads, opt_state)
+            params = eqx.apply_updates(params, updates)
+
+            return (params, opt_state), (loss, metrics)
+
+        opt_state = self.inner_opt.init(params)
+
+        (adapted_params, _), (inner_losses, metrics) = jax.lax.scan(
+            scan_fn, (params, opt_state), jnp.arange(steps)
+        )
+
+        # final_loss, final_metrics = self.implix(
+        #     adapted_params, static, sample
+        # )
+        # inner_losses = append_final_results(inner_losses, final_loss)
+        # metrics = append_final_results(metrics, final_metrics)
+
+        return adapted_params, static, inner_losses, metrics
+
+    def adapt(
+        self, params: PyTree, static: PyTree, batch: Any, steps: int
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+
+        model = eqx.combine(params, static)
+        context_params, context_static = eqx.partition(
+            model, self.context_filter
+        )
+
+        adapted_params, static, inner_losses, metrics = eqx.filter_vmap(
+            self.adapt_single_task, in_axes=(None, None, 0, None)
+        )(context_params, context_static, batch, steps)
+
+        # [NOTE]: Returning the context_static ensures that the model
+        # can be correctly reconstructed for evaluation.
+
+        return (adapted_params, context_static), inner_losses, metrics
+
+    def adapt_and_evaluate(
+        self,
+        params: PyTree,
+        static: PyTree,
+        adapt_batch: Any,
+        evaluate_batch: Any,
+        steps: int,
+    ) -> Tuple[Tuple[PyTree, PyTree], jax.Array, PyTree]:
+
+        (adapted_params, static), inner_losses, metrics = self.adapt(
+            params, static, adapt_batch, steps
+        )
+
+        losses, metrics = eqx.filter_vmap(
+            self.outer_loss_fn, in_axes=(0, None, 0)
+        )(adapted_params, static, evaluate_batch)
+
+        return (adapted_params, static), losses, metrics
+
+    def hessian_vector_product(self, params, static, train_sample):
+        train_loss = lambda primals: self.inner_loss_fn(
+            primals, static, train_sample
+        )[0]
+        _, hvp_fn = jax.linearize(jax.grad(train_loss), params)
+
+        def _hvp_dampened(tangents):
+            damping = lambda h, t: (1.0 + self.cg_reg) * t + h / (
+                self.lambda_ + self.cg_damping
+            )
+            return jt.map(damping, hvp_fn(tangents), tangents)
+
+        return _hvp_dampened
+
     def meta_loss_value_and_grad_single(
         self, params, static, train_sample, test_sample, steps
     ):
-
-        # Step 1: Obtain task parameters by adapting on the train batch.
-        # Algorithm 2, Line 3.
+        # Adapt on the training batch
         adapted_params, static, inner_losses, metrics = self.adapt_single_task(
             params,
             static,
@@ -87,85 +191,23 @@ class iMAML(AbstractMetaLearner):
             steps,
         )
 
-        def outer_loss_closure(params):
-            loss, metrics = self.outer_loss_fn(params, static, test_sample)
-            return loss, metrics
+        test_loss = lambda params: self.outer_loss_fn(
+            params, static, test_sample
+        )[0]
 
-        # partial_outer_grads is the gradient of the outer loss w.r.t.
-        # the adapted parameters, see Algorithm 2, Line 4.
-        (meta_loss, metrics), partial_outer_grads = eqx.filter_value_and_grad(
-            outer_loss_closure, has_aux=True
-        )(adapted_params)
+        meta_loss, partial_grad = jax.value_and_grad(test_loss)(adapted_params)
 
-        def inner_loss_closure(params):
-            inner_loss, _ = self.inner_loss_fn(params, static, train_sample)
-            return inner_loss
-
-        # Now we need the other term with implicit differentiation.
-        # Compute the indirect gradient w.r.t. hyperparameters
-        inner_grad_fn = eqx.filter_grad(inner_loss_closure)
-
-        # Compute the Hessian-vector product
-        cg_reg = 0.0
-        cg_damping = 1.0
-        steps_cg = 10
-
-        _, hvp_fn = jax.linearize(inner_grad_fn, adapted_params)
-
-        def hvp_fn_dampened(tangents):
-            def damping_fn(h, t):
-                return cg_reg * t + h / cg_damping
-
-            return jt.map(damping_fn, hvp_fn(tangents), tangents)
-
-        inv_hvp, _ = cg(
-            A=hvp_fn_dampened, b=partial_outer_grads, maxiter=steps_cg
+        hvp_fn = self.hessian_vector_product(
+            adapted_params, static, train_sample
         )
 
-        # jax.debug.print("inv_hvp {x}", x=inv_hvp)
+        cg_steps = 10
 
-        # [NOTE] Everything works until here!
-        _, partial_outer_grads_indirect = jax.jvp(
-            fun=inner_grad_fn,
-            primals=[adapted_params],
-            tangents=[inv_hvp],
+        meta_grad, _ = cg(
+            A=hvp_fn,
+            b=partial_grad,
+            maxiter=cg_steps,
         )
-
-        meta_grad = partial_outer_grads
-
-        # jax.debug.print("params {x}", x=params
-
-        meta_grad = jt.map(
-            jnp.subtract,
-            partial_outer_grads,
-            partial_outer_grads_indirect,
-        )
-
-        # inv_hvp = self.inverse_hvp(inner_grad_fn, grads_outer_param, params_adapted)
-        # _, grads_outer_hparam_indirect = jax.jvp(
-        #     fun=lambda p: jax.grad(lambda hp: loss_fn_inner(rng_jvp, p, hp))(hparams),
-        #     primals=[params_adapted],
-        #     tangents=[inv_hvp]
-        # )
-
-        # def multi_task_loss(params, static, train_batch, test_batch, steps):
-        #     # In iMAML, we adapt the model parameters on the train_batch and
-        #     # evaluate the model on the test_batch.
-        #     (adapted_params, static), losses, metrics = (
-        #         self.adapt_and_evaluate(
-        #             params,
-        #             static,
-        #             adapt_batch=train_batch,
-        #             evaluate_batch=test_batch,
-        #             steps=steps,
-        #         )
-        #     )
-
-        #     return jnp.mean(losses), metrics
-
-        # (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
-        #     multi_task_loss, has_aux=True
-        # )(params, static, train_batch, test_batch, steps)
 
         return (meta_loss, metrics), meta_grad
 
@@ -198,8 +240,12 @@ class iMAML(AbstractMetaLearner):
             cfg.inner_steps,
         )
 
+        # Compute the mean of the meta-losses and meta-grads
         meta_loss = tree_mean(meta_losses)
         meta_grad = tree_mean(meta_grads)
+        # jax.debug.print("Meta grad norm {x}", x=tree_l2_norm(meta_grad))
+
+        # jax.debug.print("meta_loss: {x}", x=meta_loss)
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)

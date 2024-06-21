@@ -10,7 +10,7 @@ def plot_meta_losses(meta_losses, window_size=10):
     ax = fig.subplots()
     n_iters = len(meta_losses)
 
-    m = ax.plot(
+    ax.plot(
         meta_losses, label="Meta-loss", linewidth=1, alpha=0.5, cycle=cycle
     )
 
@@ -32,15 +32,9 @@ def plot_meta_losses(meta_losses, window_size=10):
             cycle=cycle,
         )
 
-    # exponent = np.floor(np.log10(n_iters))
-    # xlocator = np.power(10, exponent)
-    # xminorlocator = np.power(10, exponent - 1) if exponent > 1 else "null"
-
     ax.format(
         xlim=(0, len(meta_losses) - 1),
-        ylim=(0, 1.1 * np.nanmax(meta_losses)),
-        # xlocator=xlocator,
-        # xminorlocator=xminorlocator,
+        ylim=(0, np.nanpercentile(meta_losses, 95)),
     )
 
     fig.format(xlabel="Outer loop iteration", ylabel="Meta-loss")
@@ -51,13 +45,12 @@ def plot_meta_losses(meta_losses, window_size=10):
 
 def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
     cycle = plt.Cycle("Dark2")
-    fig = plt.figure(share=False)
+    fig = plt.figure(journal="nat1")
     ax = fig.subplots()
 
     if n_plots is None:
         n_plots = len(metrics_meta.compliance)
 
-    n_iters = len(metrics_meta.compliance[0])
     iters = np.arange(len(metrics_meta.compliance[0]))
 
     for i, c in zip(range(n_plots), cycle):
@@ -104,16 +97,18 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
 def plot_validation_designs(
     designs_standard,
     designs_meta,
+    metrics_standard,
+    metrics_meta,
     n_plots=None,
 ):
 
     n_plots = len(designs_standard) if n_plots is None else n_plots
 
-    # if metrics_meta.compliance is not None:
-    #     compliances_meta = metrics_meta.compliance[:, -1]
+    if metrics_meta.compliance is not None:
+        compliances_meta = metrics_meta.compliance
 
-    # if metrics_standard.compliance is not None:
-    #     compliances_standard = metrics_standard.compliance[:, -1]
+    if metrics_standard.compliance is not None:
+        compliances_standard = metrics_standard.compliance
 
     assert len(designs_standard) == len(
         designs_meta
@@ -123,11 +118,11 @@ def plot_validation_designs(
         [designs_standard[:n_plots], designs_meta[:n_plots]], axis=0
     )
 
-    # if compliances_meta is not None and compliances_standard is not None:
-    #     compliances = jnp.concatenate(
-    #         [compliances_standard[:n_plots], compliances_meta[:n_plots]],
-    #         axis=0,
-    #     )
+    if compliances_meta is not None and compliances_standard is not None:
+        compliances = jnp.concatenate(
+            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
+            axis=0,
+        )
 
     _, Ny, Nx = designs.shape
     x = np.arange(Nx) + 0.5
@@ -147,13 +142,13 @@ def plot_validation_designs(
                 vmax=1,
                 discrete=False,
             )
-            # ax.format(
-            #     title=(
-            #         f"compliance: ${compliances[i]:.4}$"
-            #         if compliances is not None
-            #         else None
-            #     )
-            # )
+            ax.format(
+                title=(
+                    f"compliance: ${compliances[i]:.4}$"
+                    if compliances is not None
+                    else None
+                )
+            )
 
         # Add a colorbar
         fig.colorbar(m, loc="r", label="density", length=1.0)

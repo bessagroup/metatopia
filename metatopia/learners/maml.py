@@ -111,6 +111,8 @@ class MAML(AbstractMetaLearner):
             cfg.inner_steps,
         )
 
+        # jax.debug.print("meta_grad {x}", x=tree_l2_norm(meta_grad))
+
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)
 

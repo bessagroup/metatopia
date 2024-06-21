@@ -10,6 +10,7 @@ from typing import Any, Callable, Tuple, Union
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.tree as jt
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
@@ -19,7 +20,6 @@ from metatopia.utils import append_final_results
 
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
-
 
 # Authorship and Credits
 # =============================================================================
@@ -58,14 +58,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         Returns the initial state for the meta-learner.
         """
-
-    # @abstractmethod
-    # def meta_loss_value_and_grad(
-    #     self, params, static, train_batch, test_batch, steps
-    # ):
-    #     """
-    #     Returns the meta loss value and its gradient.
-    #     """
 
     @abstractmethod
     def update(
@@ -138,15 +130,15 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         steps: int,
     ) -> Tuple[Tuple[PyTree, PyTree], jax.Array, PyTree]:
 
-        (adapted_params, static), inner_losses, metrics = self.adapt(
+        (adapted_params, static), inner_losses, inner_metrics = self.adapt(
             params, static, adapt_batch, steps
         )
 
-        losses, metrics = eqx.filter_vmap(
+        losses, outer_metrics = eqx.filter_vmap(
             self.outer_loss_fn, in_axes=(0, None, 0)
         )(adapted_params, static, evaluate_batch)
 
-        return (adapted_params, static), losses, metrics
+        return (adapted_params, static), losses, (inner_metrics, outer_metrics)
 
 
 def learn(
@@ -154,8 +146,6 @@ def learn(
     cfg: mtp.LearnerConfig,
     train_iterator_fn: Callable,
     test_iterator_fn: Callable,
-    *,
-    seed: int = 0,
 ):
 
     state = learner.init_state()
@@ -165,8 +155,8 @@ def learn(
     metrics_list = []
 
     # [NOTE]: Both iterators must be initialized with the same seed.
-    train_iterator = train_iterator_fn(batch_size=cfg.batch_size, seed=seed)
-    test_iterator = test_iterator_fn(batch_size=cfg.batch_size, seed=seed)
+    train_iterator = train_iterator_fn(batch_size=cfg.batch_size)
+    test_iterator = test_iterator_fn(batch_size=cfg.batch_size)
 
     for step in range(cfg.outer_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
@@ -178,7 +168,12 @@ def learn(
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         meta_losses.append(meta_loss)
+        metrics_list.append(metrics)
 
+    def tree_stack(trees):
+        return jt.map(lambda *v: jnp.stack(v), *trees)
+
+    metrics = tree_stack(metrics_list)
     meta_losses = jnp.stack(meta_losses)
     learned_model = eqx.combine(state.params, state.static)
 

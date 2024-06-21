@@ -11,12 +11,13 @@ import metatopia as mtp
 import metatopia.learners as mtpl
 import optax
 from dataset import sin_task_iterator
-from metatopia.utils import plot_meta_losses
+from metatopia.utils import plot_meta_losses, tree_l2_norm
 from omegaconf import DictConfig, OmegaConf
 from plot import plot_sinusoid_validation
 
 
 jax.config.update("jax_enable_x64", True)
+# jax.config.update("jax_debug_nans", True)
 
 
 ###############################################################################
@@ -53,13 +54,13 @@ def get_val_iterator() -> Callable:
 ###############################################################################
 
 
-def mse_loss_fn(params, static, sample):
+def mse_loss_fn(params, static, sample, args=None):
     model = eqx.combine(params, static)
     pred = jax.vmap(model)(sample["x"])
     return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def inner_loss(params, static, sample):
+def inner_loss(params, static, sample, args=None):
     inner_loss = mse_loss_fn(params, static, sample)
     return inner_loss, None
 
@@ -171,8 +172,8 @@ def main(cfg: DictConfig) -> None:
         hidden_features=40,
         hidden_layers=2,
         out_features=1,
-        concatenate_context=False,
-        embedding_dim=0,
+        concatenate_context=True,
+        embedding_dim=4,
         key=jr.PRNGKey(0),
     )
 
@@ -185,12 +186,9 @@ def main(cfg: DictConfig) -> None:
 
     base_learner_class = mtpl.get_learner_by_name(learner_name)
 
-    context_filter = eqx.is_array
-    shared_filter = eqx.is_array
-
-    # context_filter, shared_filter = mtpl.get_context_filters_by_name(
-    #     context_name, model
-    # )
+    context_filter, shared_filter = mtpl.get_context_filters_by_name(
+        context_name, model
+    )
 
     # Define the learners - base and context
     learner = mtpl.iMAML(

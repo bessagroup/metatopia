@@ -4,81 +4,104 @@ Dataset utilities
 
 # Modules
 # =============================================================================
+from functools import partial
+from typing import Callable, Dict, Tuple
+
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import numpy as onp
-import matplotlib.pyplot as plt
-from typing import Optional, Tuple
+from equinox import AbstractVar
+
 
 # Authorship and Credits
 # =============================================================================
-__author__ = 'Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)'
-__credits__ = ['Igor Kuszczak']
-__status__ = 'WIP'
+__author__ = "Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)"
+__credits__ = ["Igor Kuszczak"]
+__status__ = "WIP"
+
+
 # =============================================================================
-#
-
-
 def generate_sinusoids(
-    batch_size: int,
-    num_points: int,
-    *,
-    key: jax.random.PRNGKey,
-) -> Tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    batch_size: int, num_points: int, key: jr.PRNGKey
+) -> Tuple[jax.Array, jax.Array]:
     """
     Return data generated from sinusoids with a random amplitude and phase
     y = A * sin(x + phase)
     """
     k1, k2, k3 = jr.split(key, 3)
-    dtype = jnp.float64
 
-    amp = jr.uniform(key=k1,
-                     shape=(batch_size, 1, 1),
-                     dtype=dtype,
-                     minval=0.1,
-                     maxval=5.0)
-    phase = jr.uniform(key=k2,
-                       shape=(batch_size, 1, 1),
-                       dtype=dtype,
-                       minval=0.1,
-                       maxval=jnp.pi)
-    samples_x = jr.uniform(key=k3,
-                           shape=(batch_size, num_points, 1),
-                           dtype=dtype,
-                           minval=-5.0,
-                           maxval=5.0)
+    amp = jr.uniform(key=k1, shape=(batch_size, 1, 1), minval=0.1, maxval=5.0)
+    phase = jr.uniform(
+        key=k2, shape=(batch_size, 1, 1), minval=0.0, maxval=jnp.pi
+    )
+    x = jr.uniform(
+        key=k3, shape=(batch_size, num_points, 1), minval=-5.0, maxval=5.0
+    )
 
-    samples_y = amp * jnp.sin(samples_x + phase)
+    y = amp * jnp.sin(x + phase)
 
-    return samples_x, samples_y, amp, phase
+    return x, y, amp, phase
 
 
+@eqx.filter_jit
 def generate_sin_tasks(
-    batch_size: int, num_points: int, *, key: jax.random.PRNGKey
-) -> Tuple[Tuple[jax.Array, jax.Array], Tuple[jax.Array, jax.Array]]:
-    """Generates random batches of sinusoidal tasks, dividing them into
-    meta-train and meta-test sets of equal size
+    batch_size: int,
+    num_points: int,
+    key: jax.random.PRNGKey,
+    split: str = "train",
+) -> Dict[str, Tuple[jax.Array, jax.Array]]:
+    """Generates random batches of sinusoidal tasks. The output is a
+    dictionary, similar to the return type in NVIDIA DALI iterators."""
+    x, y, amp, phase = generate_sinusoids(batch_size, 2 * num_points, key=key)
+    x_train, x_test = jnp.split(x, 2, axis=1)
+    y_train, y_test = jnp.split(y, 2, axis=1)
 
-    Parameters
-    ----------
-    batch_size : int
-        Batch size.
-    num_points : int
-        Number of points in each task.
-    key : jax.random.PRNGKey
-        Random key for reproducibility.
+    if split == "train":
+        return {"x": x_train, "y": y_train, "amp": amp, "phase": phase}
+    elif split == "test":
+        return {"x": x_test, "y": y_test, "amp": amp, "phase": phase}
 
-    Returns
-    -------
-    Tuple[Tuple[jax.Array, jax.Array], Tuple[jax.Array, jax.Array]]
-        Two tuples, representing the meta-training and meta-testing 
-        batches, respectively.
-    """
-    x, y, _, _ = generate_sinusoids(batch_size, num_points * 2, key=key)
 
-    # Split half-half for meta-train and meta-val
-    meta_train_x, meta_test_x = jnp.split(x, 2, axis=1)
-    meta_train_y, meta_test_y = jnp.split(y, 2, axis=1)
+class AbstractTaskIterator:
+    generator_fn: AbstractVar[Callable]
+    batch_size: AbstractVar[int]
+    key: AbstractVar[jr.PRNGKey]
 
-    return (meta_train_x, meta_train_y), (meta_test_x, meta_test_y)
+    def init_key(self, seed: int) -> None:
+        return jr.PRNGKey(seed)
+
+    def __iter__(self) -> "AbstractTaskIterator":
+        return self
+
+    def __next__(self):
+        self.key, subkey = jr.split(self.key)
+        return self.generator_fn(self.batch_size, key=subkey)
+
+
+class SinTaskIterator(AbstractTaskIterator):
+    batch_size: int
+    key: jr.PRNGKey
+    generator_fn: Callable
+    split: str
+
+    def __init__(
+        self,
+        batch_size: int,
+        num_points: int,
+        seed: int,
+        split: str = "train",
+    ):
+        self.batch_size = batch_size
+        self.key = jr.PRNGKey(seed)
+        self.generator_fn = partial(
+            generate_sin_tasks, num_points=num_points, split=split
+        )
+
+
+def sin_task_iterator(
+    batch_size: int, num_points: int, seed=int, split: str = "train"
+) -> SinTaskIterator:
+    return SinTaskIterator(
+        batch_size=batch_size, num_points=num_points, seed=seed, split=split
+    )

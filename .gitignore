@@ -173,3 +173,13 @@ outputs/
 *.pdf
 *.png
 *.svg
+*.jpg
+
+# NVIDIA 
+*.nsys-rep
+*.sqlite
+
+# Numpy dataset files
+*.npy
+*.npz
+*.zip

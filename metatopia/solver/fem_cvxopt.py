@@ -1,35 +1,43 @@
-import jax.numpy as jnp
-import numpy as np
 import cvxopt
 import cvxopt.cholmod
 import jax
+import jax.numpy as jnp
+import numpy as np
 
-from metatopia import TopOptConfig, Problem
+from metatopia import TopOptConfig
 
 
 def get_stiffness_matrix(young, poisson):
     # Element stiffness matrix
     E, nu = young, poisson
-    k = np.array([
-        1 / 2 - nu / 6,
-        1 / 8 + nu / 8,
-        -1 / 4 - nu / 12,
-        -1 / 8 + 3 * nu / 8,
-        -1 / 4 + nu / 12,
-        -1 / 8 - nu / 8,
-        nu / 6,
-        1 / 8 - 3 * nu / 8,
-    ])
-    return (E / (1 - nu**2) * np.array([
-        [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
-        [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
-        [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
-        [k[3], k[6], k[5], k[0], k[7], k[2], k[1], k[4]],
-        [k[4], k[5], k[6], k[7], k[0], k[1], k[2], k[3]],
-        [k[5], k[4], k[3], k[2], k[1], k[0], k[7], k[6]],
-        [k[6], k[3], k[4], k[1], k[2], k[7], k[0], k[5]],
-        [k[7], k[2], k[1], k[4], k[3], k[6], k[5], k[0]],
-    ]))
+    k = np.array(
+        [
+            1 / 2 - nu / 6,
+            1 / 8 + nu / 8,
+            -1 / 4 - nu / 12,
+            -1 / 8 + 3 * nu / 8,
+            -1 / 4 + nu / 12,
+            -1 / 8 - nu / 8,
+            nu / 6,
+            1 / 8 - 3 * nu / 8,
+        ]
+    )
+    return (
+        E
+        / (1 - nu**2)
+        * np.array(
+            [
+                [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
+                [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
+                [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
+                [k[3], k[6], k[5], k[0], k[7], k[2], k[1], k[4]],
+                [k[4], k[5], k[6], k[7], k[0], k[1], k[2], k[3]],
+                [k[5], k[4], k[3], k[2], k[1], k[0], k[7], k[6]],
+                [k[6], k[3], k[4], k[1], k[2], k[7], k[0], k[5]],
+                [k[7], k[2], k[1], k[4], k[3], k[6], k[5], k[0]],
+            ]
+        )
+    )
 
 
 def young_modulus(x, E_0, E_min, p=3):
@@ -48,16 +56,18 @@ def get_k(stiffness, ke):
     n2 = (Ny + 1) * (elx + 1) + (ely + 0)
     n3 = (Ny + 1) * (elx + 1) + (ely + 1)
     n4 = (Ny + 1) * (elx + 0) + (ely + 1)
-    edof = np.array([
-        2 * n1,
-        2 * n1 + 1,
-        2 * n2,
-        2 * n2 + 1,
-        2 * n3,
-        2 * n3 + 1,
-        2 * n4,
-        2 * n4 + 1,
-    ])
+    edof = np.array(
+        [
+            2 * n1,
+            2 * n1 + 1,
+            2 * n2,
+            2 * n2 + 1,
+            2 * n3,
+            2 * n3 + 1,
+            2 * n4,
+            2 * n4 + 1,
+        ]
+    )
     edof = edof.T[0]
 
     x_list = np.repeat(edof, 8)  # flat list pointer of each node in an element
@@ -86,22 +96,17 @@ def _get_dof_indices(freedofs, fixdofs, k_xlist, k_ylist):
     return index_map, keep, np.stack([i, j])
 
 
-def displace_cvxopt(x_phys,
-                    ke,
-                    forces,
-                    freedofs,
-                    fixdofs,
-                    *,
-                    penalty=3,
-                    E_min=1e-9,
-                    E_0=1):
+def displace_cvxopt(
+    x_phys, ke, forces, freedofs, fixdofs, *, penalty=3, E_min=1e-9, E_0=1
+):
     # Displaces the load x using finite element techniques. The spsolve here
     # occupies the majority of this entire simulation's runtime.
     stiffness = young_modulus(x_phys, E_0, E_min, p=penalty)
     k_entries, k_ylist, k_xlist = get_k(stiffness, ke)
 
-    index_map, keep, indices = _get_dof_indices(freedofs, fixdofs, k_ylist,
-                                                k_xlist)
+    index_map, keep, indices = _get_dof_indices(
+        freedofs, fixdofs, k_ylist, k_xlist
+    )
 
     # Explicit casting is needed when using JAX version > 0.4.25
     # indices = np.asarray(indices)
@@ -117,14 +122,9 @@ def displace_cvxopt(x_phys,
     return u_values[index_map]
 
 
-def compliance(x_phys,
-               u,
-               ke,
-               *,
-               penalty=3,
-               E_min=1e-9,
-               E_0=1,
-               elementwise=True):
+def compliance(
+    x_phys, u, ke, *, penalty=3, E_min=1e-9, E_0=1, elementwise=True
+):
     # index map
     Ny, Nx = x_phys.shape
     ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))  # x, y coords
@@ -134,16 +134,18 @@ def compliance(x_phys,
     n2 = (Ny + 1) * (elx + 1) + (ely + 0)
     n3 = (Ny + 1) * (elx + 1) + (ely + 1)
     n4 = (Ny + 1) * (elx + 0) + (ely + 1)
-    all_ixs = np.array([
-        2 * n1,
-        2 * n1 + 1,
-        2 * n2,
-        2 * n2 + 1,
-        2 * n3,
-        2 * n3 + 1,
-        2 * n4,
-        2 * n4 + 1,
-    ])
+    all_ixs = np.array(
+        [
+            2 * n1,
+            2 * n1 + 1,
+            2 * n2,
+            2 * n2 + 1,
+            2 * n3,
+            2 * n3 + 1,
+            2 * n4,
+            2 * n4 + 1,
+        ]
+    )
 
     # select from u matrix
     u_selected = u[all_ixs]
@@ -178,12 +180,9 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
             E_0=cfg.young,
         )
 
-        ce = compliance(x,
-                        u,
-                        ke,
-                        penalty=cfg.penalty,
-                        E_min=cfg.young_min,
-                        E_0=cfg.young)
+        ce = compliance(
+            x, u, ke, penalty=cfg.penalty, E_min=cfg.young_min, E_0=cfg.young
+        )
 
         return ce
 
@@ -202,14 +201,17 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
             return result.astype(x.dtype)
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
-            jnp.broadcast_shapes(x.shape), x.dtype)
+            jnp.broadcast_shapes(x.shape), x.dtype
+        )
 
-        return jax.pure_callback(_compliance_fn_host,
-                                 result_shape_dtypes,
-                                 x,
-                                 problem.normals,
-                                 problem.forces,
-                                 vectorized=False)
+        return jax.pure_callback(
+            _compliance_fn_host,
+            result_shape_dtypes,
+            x,
+            problem["normals"],
+            problem["forces"],
+            vectorized=False,
+        )
 
     @compliance_fn.defjvp
     def f_jvp(primals, tangents):
@@ -223,7 +225,7 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x**(p) * (E_0 - E_min)
+    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
 
     @jax.custom_vjp
     def compliance_loss_jax(x, problem):
@@ -241,7 +243,7 @@ def setup_solver_cvxopt(cfg: TopOptConfig):
         E_min = cfg.young_min
         E_0 = cfg.young
         p = cfg.penalty
-        c = -ce * p * (x**(p - 1) * (E_0 - E_min))
+        c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
         # For problem, we have zero cotangents,
         return (c, None)
 

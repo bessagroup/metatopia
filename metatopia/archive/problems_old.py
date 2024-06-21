@@ -1,10 +1,9 @@
+import dataclasses
 from typing import Optional, Union
 
-import dataclasses
-
-import numpy as np
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
+import numpy as np
+
 
 X, Y = 0, 1
 

@@ -1,20 +1,30 @@
+from typing import Any, Callable, Union
+
 import equinox as eqx
+import equinox.internal as eqxi
+import jax.numpy as jnp
+import optax
 from jaxtyping import PyTree
-import jax.random as jr
-import jax
-from .base_learner import AbstractMetaLearner, AbstractMetaLearnerState
-from metatopia.utils import (tree_mean, tree_std, tree_add_scalar_mul,
-                             verbose_print, tree_l2_norm, tree_div)
-import jax.tree_util as jtu
+
+import metatopia as mtp
+from metatopia.utils import (
+    tree_add_scalar_mul,
+    tree_mean,
+)
+
+from .base_learner import (
+    AbstractMetaLearner,
+    AbstractMetaLearnerState,
+)
 
 
-class ReptileState(AbstractMetaLearnerState):
-    """
-    State of the Reptile meta-learner.
-    """
-    meta_params: PyTree
-    meta_opt_state: PyTree
-    n_steps: int
+AxisSpec = Union[bool, Callable[[Any], bool]]
+
+
+class _ReptileState(AbstractMetaLearnerState):
+    params: PyTree
+    static: PyTree
+    opt_state: optax.OptState
 
 
 class Reptile(AbstractMetaLearner):
@@ -22,154 +32,100 @@ class Reptile(AbstractMetaLearner):
     https://arxiv.org/pdf/1803.02999.pdf
     """
 
-    def initialise_learner_state(self, key):
-        meta_params = self.params
-        return ReptileState(meta_params=meta_params,
-                            meta_opt_state=self.meta_opt.init(meta_params),
-                            n_steps=0)
+    name: str = "Reptile"
+    model: eqx.Module
+    inner_opt: optax.GradientTransformation
+    meta_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    context_filter: PyTree[AxisSpec]
+    shared_filter: PyTree[AxisSpec]
 
-    def meta_grad(self, adapted_params, meta_params):
-        avg_adapted_params = tree_mean(adapted_params, axis=0)
-        meta_grad = tree_add_scalar_mul(meta_params, -1.0, avg_adapted_params)
+    def __init__(
+        self,
+        model: eqx.Module,
+        inner_opt: optax.GradientTransformation,
+        meta_opt: optax.GradientTransformation,
+        inner_loss_fn: Callable,
+        outer_loss_fn: Callable,
+        context_filter: PyTree[AxisSpec] = eqx.is_array,
+        shared_filter: PyTree[AxisSpec] = eqx.is_array,
+    ):
+        self.model = model
 
-        # Scale the gradient
-        factor = self.learner_cfg.inner_lr * self.learner_cfg.inner_steps
-        return jtu.tree_map(lambda x: x / factor, meta_grad)
+        self.inner_opt = eqxi.closure_to_pytree(inner_opt)
+        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
 
-    def get_update_fn(self):
+        self.inner_loss_fn = inner_loss_fn
+        self.outer_loss_fn = outer_loss_fn
 
-        def update_fn(carry, _):
-            state, key = carry
+        self.context_filter = context_filter
+        self.shared_filter = shared_filter
 
-            key, subkey = jr.split(key, 2)
+        if self.context_filter is not None:
+            mtp.logger.warning(
+                "Note that Reptile meta-update rule is not "
+                "compatible with ANIL or CAVIA context filters."
+            )
 
-            train_batch, _ = self.task_generator_fn(
-                batch_size=self.learner_cfg.batch_size, key=subkey)
+    def init_state(self):
+        """
+        Returns the initial state for the meta-learner.
+        """
+        params, static = eqx.partition(self.model, self.shared_filter)
 
-            adapted_params, inner_losses, logs = self.adapt(
-                state.meta_params, train_batch, self.learner_cfg.inner_steps)
+        return _ReptileState(
+            params=params, static=static, opt_state=self.meta_opt.init(params)
+        )
 
-            meta_losses = self.batched_meta_loss(adapted_params, train_batch)
-            meta_loss = tree_mean(meta_losses, axis=0)
+    def meta_loss_value_and_grad(
+        self, params, static, train_batch, test_batch, steps
+    ):
+        # Adapt and evalaute on the same batch (train)
+        (adapted_params, static), losses, metrics = self.adapt_and_evaluate(
+            params,
+            static,
+            adapt_batch=train_batch,
+            evaluate_batch=train_batch,
+            steps=steps,
+        )
 
-            meta_grad = self.meta_grad(adapted_params, state.meta_params)
-            updates, meta_opt_state = self.meta_opt.update(
-                meta_grad, state.meta_opt_state)
+        model = eqx.combine(adapted_params, static)
 
-            meta_params = eqx.apply_updates(state.meta_params, updates)
+        adapted_params, adapted_static = eqx.partition(
+            model, self.shared_filter
+        )
 
-            # Evaluates to True if log_every_n is not 0 or None
-            if self.log_every_n:
-                verbose_print(state.n_steps, meta_loss,
-                              self.learner_cfg.outer_steps, self.log_every_n)
+        adapted_params = tree_mean(adapted_params)
+        meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
+        meta_loss = jnp.mean(losses)
 
-            updated_state = ReptileState(meta_params=meta_params,
-                                         meta_opt_state=meta_opt_state,
-                                         n_steps=state.n_steps + 1)
+        return (meta_loss, metrics), meta_grad
 
-            return (updated_state, key), (meta_loss, logs)
+    def update(
+        self,
+        state: _ReptileState,
+        train_batch: Any,
+        test_batch: Any,
+        cfg: mtp.LearnerConfig,
+    ):
+        """
+        Returns an updated meta learner state given the meta-batch.
+        """
 
-        return update_fn
+        (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
+            state.params,
+            state.static,
+            train_batch,
+            test_batch,
+            cfg.inner_steps,
+        )
 
+        updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
+        params = eqx.apply_updates(state.params, updates)
 
-class VRReptileState(AbstractMetaLearnerState):
-    meta_params: PyTree  # w_t
-    prev_meta_params: PyTree  # w_t-1
-    prev_meta_grad: PyTree  # c_t-1
-    meta_opt_state: PyTree
-    n_steps: int
+        new_state = _ReptileState(
+            params=params, static=state.static, opt_state=opt_state
+        )
 
-
-class VRReptile(Reptile):
-    """
-    Variance-reduced Reptile variant based on the STORM algorithm.
-    https://proceedings.mlr.press/v162/yang22g/yang22g.pdf
-    """
-
-    def initialise_learner_state(self, key):
-        init_meta_params = self.params  # w0
-        meta_opt_state = self.meta_opt.init(init_meta_params)
-
-        # Standard Reptile step - Algorithm 3, Lines 2-12
-        train_batch, _ = self.task_generator_fn(
-            batch_size=self.learner_cfg.batch_size, key=key)
-
-        adapted_params, inner_losses, logs = self.adapt(
-            init_meta_params, train_batch, self.learner_cfg.inner_steps)
-
-        meta_losses = self.batched_meta_loss(adapted_params, train_batch)
-        meta_loss = tree_mean(meta_losses, axis=0)
-
-        meta_grad = self.meta_grad(adapted_params, init_meta_params)
-
-        # Calculate the update
-        updates, meta_opt_state = self.meta_opt.update(meta_grad,
-                                                       meta_opt_state)
-
-        # Apply the update
-        meta_params = eqx.apply_updates(init_meta_params, updates)
-
-        return VRReptileState(
-            prev_meta_params=init_meta_params,
-            meta_params=meta_params,
-            prev_meta_grad=meta_grad,  # c_0
-            meta_opt_state=meta_opt_state,
-            n_steps=0)
-
-    def get_update_fn(self):
-
-        def update_fn(carry, _):
-
-            state, key = carry
-            # Split the key to avoid reuse
-            key, subkey = jr.split(key, 2)
-
-            # Sample a batch of task from the distribution
-            train_batch, _ = self.task_generator_fn(
-                batch_size=self.learner_cfg.batch_size, key=subkey)
-
-            adapted_params, loss_history, logs = self.adapt(
-                state.meta_params, train_batch, self.learner_cfg.inner_steps)
-
-            meta_losses = self.batched_meta_loss(adapted_params, train_batch)
-            meta_loss = tree_mean(meta_losses, axis=0)
-            meta_grad = self.meta_grad(adapted_params, state.meta_params)
-
-            # NOTE: fpmp - from previous meta param
-
-            adapted_fpmp, loss_history_fpmp, logs_fpmp = self.adapt(
-                state.prev_meta_params, train_batch,
-                self.learner_cfg.inner_steps)
-
-            # Here, diff approximates the gradient of the meta-loss
-            meta_grad_fpmp = self.meta_grad(adapted_fpmp,
-                                            state.prev_meta_params)
-
-            diff = tree_add_scalar_mul(state.prev_meta_grad, -1.0,
-                                       meta_grad_fpmp)  # c_t-1 - d_t-1
-
-            # NOTE: gamma should be a hyperparameter!
-            gamma = 0.1
-            vr_meta_grad = tree_add_scalar_mul(meta_grad, (1 - gamma), diff)
-
-            # Calculate the update
-            updates, meta_opt_state = self.meta_opt.update(
-                vr_meta_grad, state.meta_opt_state)
-
-            # Apply the update
-            meta_params = eqx.apply_updates(state.meta_params, updates)
-
-            # Evaluates to True if log_every_n is not 0 or None
-            if self.log_every_n:
-                verbose_print(state.n_steps, meta_loss,
-                              self.learner_cfg.outer_steps, self.log_every_n)
-
-            updated_state = VRReptileState(prev_meta_params=state.meta_params,
-                                           meta_params=meta_params,
-                                           prev_meta_grad=vr_meta_grad,
-                                           meta_opt_state=meta_opt_state,
-                                           n_steps=state.n_steps + 1)
-
-            return (updated_state, key), (meta_loss, logs)
-
-        return update_fn
+        return new_state, meta_loss, metrics

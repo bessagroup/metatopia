@@ -1,141 +1,234 @@
+import time
+from functools import partial
+from typing import Callable, Tuple
+
 import equinox as eqx
+import hydra
+import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax
-from functools import partial
 import metatopia as mtp
-from abc import abstractmethod
-
+import metatopia.learners as mtpl
 import optax
-import optimistix as optx
-import inspect
-from metatopia.utils import plot_meta_losses
+from dataset import sin_task_iterator
+from metatopia.utils import plot_meta_losses, tree_l2_norm
+from omegaconf import DictConfig, OmegaConf
 from plot import plot_sinusoid_validation
-from dataset import generate_sin_tasks, generate_sinusoids
-import time
+
 
 jax.config.update("jax_enable_x64", True)
+# jax.config.update("jax_debug_nans", True)
 
-from metatopia.learners import VRReptile, Reptile, MAML, learn
 
 ###############################################################################
-# Loss functions - these are all specific to the sinusoidal regression task.
+# Configuration
 ###############################################################################
 
 
-def mse_loss_fn(params, static, sample):
-    X, Y = sample
+def parse_configs(cfg: DictConfig):
+    cfg_dict = OmegaConf.to_container(cfg, resolve=True)
+    learner_cfg = mtp.LearnerConfig(**cfg_dict["learner"])
+    experiment_cfg = mtp.ExperimentConfig(**cfg_dict["experiment"])
+
+    return learner_cfg, experiment_cfg
+
+
+###############################################################################
+# Data iterators
+###############################################################################
+
+
+def get_train_test_iterators() -> Tuple[Callable, Callable]:
+    train_iterator_fn = partial(sin_task_iterator, num_points=10)
+    test_iterator_fn = partial(sin_task_iterator, num_points=10, split="test")
+    return train_iterator_fn, test_iterator_fn
+
+
+def get_val_iterator() -> Callable:
+    val_iterator_fn = partial(sin_task_iterator, num_points=10)
+    return val_iterator_fn
+
+
+###############################################################################
+# Loss functions - specific to the sinusoidal regression task.
+###############################################################################
+
+
+def mse_loss_fn(params, static, sample, args=None):
     model = eqx.combine(params, static)
-    pred = jax.vmap(model)(X)
-    return jnp.square(Y - pred).mean()
+    pred = jax.vmap(model)(sample["x"])
+    return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def inner_loss(params, static, sample):
+def inner_loss(params, static, sample, args=None):
     inner_loss = mse_loss_fn(params, static, sample)
     return inner_loss, None
 
 
 def outer_loss(params, static, sample):
-    X, Y = sample
     outer_loss = mse_loss_fn(params, static, sample)
     return outer_loss, None
 
 
-if __name__ == "__main__":
+###############################################################################
+# Traning
+###############################################################################
 
-    def default_learner_cfg():
-        return mtp.LearnerConfig(
-            inner_lr=1e-2,
-            outer_lr=1e-3,
-            inner_steps=10,
-            outer_steps=5_000,
-            batch_size=10,
-        )
 
-    learner_cfg = default_learner_cfg()
-    key = jr.PRNGKey(0)
+def train(learner, learner_cfg, experiment_cfg):
+    train_iterator_fn, test_iterator_fn = get_train_test_iterators()
 
-    model = mtp.models.get_simple_mlp_model(key=key)
-
-    inner_opt = optax.adam(learner_cfg.inner_lr, eps_root=1e-8)
-    meta_opt = optax.adam(learner_cfg.outer_lr)
-
-    task_generator_fn = partial(generate_sin_tasks, num_points=10)
-    params, static = eqx.partition(model, eqx.is_array)
-
-    learner = MAML(model=model,
-                   inner_loss_fn=inner_loss,
-                   outer_loss_fn=outer_loss,
-                   inner_opt=inner_opt,
-                   meta_opt=meta_opt,
-                   task_generator_fn=task_generator_fn,
-                   learner_cfg=learner_cfg,
-                   log_every_n=1000)
-
-    mtp.logger.info(
-        f"Starting a training loop with {learner_cfg.outer_steps} outer and {learner_cfg.inner_steps} inner steps."
+    learned_model, meta_losses, metrics = mtpl.learn(
+        learner=learner,
+        train_iterator_fn=train_iterator_fn,
+        test_iterator_fn=test_iterator_fn,
+        cfg=learner_cfg,
+        seed=experiment_cfg.train_seed,
     )
-    t0 = time.time()
-    meta_params, meta_losses, metrics = learn(learner, key)
 
-    t1 = time.time()
-    elapsed = t1 - t0
+    return learner, learned_model, meta_losses, metrics
 
-    mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
-    # Validation
-    plot_meta_losses(meta_losses)
+###############################################################################
+# Validation
+###############################################################################
 
-    validation_batch_size = 100
-    val_key = jr.PRNGKey(1)
-    validation_steps = learner_cfg.inner_steps
 
-    # Note - for out of distribution tasks, we can use the exponentials
-    data, labels, amp, phase = generate_sinusoids(validation_batch_size,
-                                                  10,
-                                                  key=key)
-    validation_batch = (data, labels)
+def validate(
+    learner,
+    init_model,
+    learned_model,
+    meta_losses,
+    metrics,
+    experiment_cfg,
+    plot_results: bool = True,
+):
+    validation_iterator_fn = get_val_iterator()
 
-    adapted_meta_params, loss_history, _ = learner.adapt(
-        meta_params, validation_batch, validation_steps)
-    adapted_init_params, loss_history, _ = learner.adapt(
-        params, validation_batch, validation_steps)
+    validation_batch = next(
+        validation_iterator_fn(
+            batch_size=experiment_cfg.validation_batch_size,
+            seed=experiment_cfg.validation_seed,
+        )
+    )
 
+    params, static = eqx.partition(learned_model, learner.shared_filter)
+    params_init, static_init = eqx.partition(init_model, learner.shared_filter)
+
+    (adapted_params, static), losses_meta, metrics = (
+        learner.adapt_and_evaluate(
+            params,
+            static,
+            validation_batch,
+            validation_batch,
+            experiment_cfg.validation_steps,
+        )
+    )
+
+    (adapted_params_init, static_init), losses_std, metrics = (
+        learner.adapt_and_evaluate(
+            params_init,
+            static_init,
+            validation_batch,
+            validation_batch,
+            experiment_cfg.validation_steps,
+        )
+    )
+
+    @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):
         model = eqx.combine(params, static)
         return jax.vmap(model)(X)
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
-    Ys = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_meta_params,
-                                                        static, X)
-    Ys0 = jax.vmap(apply_model, in_axes=(0, None, None))(adapted_init_params,
-                                                         static, X)
+    Ys0 = apply_model(adapted_params_init, static_init, X)
+    Ys = apply_model(adapted_params, static, X)
 
-    # The overall performance should be judged by the performance on
-    # validation tasks, not the training tasks.
-    avg_loss_meta, _ = jax.vmap(outer_loss,
-                                in_axes=(0, None, 0))(adapted_meta_params,
-                                                      static, validation_batch)
-    avg_loss_std, _ = jax.vmap(outer_loss,
-                               in_axes=(0, None, 0))(adapted_init_params,
-                                                     static, validation_batch)
+    mean_std_loss = jnp.mean(losses_std)
+    mean_meta_loss = jnp.mean(losses_meta)
 
-    mtp.logger.info(f"Meta-learner average loss: {avg_loss_meta.mean():.4f}")
-    mtp.logger.info(
-        f"Standard learner average loss: {avg_loss_std.mean():.4f}")
+    mtp.logger.info(f"{'Validation loss (standard):':<30}{mean_std_loss:.4f}")
+    mtp.logger.info(f"{'Validation loss (meta):':<30}{mean_meta_loss:.4f}")
+    if plot_results:
+        plot_meta_losses(meta_losses)
+        plot_sinusoid_validation(
+            X, Ys, Ys0, validation_batch, n_plots=4, algo_name=learner.name
+        )
+    return None
 
-    # Visualize the results
-    n_plots = 2
 
-    plot_sinusoid_validation(
-        X,
-        Ys,
-        Ys0,
-        amp,
-        phase,
-        data,
-        labels,
-        n_plots=3,
-        algo_name="Reptile",
+###############################################################################
+# Main script
+###############################################################################
+@hydra.main(version_base=None, config_path="conf", config_name="config")
+def main(cfg: DictConfig) -> None:
+    # Parse the Hydra configuration
+    learner_cfg, experiment_cfg = parse_configs(cfg)
+
+    # Define the model
+    model = mtp.models.MLPContext(
+        in_features=1,
+        hidden_features=40,
+        hidden_layers=2,
+        out_features=1,
+        concatenate_context=True,
+        embedding_dim=4,
+        key=jr.PRNGKey(0),
     )
+
+    # Define the optimisers
+    inner_opt = optax.sgd(learner_cfg.inner_lr)
+    meta_opt = optax.adam(learner_cfg.outer_lr)
+
+    learner_name = experiment_cfg.base_learner
+    context_name = experiment_cfg.context_learner
+
+    base_learner_class = mtpl.get_learner_by_name(learner_name)
+
+    context_filter, shared_filter = mtpl.get_context_filters_by_name(
+        context_name, model
+    )
+
+    # Define the learners - base and context
+    learner = mtpl.iMAML(
+        model=model,
+        inner_opt=inner_opt,
+        meta_opt=meta_opt,
+        inner_loss_fn=inner_loss,
+        outer_loss_fn=outer_loss,
+        context_filter=context_filter,
+        shared_filter=shared_filter,
+    )
+
+    if cfg.experiment.mode == "train":
+        mtp.logger.info(
+            f"Training {context_name} {learner.name} for "
+            f"{learner_cfg.outer_steps} outer "
+            f"and {learner_cfg.inner_steps} inner steps."
+        )
+        t0 = time.time()
+        learner, trained_model, meta_losses, metrics = train(
+            learner, learner_cfg, experiment_cfg
+        )
+        t1 = time.time()
+        elapsed = t1 - t0
+        mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
+
+    elif cfg.experiment.mode == "load":
+        mtp.logger.info("This script does not support loading checkpoints.")
+
+    # Validate the trained model
+    validate(
+        learner,
+        model,
+        trained_model,
+        meta_losses,
+        metrics,
+        experiment_cfg,
+        plot_results=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

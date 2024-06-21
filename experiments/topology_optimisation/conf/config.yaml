@@ -8,24 +8,29 @@ topopt:
   penalty: 3.0
   r_min: 2
 
+# Main configuration file for the meta_to experiment
 learner:
-  batch_size: 1
+  batch_size: 3
+  inner_steps: 10
+  outer_steps: 100
   inner_lr: 1e-4
   outer_lr: 1e-5
-  inner_steps: 10
-  outer_steps: 500
+  log_every_n: 10
 
 experiment:
-  train: True
-  resume_checkpoint: "outputs/metatopia/21-05_14-59"
-  seed: 2137
-  validation_inner_steps: 
+  mode: train # options: 'train' or 'load'
+  resume_checkpoint: /home/igork/projects/metatopia/outputs/topology/21-06_17-29
+  base_learner: Reptile
+  context_learner: vanilla
+  model_seed: 1
+  train_seed: 2
+  validation_seed: 3
+  validation_steps: 5 
   validation_batch_size: 10
-  algorithm: Reptile
 
 # Output directory settings
 hydra:
   job:
-    name: "metatopia"  
+    name: "topology"  
   run:
     dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"

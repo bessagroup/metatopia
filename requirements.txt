@@ -1,7 +1,8 @@
-lineax==0.0.4
+lineax
 equinox
 optimistix
 optax
 proplot
 cvxopt
 hydra-core
+ruff

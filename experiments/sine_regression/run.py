@@ -11,7 +11,7 @@ import metatopia as mtp
 import metatopia.learners as mtpl
 import optax
 from dataset import sin_task_iterator
-from metatopia.utils import plot_meta_losses, tree_l2_norm
+from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig, OmegaConf
 from plot import plot_sinusoid_validation
 
@@ -38,14 +38,29 @@ def parse_configs(cfg: DictConfig):
 ###############################################################################
 
 
-def get_train_test_iterators() -> Tuple[Callable, Callable]:
-    train_iterator_fn = partial(sin_task_iterator, num_points=10)
-    test_iterator_fn = partial(sin_task_iterator, num_points=10, split="test")
+def get_train_test_iterators(
+    experiment_cfg: mtp.ExperimentConfig,
+) -> Tuple[Callable, Callable]:
+    # [NOTE]: The seed is set to the training seed to ensure that the
+    # training and test samples come from the same tasks.
+    train_iterator_fn = partial(
+        sin_task_iterator, num_points=10, seed=experiment_cfg.train_seed
+    )
+    test_iterator_fn = partial(
+        sin_task_iterator,
+        num_points=10,
+        seed=experiment_cfg.train_seed,
+        split="test",
+    )
     return train_iterator_fn, test_iterator_fn
 
 
-def get_val_iterator() -> Callable:
-    val_iterator_fn = partial(sin_task_iterator, num_points=10)
+def get_val_iterator(
+    experiment_cfg: mtp.ExperimentConfig,
+) -> Callable:
+    val_iterator_fn = partial(
+        sin_task_iterator, num_points=10, seed=experiment_cfg.validation_seed
+    )
     return val_iterator_fn
 
 
@@ -76,14 +91,15 @@ def outer_loss(params, static, sample):
 
 
 def train(learner, learner_cfg, experiment_cfg):
-    train_iterator_fn, test_iterator_fn = get_train_test_iterators()
+    train_iterator_fn, test_iterator_fn = get_train_test_iterators(
+        experiment_cfg
+    )
 
     learned_model, meta_losses, metrics = mtpl.learn(
         learner=learner,
         train_iterator_fn=train_iterator_fn,
         test_iterator_fn=test_iterator_fn,
         cfg=learner_cfg,
-        seed=experiment_cfg.train_seed,
     )
 
     return learner, learned_model, meta_losses, metrics
@@ -101,9 +117,9 @@ def validate(
     meta_losses,
     metrics,
     experiment_cfg,
-    plot_results: bool = True,
+    plot_results: bool = False,
 ):
-    validation_iterator_fn = get_val_iterator()
+    validation_iterator_fn = get_val_iterator(experiment_cfg)
 
     validation_batch = next(
         validation_iterator_fn(
@@ -191,7 +207,7 @@ def main(cfg: DictConfig) -> None:
     )
 
     # Define the learners - base and context
-    learner = mtpl.iMAML(
+    learner = base_learner_class(
         model=model,
         inner_opt=inner_opt,
         meta_opt=meta_opt,

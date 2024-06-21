@@ -48,7 +48,7 @@ def parse_configs(cfg: DictConfig):
 def get_train_test_iterators(
     experiment_cfg: mtp.ExperimentConfig,
 ) -> Tuple[Callable, Callable]:
-    dataset_dir = "experiments/dali/g_data/dataset_1k/dataset_1k"
+    dataset_dir = "experiments/topology_optimisation/data"
     train_iterator_fn = mtp.dataset.get_iterator_fn(
         dataset_dir, seed=experiment_cfg.train_seed
     )
@@ -61,7 +61,7 @@ def get_val_iterator(experiment_cfg: mtp.ExperimentConfig) -> Callable:
     # For now, we a different seed to ensure that the validation
     # iterator is different from the training iterator.
 
-    dataset_dir = "experiments/dali/g_data/dataset_1k/dataset_1k"
+    dataset_dir = "experiments/topology_optimisation/data"
     val_iterator_fn = mtp.dataset.get_iterator_fn(
         dataset_dir, seed=experiment_cfg.validation_seed
     )
@@ -394,7 +394,7 @@ def main(cfg: DictConfig) -> None:
         meta_losses=meta_losses,
         experiment_cfg=experiment_cfg,
         coords=coords,
-        plot_results=True,
+        plot_results=False,
     )
 
     t1 = time.time()

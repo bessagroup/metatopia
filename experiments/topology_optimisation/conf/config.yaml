@@ -19,14 +19,27 @@ learner:
 
 experiment:
   mode: train # options: 'train' or 'load'
-  resume_checkpoint: /home/igork/projects/metatopia/outputs/topology/21-06_17-29
+  resume_checkpoint: /home/igork/projects/metatopia/outputs/topology/21-06_23-47
   base_learner: Reptile
   context_learner: vanilla
   model_seed: 1
   train_seed: 2
   validation_seed: 3
-  validation_steps: 5 
+  validation_steps: 10 
   validation_batch_size: 10
+  # data_dir: 
+  #   train: /home/igor.kuszczak/scratch/metatopia/experiments/topology_optimisation/data
+  #   test: /home/igor.kuszczak/scratch/metatopia/experiments/topology_optimisation/data
+  #   validation: /home/igork/projects/metatopia/data
+  
+  data_dir: 
+    train: /home/igork/projects/metatopia/experiments/topology_optimisation/data
+    test: /home/igork/projects/metatopia/experiments/topology_optimisation/data
+    validation: /home/igork/projects/metatopia/experiments/topology_optimisation/data
+
+  
+  
+
 
 # Output directory settings
 hydra:

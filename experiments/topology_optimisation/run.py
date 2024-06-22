@@ -48,22 +48,22 @@ def parse_configs(cfg: DictConfig):
 def get_train_test_iterators(
     experiment_cfg: mtp.ExperimentConfig,
 ) -> Tuple[Callable, Callable]:
-    dataset_dir = "experiments/topology_optimisation/data"
     train_iterator_fn = mtp.dataset.get_iterator_fn(
-        dataset_dir, seed=experiment_cfg.train_seed
+        experiment_cfg.data_dir["train"], experiment_cfg.train_seed
     )
-    test_iterator_fn = train_iterator_fn
+    test_iterator_fn = mtp.dataset.get_iterator_fn(
+        experiment_cfg.data_dir["test"], experiment_cfg.train_seed
+    )
     return train_iterator_fn, test_iterator_fn
 
 
-def get_val_iterator(experiment_cfg: mtp.ExperimentConfig) -> Callable:
+def get_validation_iterator(experiment_cfg: mtp.ExperimentConfig) -> Callable:
     # [NOTE]: This should be different from the training iterator
     # For now, we a different seed to ensure that the validation
     # iterator is different from the training iterator.
 
-    dataset_dir = "experiments/topology_optimisation/data"
     val_iterator_fn = mtp.dataset.get_iterator_fn(
-        dataset_dir, seed=experiment_cfg.validation_seed
+        experiment_cfg.data_dir["validation"], experiment_cfg.validation_seed
     )
     return val_iterator_fn
 
@@ -176,7 +176,7 @@ def validate(
     plot_results: bool = True,
 ):
     validation_batch_size = experiment_cfg.validation_batch_size
-    validation_iterator_fn = get_val_iterator(experiment_cfg)
+    validation_iterator_fn = get_validation_iterator(experiment_cfg)
     validation_batch = next(
         validation_iterator_fn(
             batch_size=validation_batch_size,

@@ -3,41 +3,34 @@ from nvidia.dali.plugin.jax import data_iterator
 
 
 def get_iterator_fn(data_dir: str, seed: int):
+    # Common keyword arguments for all readers
+    common_kwd = {
+        "file_root": data_dir,
+        "seed": seed,
+        "random_shuffle": True,
+    }
+
     @data_iterator(
         output_map=["forces", "normals", "target_vf", "reference_compliance"],
         reader_name="forces",
-        auto_reset=True,
+        auto_reset=False,
     )
     def iterator_fn():
         forces = fn.readers.numpy(
-            file_root=data_dir,
-            file_filter="*forces.npy",
-            name="forces",
-            random_shuffle=True,
-            seed=seed,
+            file_filter="*forces.npy", name="forces", **common_kwd
         )
 
         normals = fn.readers.numpy(
-            file_root=data_dir,
-            file_filter="*normals.npy",
-            name="normals",
-            random_shuffle=True,
-            seed=seed,
+            file_filter="*normals.npy", name="normals", **common_kwd
         )
         target_vf = fn.readers.numpy(
-            file_root=data_dir,
-            file_filter="*target_vf.npy",
-            name="target_vf",
-            random_shuffle=True,
-            seed=seed,
+            file_filter="*target_vf.npy", name="target_vf", **common_kwd
         )
 
         reference_compliance = fn.readers.numpy(
-            file_root=data_dir,
             file_filter="*reference_compliance.npy",
-            name="ref_compliance",
-            random_shuffle=True,
-            seed=seed,
+            name="reference_compliance",
+            **common_kwd
         )
 
         return (

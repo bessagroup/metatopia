@@ -3,7 +3,7 @@ Base class definitions.
 """
 
 from pathlib import Path
-from typing import Callable, Literal, NamedTuple
+from typing import Callable, Dict, Literal, NamedTuple
 
 import equinox as eqx
 import jax
@@ -52,6 +52,7 @@ class ExperimentConfig(NamedTuple):
     validation_seed: int
     validation_steps: int
     validation_batch_size: int
+    data_dir: Dict[str, Path] | None = None
 
 
 class DatasetConfig(NamedTuple):

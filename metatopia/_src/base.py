@@ -52,7 +52,7 @@ class ExperimentConfig(NamedTuple):
     validation_seed: int
     validation_steps: int
     validation_batch_size: int
-    data_dir: Dict[str, Path]
+    data_dir: Dict[str, Path] | None = None
 
 
 class DatasetConfig(NamedTuple):

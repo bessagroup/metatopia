@@ -4,7 +4,7 @@ import proplot as plt
 from matplotlib.lines import Line2D
 
 
-def plot_meta_losses(meta_losses, window_size=10):
+def plot_meta_losses(meta_losses, window_size=100):
     cycle = plt.Cycle("Dark2")
     fig = plt.figure(journal="nat1")
     ax = fig.subplots()
@@ -34,7 +34,7 @@ def plot_meta_losses(meta_losses, window_size=10):
 
     ax.format(
         xlim=(0, len(meta_losses) - 1),
-        ylim=(0, np.nanpercentile(meta_losses, 95)),
+        ylim=(0, 1.1*np.nanmax(meta_losses)),
     )
 
     fig.format(xlabel="Outer loop iteration", ylabel="Meta-loss")

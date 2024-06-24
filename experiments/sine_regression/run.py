@@ -128,27 +128,25 @@ def validate(
         )
     )
 
-    params, static = eqx.partition(learned_model, learner.shared_filter)
-    params_init, static_init = eqx.partition(init_model, learner.shared_filter)
-
-    (adapted_params, static), losses_meta, metrics = (
-        learner.adapt_and_evaluate(
-            params,
-            static,
-            validation_batch,
-            validation_batch,
-            experiment_cfg.validation_steps,
-        )
+    params, static = eqx.partition(learned_model, learner.context_filter)
+    params_init, static_init = eqx.partition(
+        init_model, learner.context_filter
     )
 
-    (adapted_params_init, static_init), losses_std, metrics = (
-        learner.adapt_and_evaluate(
-            params_init,
-            static_init,
-            validation_batch,
-            validation_batch,
-            experiment_cfg.validation_steps,
-        )
+    adapted_params, losses_meta, metrics_meta = learner.adapt_and_evaluate(
+        params,
+        static,
+        validation_batch,
+        validation_batch,
+        experiment_cfg.validation_steps,
+    )
+
+    adapted_params_init, losses_std, metrics_std = learner.adapt_and_evaluate(
+        params_init,
+        static_init,
+        validation_batch,
+        validation_batch,
+        experiment_cfg.validation_steps,
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))

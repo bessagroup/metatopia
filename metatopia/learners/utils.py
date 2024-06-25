@@ -5,7 +5,7 @@ import jax.tree_util as jtu
 from jaxtyping import PyTree
 
 import metatopia as mtp
-from metatopia.learners import AbstractMetaLearner, iMAML, MAML, Reptile
+from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 
 
 def create_filter_spec(
@@ -40,7 +40,6 @@ def get_learner_by_name(learner_name) -> AbstractMetaLearner:
     learners = {
         "MAML": MAML,
         "Reptile": Reptile,
-        "iMAML": iMAML,
     }
     try:
         return learners[learner_name]

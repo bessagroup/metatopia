@@ -1,8 +1,10 @@
+from pathlib import Path
+
 from nvidia.dali import fn
 from nvidia.dali.plugin.jax import data_iterator
 
 
-def get_iterator_fn(data_dir: str, seed: int):
+def get_iterator_fn(data_dir: Path, seed: int):
     # Common keyword arguments for all readers
     common_kwd = {
         "file_root": data_dir,

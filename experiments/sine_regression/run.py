@@ -128,25 +128,27 @@ def validate(
         )
     )
 
-    params, static = eqx.partition(learned_model, learner.context_filter)
-    params_init, static_init = eqx.partition(
-        init_model, learner.context_filter
+    params, static = eqx.partition(learned_model, learner.shared_filter)
+    params_init, static_init = eqx.partition(init_model, learner.shared_filter)
+
+    (adapted_params, adapted_static), losses_meta, _, metrics_meta = (
+        learner.adapt_and_evaluate(
+            params,
+            static,
+            validation_batch,
+            validation_batch,
+            experiment_cfg.validation_steps,
+        )
     )
 
-    adapted_params, losses_meta, metrics_meta = learner.adapt_and_evaluate(
-        params,
-        static,
-        validation_batch,
-        validation_batch,
-        experiment_cfg.validation_steps,
-    )
-
-    adapted_params_init, losses_std, metrics_std = learner.adapt_and_evaluate(
-        params_init,
-        static_init,
-        validation_batch,
-        validation_batch,
-        experiment_cfg.validation_steps,
+    (adapted_params_init, adapted_static_init), losses_std, _, metrics_std = (
+        learner.adapt_and_evaluate(
+            params_init,
+            static_init,
+            validation_batch,
+            validation_batch,
+            experiment_cfg.validation_steps,
+        )
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -156,14 +158,15 @@ def validate(
 
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
-    Ys0 = apply_model(adapted_params_init, static_init, X)
-    Ys = apply_model(adapted_params, static, X)
+    Ys0 = apply_model(adapted_params_init, adapted_static_init, X)
+    Ys = apply_model(adapted_params, adapted_static, X)
 
     mean_std_loss = jnp.mean(losses_std)
     mean_meta_loss = jnp.mean(losses_meta)
 
     mtp.logger.info(f"{'Validation loss (standard):':<30}{mean_std_loss:.4f}")
     mtp.logger.info(f"{'Validation loss (meta):':<30}{mean_meta_loss:.4f}")
+
     if plot_results:
         plot_meta_losses(meta_losses)
         plot_sinusoid_validation(

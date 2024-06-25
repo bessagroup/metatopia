@@ -1,13 +1,15 @@
-from typing import Any, Callable, Union
+from typing import Any, Callable, Tuple, Union
 
 import equinox as eqx
 import equinox.internal as eqxi
+import jax
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
 
 import metatopia as mtp
 from metatopia.utils import (
+    append_final_results,
     tree_add_scalar_mul,
     tree_mean,
 )
@@ -78,19 +80,66 @@ class Reptile(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
-    def meta_loss_value_and_grad(
+    def adapt(
+        self, params: PyTree, static: PyTree, batch: Any, steps: int
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+
+        def _adapt(params: PyTree, static: PyTree, sample: Any, steps: int):
+            """
+            Single task adaptation.
+            """
+
+            def scan_fn(carry, _):
+                params, opt_state = carry
+                (loss, metrics), grads = jax.value_and_grad(
+                    self.inner_loss_fn, has_aux=True
+                )(params, static, sample)
+
+                updates, opt_state = self.inner_opt.update(grads, opt_state)
+                params = eqx.apply_updates(params, updates)
+
+                return (params, opt_state), (loss, metrics)
+
+            opt_state = self.inner_opt.init(params)
+
+            # [NOTE:] Here it does not make sense to checkpoint
+            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
+                scan_fn,
+                (params, opt_state),
+                jnp.arange(steps),
+                kind="lax",
+            )
+
+            final_loss, final_metrics = self.inner_loss_fn(
+                adapted_params, static, sample
+            )
+
+            # Calculate the final loss and metrics.
+            inner_losses = append_final_results(inner_losses, final_loss)
+            metrics = append_final_results(metrics, final_metrics)
+
+            return adapted_params, inner_losses, metrics
+
+        adapted_params, inner_losses, metrics = eqx.filter_vmap(
+            _adapt, in_axes=(None, None, 0, None)
+        )(params, static, batch, steps)
+
+        return (adapted_params, static), inner_losses, metrics
+
+    def outer_loss_value_and_grad(
         self, params, static, train_batch, test_batch, steps
     ):
-        # Adapt and evalaute on the same batch (train)
-        (adapted_params, static), losses, metrics = self.adapt_and_evaluate(
-            params,
-            static,
-            adapt_batch=train_batch,
-            evaluate_batch=train_batch,
-            steps=steps,
+        (adapted_params, adapted_static), losses, _, outer_metrics = (
+            self.adapt_and_evaluate(
+                params,
+                static,
+                train_batch,
+                train_batch,
+                steps,
+            )
         )
 
-        model = eqx.combine(adapted_params, static)
+        model = eqx.combine(adapted_params, adapted_static)
 
         adapted_params, adapted_static = eqx.partition(
             model, self.shared_filter
@@ -100,7 +149,7 @@ class Reptile(AbstractMetaLearner):
         meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
         meta_loss = jnp.mean(losses)
 
-        return (meta_loss, metrics), meta_grad
+        return (meta_loss, outer_metrics), meta_grad
 
     def update(
         self,
@@ -113,7 +162,7 @@ class Reptile(AbstractMetaLearner):
         Returns an updated meta learner state given the meta-batch.
         """
 
-        (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
+        (meta_loss, metrics), meta_grad = self.outer_loss_value_and_grad(
             state.params,
             state.static,
             train_batch,
@@ -129,3 +178,4 @@ class Reptile(AbstractMetaLearner):
         )
 
         return new_state, meta_loss, metrics
+

@@ -77,6 +77,10 @@ class MAML(AbstractMetaLearner):
     def adapt(
         self, params: PyTree, static: PyTree, batch: Any, steps: int
     ) -> Tuple[PyTree, jax.Array, PyTree]:
+        """
+        Inputs to this function should represent the shared parameters/static
+        of the model.
+        """
 
         def _adapt(params: PyTree, static: PyTree, sample: Any, steps: int):
             """
@@ -113,21 +117,22 @@ class MAML(AbstractMetaLearner):
 
             return adapted_params, inner_losses, metrics
 
+        # Adapt context only
         adapted_params, inner_losses, metrics = eqx.filter_vmap(
             _adapt, in_axes=(None, None, 0, None)
         )(params, static, batch, steps)
 
-        return adapted_params, inner_losses, metrics
+        return (adapted_params, static), inner_losses, metrics
 
     def outer_loss(self, params, static, train_batch, test_batch, steps):
-        _, losses, metrics = self.adapt_and_evaluate(
+        _, losses, _, outer_metrics = self.adapt_and_evaluate(
             params,
             static,
             train_batch,
             test_batch,
             steps,
         )
-        return jnp.mean(losses), metrics
+        return jnp.mean(losses), outer_metrics
 
     def update(
         self,

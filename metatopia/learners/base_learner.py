@@ -61,19 +61,22 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self, params, static, adapt_batch, evaluate_batch, steps
     ):
         model = eqx.combine(params, static)
-        context_params, context_static = eqx.partition(
-            model, self.context_filter
+        c_params, c_static = eqx.partition(model, self.context_filter)
+
+        (adapted_params, adapted_static), inner_losses, inner_metrics = (
+            self.adapt(c_params, c_static, adapt_batch, steps)
         )
 
-        adapted_params, *_ = self.adapt(
-            context_params, context_static, adapt_batch, steps
-        )
-
-        losses, metrics = eqx.filter_vmap(
+        losses, outer_metrics = eqx.filter_vmap(
             self.outer_loss_fn, in_axes=(0, None, 0)
-        )(adapted_params, context_static, evaluate_batch)
+        )(adapted_params, adapted_static, evaluate_batch)
 
-        return adapted_params, losses, metrics
+        return (
+            (adapted_params, adapted_static),
+            losses,
+            inner_metrics,
+            outer_metrics,
+        )
 
     @abstractmethod
     def update(

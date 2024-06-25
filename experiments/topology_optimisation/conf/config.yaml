@@ -12,7 +12,7 @@ topopt:
 learner:
   batch_size: 5
   inner_steps: 10
-  outer_steps: 10
+  outer_steps: 1_000
   inner_lr: 1e-2
   outer_lr: 1e-5
   log_every_n: 10
@@ -21,7 +21,7 @@ experiment:
   mode: train # options: 'train' or 'load'
   resume_checkpoint: /home/igork/projects/metatopia/outputs/meta_paper/reptile_50_5_3
   base_learner: MAML
-  context_learner: ANIL
+  context_learner: vanilla
   model_seed: 1
   train_seed: 2
   validation_seed: 3
@@ -39,10 +39,13 @@ hydra:
   job:
     name: "topology"  
   run:
-    dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"
+    dir: "outputs/${hydra.job.name}/${experiment.context_learner}_${experiment.base_learner}/${now:%d-%m_%H-%M}"
   
   # For multiruns
-  sweeper:
+  sweep:
+    dir: multirun/${hydra.job.name}/${experiment.context_learner}_${experiment.base_learner}/${now:%d-%m_%H-%M}"
+    subdir: ${hydra.job.num}
+
+  sweeper:    
     params:
-      learner.inner_lr: 1e-2, 1e-3, 1e-4
       learner.outer_lr: 1e-4, 1e-5, 1e-6 

@@ -1,5 +1,4 @@
 from .base_learner import AbstractMetaLearner, learn
-from .imaml import iMAML
 from .maml import MAML
 from .reptile import Reptile
 from .utils import (
@@ -12,7 +11,6 @@ from .utils import (
 __all__ = [
     "AbstractMetaLearner",
     "MAML",
-    "iMAML",
     "Reptile",
     "get_learner_by_name",
     "get_context_filters_by_name",

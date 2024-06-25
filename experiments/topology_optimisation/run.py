@@ -24,6 +24,7 @@ from omegaconf import DictConfig, OmegaConf
 
 jax.config.update("jax_enable_x64", True)
 
+absolute_path = os.path.dirname(__file__)
 
 ###############################################################################
 # Configuration
@@ -48,11 +49,15 @@ def parse_configs(cfg: DictConfig):
 def get_train_test_iterators(
     experiment_cfg: mtp.ExperimentConfig,
 ) -> Tuple[Callable, Callable]:
+    
+    train_dir = os.path.join(absolute_path, experiment_cfg.data_dir["train"])
+    test_dir = os.path.join(absolute_path, experiment_cfg.data_dir["test"])
+
     train_iterator_fn = mtp.dataset.get_iterator_fn(
-        experiment_cfg.data_dir["train"], experiment_cfg.train_seed
+        train_dir, experiment_cfg.train_seed
     )
     test_iterator_fn = mtp.dataset.get_iterator_fn(
-        experiment_cfg.data_dir["test"], experiment_cfg.train_seed
+        test_dir, experiment_cfg.train_seed
     )
     return train_iterator_fn, test_iterator_fn
 
@@ -61,9 +66,10 @@ def get_validation_iterator(experiment_cfg: mtp.ExperimentConfig) -> Callable:
     # [NOTE]: This should be different from the training iterator
     # For now, we a different seed to ensure that the validation
     # iterator is different from the training iterator.
+    val_dir = os.path.join(absolute_path, experiment_cfg.data_dir["test"])
 
     val_iterator_fn = mtp.dataset.get_iterator_fn(
-        experiment_cfg.data_dir["validation"], experiment_cfg.validation_seed
+        val_dir, experiment_cfg.validation_seed
     )
     return val_iterator_fn
 
@@ -190,9 +196,10 @@ def validate(
     mtp.logger.info(f"Validating the model on {validation_batch_size} tasks.")
 
     (
-        (adapted_params, static),
+        (adapted_params, adapted_static),
         losses_meta,
-        (metrics_meta_inner, metrics_meta_outer),
+        metrics_meta_inner,
+        metrics_meta_outer,
     ) = learner.adapt_and_evaluate(
         params,
         static,
@@ -202,9 +209,10 @@ def validate(
     )
 
     (
-        (adapted_params_init, static_init),
+        (adapted_params_init, adapted_static_init),
         losses_std,
-        (metrics_std_inner, metrics_std_outer),
+        metrics_std_inner,
+        metrics_std_outer,
     ) = learner.adapt_and_evaluate(
         params_init,
         static_init,
@@ -233,10 +241,10 @@ def validate(
 
         # [NOTE]: It would be more efficient to generate n_plots designs
         designs_meta = multi_generate_design(
-            adapted_params, static, validation_batch
+            adapted_params, adapted_static, validation_batch
         )
         designs_standard = multi_generate_design(
-            adapted_params_init, static, validation_batch
+            adapted_params_init, adapted_static_init, validation_batch
         )
 
         plot_validation_designs(
@@ -394,7 +402,7 @@ def main(cfg: DictConfig) -> None:
         meta_losses=meta_losses,
         experiment_cfg=experiment_cfg,
         coords=coords,
-        plot_results=False,
+        plot_results=True,
     )
 
     t1 = time.time()
@@ -404,3 +412,16 @@ def main(cfg: DictConfig) -> None:
 
 if __name__ == "__main__":
     main()
+    print(os.getcwd())
+    absolute_path = os.path.dirname(__file__)
+    relative_path = "data"
+    full_path = os.path.join(absolute_path, relative_path)
+
+    print("FULL PATH", full_path)
+
+    # Test if it's possible to load the data
+    train_iterator_fn = mtp.dataset.get_iterator_fn(full_path, 0)
+    iterator = train_iterator_fn(batch_size=1)
+    batch = next(iterator)
+
+    print(batch)

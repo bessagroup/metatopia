@@ -1,12 +1,14 @@
-from typing import Any, Callable, Union
+from typing import Any, Callable, Tuple, Union
 
 import equinox as eqx
 import equinox.internal as eqxi
+import jax
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
 
 import metatopia as mtp
+from metatopia.utils import append_final_results
 
 from .base_learner import (
     AbstractMetaLearner,
@@ -37,6 +39,7 @@ class MAML(AbstractMetaLearner):
     outer_loss_fn: Callable
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
+    use_checkpointing: bool
 
     def __init__(
         self,
@@ -47,6 +50,7 @@ class MAML(AbstractMetaLearner):
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
+        use_checkpointing: bool = True,
     ):
         self.model = model
 
@@ -58,6 +62,7 @@ class MAML(AbstractMetaLearner):
 
         self.context_filter = context_filter
         self.shared_filter = shared_filter
+        self.use_checkpointing = use_checkpointing
 
     def init_state(self):
         """
@@ -69,29 +74,65 @@ class MAML(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
-    def meta_loss_value_and_grad(
-        self, params, static, train_batch, test_batch, steps
-    ):
-        def multi_task_loss(params, static, train_batch, test_batch, steps):
-            # In MAML, we adapt the model parameters on the train_batch and
-            # evaluate the model on the test_batch.
-            (adapted_params, static), losses, metrics = (
-                self.adapt_and_evaluate(
-                    params,
-                    static,
-                    adapt_batch=train_batch,
-                    evaluate_batch=test_batch,
-                    steps=steps,
-                )
+    def adapt(
+        self, params: PyTree, static: PyTree, batch: Any, steps: int
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+        """
+        Inputs to this function should represent the shared parameters/static
+        of the model.
+        """
+
+        def _adapt(params: PyTree, static: PyTree, sample: Any, steps: int):
+            """
+            Single task adaptation.
+            """
+
+            def scan_fn(carry, _):
+                params, opt_state = carry
+                (loss, metrics), grads = jax.value_and_grad(
+                    self.inner_loss_fn, has_aux=True
+                )(params, static, sample)
+
+                updates, opt_state = self.inner_opt.update(grads, opt_state)
+                params = eqx.apply_updates(params, updates)
+
+                return (params, opt_state), (loss, metrics)
+
+            opt_state = self.inner_opt.init(params)
+
+            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
+                scan_fn,
+                (params, opt_state),
+                jnp.arange(steps),
+                kind="checkpoint" if self.use_checkpointing else "lax",
             )
 
-            return jnp.mean(losses), metrics
+            final_loss, final_metrics = self.inner_loss_fn(
+                adapted_params, static, sample
+            )
 
-        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
-            multi_task_loss, has_aux=True
-        )(params, static, train_batch, test_batch, steps)
+            # Calculate the final loss and metrics.
+            inner_losses = append_final_results(inner_losses, final_loss)
+            metrics = append_final_results(metrics, final_metrics)
 
-        return (meta_loss, metrics), meta_grad
+            return adapted_params, inner_losses, metrics
+
+        # Adapt context only
+        adapted_params, inner_losses, metrics = eqx.filter_vmap(
+            _adapt, in_axes=(None, None, 0, None)
+        )(params, static, batch, steps)
+
+        return (adapted_params, static), inner_losses, metrics
+
+    def outer_loss(self, params, static, train_batch, test_batch, steps):
+        _, losses, _, outer_metrics = self.adapt_and_evaluate(
+            params,
+            static,
+            train_batch,
+            test_batch,
+            steps,
+        )
+        return jnp.mean(losses), outer_metrics
 
     def update(
         self,
@@ -103,15 +144,10 @@ class MAML(AbstractMetaLearner):
         """
         Returns an updated meta learner state given the meta-batch.
         """
-        (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
-            state.params,
-            state.static,
-            train_batch,
-            test_batch,
-            cfg.inner_steps,
-        )
 
-        # jax.debug.print("meta_grad {x}", x=tree_l2_norm(meta_grad))
+        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
+            self.outer_loss, has_aux=True
+        )(state.params, state.static, train_batch, test_batch, cfg.inner_steps)
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)

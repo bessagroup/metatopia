@@ -10,23 +10,23 @@ topopt:
 
 # Main configuration file for the meta_to experiment
 learner:
-  batch_size: 5
+  batch_size: 1
   inner_steps: 10
-  outer_steps: 1_000
-  inner_lr: 1e-2
+  outer_steps: 1
+  inner_lr: 1e-4
   outer_lr: 1e-5
-  log_every_n: 10
+  log_every_n: 1
 
 experiment:
   mode: train # options: 'train' or 'load'
-  resume_checkpoint: /home/igork/projects/metatopia/outputs/meta_paper/reptile_50_5_3
+  resume_checkpoint: /home/igork/projects/metatopia/outputs/meta_paper/maml_1_10_5_outer_lr_sweep/lr_1e-5
   base_learner: MAML
-  context_learner: vanilla
+  context_learner: CAVIA
   model_seed: 1
   train_seed: 2
   validation_seed: 3
   validation_steps: 10
-  validation_batch_size: 100
+  validation_batch_size: 1
   
   data_dir: 
     train: data

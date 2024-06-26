@@ -17,8 +17,6 @@ from plot import plot_sinusoid_validation
 
 
 jax.config.update("jax_enable_x64", True)
-# jax.config.update("jax_debug_nans", True)
-
 
 ###############################################################################
 # Configuration
@@ -184,12 +182,20 @@ def main(cfg: DictConfig) -> None:
     learner_cfg, experiment_cfg = parse_configs(cfg)
 
     # Define the model
-    model = mtp.models.MLPContext(
+    mlp = mtp.models.ContextMLP(
         in_features=1,
         hidden_features=40,
         hidden_layers=2,
         out_features=1,
-        concatenate_context=True,
+        concatenate_context=False,
+        embedding_dim=0,
+        key=jr.PRNGKey(0),
+    )
+
+    model = mtp.models.HyperMLP(
+        target_net=mlp,
+        hyper_mlp_depth=1,
+        hyper_mlp_width=40,
         embedding_dim=4,
         key=jr.PRNGKey(0),
     )

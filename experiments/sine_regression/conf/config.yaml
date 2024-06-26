@@ -15,7 +15,7 @@ experiment:
   model_seed: 1
   train_seed: 2
   validation_seed: 3
-  validation_steps: 5 
+  validation_steps: 5
   validation_batch_size: 100
 
 # Output directory settings

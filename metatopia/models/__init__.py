@@ -1,12 +1,32 @@
-from .models import (
-    DesignModel,
-    get_nif_model,
-    get_simple_mlp_model,
+# from .models import (
+#     DesignModel,
+#     get_simple_mlp_model,
+#     get_siren_model,
+#     get_siren_residual_model,
+#     HyperMLP,
+#     MLPContext,
+#     Siren,
+#     SirenResidual,
+# )
+
+from .context_mlp import ContextMLP
+from .design_model import DesignModel
+from .hypernet import get_hypernet_model, HyperMLP
+from .siren import (
     get_siren_model,
-    MLPContext,
-    NeuralImplicitFlow,
+    get_siren_residual_model,
     Siren,
+    SirenResidual,
 )
 
 
-__all__ = ["get_simple_mlp_model", "get_siren_model"]
+__all__ = [
+    "get_siren_model",
+    "get_siren_residual_model",
+    "get_hypernet_model",
+    "DesignModel",
+    "ContextMLP",
+    "Siren",
+    "SirenResidual",
+    "HyperMLP",
+]

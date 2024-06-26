@@ -19,12 +19,15 @@ from metatopia.utils import (
     plot_meta_losses,
     plot_validation_designs,
 )
+
+from metatopia.utils import tree_l2_norm
 from omegaconf import DictConfig, OmegaConf
 
 
 jax.config.update("jax_enable_x64", True)
 
 absolute_path = os.path.dirname(__file__)
+
 
 ###############################################################################
 # Configuration
@@ -49,7 +52,7 @@ def parse_configs(cfg: DictConfig):
 def get_train_test_iterators(
     experiment_cfg: mtp.ExperimentConfig,
 ) -> Tuple[Callable, Callable]:
-    
+
     train_dir = os.path.join(absolute_path, experiment_cfg.data_dir["train"])
     test_dir = os.path.join(absolute_path, experiment_cfg.data_dir["test"])
 
@@ -105,7 +108,7 @@ def get_design_model(
     to_cfg: mtp.TopOptConfig, key: jr.PRNGKey, domain_shape: Tuple[int, int]
 ):
     # Base model
-    model = mtp.models.get_nif_model(
+    siren = mtp.models.get_siren_residual_model(
         in_features=2,
         hidden_features=256,
         out_features=1,
@@ -116,6 +119,15 @@ def get_design_model(
         concatenate_context=False,
         embedding_dim=0,
         key=key,
+    )
+
+    model = mtp.models.get_hypernet_model(
+        target_net=siren,
+        hyper_mlp_depth=1,
+        hyper_mlp_width=256,
+        embedding_dim=256,
+        in_features_main_net=2,
+        key=jr.PRNGKey(0),
     )
 
     # Filters used to post-process the design
@@ -412,16 +424,3 @@ def main(cfg: DictConfig) -> None:
 
 if __name__ == "__main__":
     main()
-    print(os.getcwd())
-    absolute_path = os.path.dirname(__file__)
-    relative_path = "data"
-    full_path = os.path.join(absolute_path, relative_path)
-
-    print("FULL PATH", full_path)
-
-    # Test if it's possible to load the data
-    train_iterator_fn = mtp.dataset.get_iterator_fn(full_path, 0)
-    iterator = train_iterator_fn(batch_size=1)
-    batch = next(iterator)
-
-    print(batch)

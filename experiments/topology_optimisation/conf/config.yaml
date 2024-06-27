@@ -12,7 +12,7 @@ topopt:
 learner:
   batch_size: 1
   inner_steps: 10
-  outer_steps: 1
+  outer_steps: 5_000
   inner_lr: 1e-4
   outer_lr: 1e-5
   log_every_n: 1
@@ -26,7 +26,7 @@ experiment:
   train_seed: 2
   validation_seed: 3
   validation_steps: 10
-  validation_batch_size: 4
+  validation_batch_size: 100
   
   data_dir: 
     train: data

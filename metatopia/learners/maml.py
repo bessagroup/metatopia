@@ -40,6 +40,7 @@ class MAML(AbstractMetaLearner):
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
     use_checkpointing: bool
+    multi_step: bool
 
     def __init__(
         self,
@@ -51,6 +52,7 @@ class MAML(AbstractMetaLearner):
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
         use_checkpointing: bool = True,
+        multi_step: bool = True,
     ):
         self.model = model
 
@@ -63,6 +65,7 @@ class MAML(AbstractMetaLearner):
         self.context_filter = context_filter
         self.shared_filter = shared_filter
         self.use_checkpointing = use_checkpointing
+        self.multi_step = multi_step
 
     def init_state(self):
         """
@@ -92,6 +95,8 @@ class MAML(AbstractMetaLearner):
                 (loss, metrics), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
                 )(params, static, sample)
+
+                # jax.debug.print("grads: {x}", x=grads)
 
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
@@ -125,14 +130,35 @@ class MAML(AbstractMetaLearner):
         return (adapted_params, static), inner_losses, metrics
 
     def outer_loss(self, params, static, train_batch, test_batch, steps):
-        _, losses, _, outer_metrics = self.adapt_and_evaluate(
-            params,
-            static,
-            train_batch,
-            test_batch,
-            steps,
+        _, (inner_losses, outer_losses), (inner_metrics, outer_metrics) = (
+            self.adapt_and_evaluate(
+                params,
+                static,
+                train_batch,
+                test_batch,
+                steps,
+            )
         )
-        return jnp.mean(losses), outer_metrics
+
+        # Alternatively, we could use a multi-step loss from MAML++,
+        # which is a weighted sum of the losses over the adaptation.
+
+        if self.multi_step:
+            # For now, no discounting but it seems like a reasonable
+            # thing to do.
+            discount_factor = 0.99
+            discounts = jnp.power(discount_factor, jnp.arange(steps + 1)[::-1])
+
+            # Compute the weighted sum of losses using discount factors.
+            sum_inner_losses = eqx.filter_vmap(
+                lambda l: jnp.dot(l, discounts)
+            )(inner_losses)
+            meta_loss = jnp.mean(sum_inner_losses, axis=0)
+
+        else:
+            meta_loss = jnp.mean(outer_losses, axis=0)
+
+        return meta_loss, outer_metrics
 
     def update(
         self,

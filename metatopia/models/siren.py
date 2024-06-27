@@ -223,7 +223,7 @@ class SirenResidual(eqx.Module):
             )
 
             # For SIREN, we clip the input to [-1, 1]
-            x = jnp.clip(x, -1.0, 1.0)
+            # x = jnp.clip(x, -1.0, 1.0)
 
         x = self.first_layer(x)
 

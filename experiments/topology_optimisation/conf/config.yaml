@@ -21,12 +21,12 @@ experiment:
   mode: train # options: 'train' or 'load'
   resume_checkpoint: /home/igork/projects/metatopia/outputs/meta_paper/maml_1_10_5_outer_lr_sweep/lr_1e-5
   base_learner: MAML
-  context_learner: CAVIA
+  context_learner: vanilla
   model_seed: 1
   train_seed: 2
   validation_seed: 3
   validation_steps: 10
-  validation_batch_size: 1
+  validation_batch_size: 4
   
   data_dir: 
     train: data

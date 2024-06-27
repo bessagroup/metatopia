@@ -116,9 +116,8 @@ class HyperMLP(eqx.Module):
 # of [-1/n, 1/n], where n is the number of inputs to the layer of the predicted
 # SIREN
 
-# [TODO] Implement hypernetwork initialisation based on Chang et al. paper.
 
-
+###############################################################################
 def sitzmann_hyper_weight_init(weight, *, key):
     out, in_ = weight.shape
     gain = jnp.sqrt(2.0)
@@ -141,6 +140,7 @@ def sitzmann_hyper_bias_init(bias, in_features_target_net, *, key):
     )
 
 
+###############################################################################
 def hypernet_init(
     model,
     in_features_target_net,
@@ -214,5 +214,3 @@ def get_hypernet_model(
     )
 
     return initialised_model
-
-    # Initialize the hypernetwork

@@ -67,15 +67,14 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             self.adapt(c_params, c_static, adapt_batch, steps)
         )
 
-        losses, outer_metrics = eqx.filter_vmap(
+        outer_losses, outer_metrics = eqx.filter_vmap(
             self.outer_loss_fn, in_axes=(0, None, 0)
         )(adapted_params, adapted_static, evaluate_batch)
 
         return (
             (adapted_params, adapted_static),
-            losses,
-            inner_metrics,
-            outer_metrics,
+            (inner_losses, outer_losses),
+            (inner_metrics, outer_metrics),
         )
 
     @abstractmethod

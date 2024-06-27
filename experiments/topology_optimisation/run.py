@@ -19,8 +19,6 @@ from metatopia.utils import (
     plot_meta_losses,
     plot_validation_designs,
 )
-
-from metatopia.utils import tree_l2_norm
 from omegaconf import DictConfig, OmegaConf
 
 
@@ -87,9 +85,7 @@ def get_loss_functions(
     def inner_loss(params: PyTree, static, sample):
         design_model = eqx.combine(params, static)
         rho = design_model(coords, sample)
-        # This is handled by a CPU callback
         compliance = solver(rho, sample)
-
         loss = compliance / sample["reference_compliance"]
         volume = jnp.mean(rho)
         results = mtp.TopOptResult(compliance=compliance, volume=volume)
@@ -107,6 +103,8 @@ def get_loss_functions(
 def get_design_model(
     to_cfg: mtp.TopOptConfig, key: jr.PRNGKey, domain_shape: Tuple[int, int]
 ):
+
+    s_key, h_key = jr.split(key)
     # Base model
     siren = mtp.models.get_siren_residual_model(
         in_features=2,
@@ -116,19 +114,19 @@ def get_design_model(
         num_resnet_blocks=2,
         num_layers_per_block=2,
         outermost_linear=True,
-        concatenate_context=False,
-        embedding_dim=0,
-        key=key,
+        key=s_key,
     )
 
-    model = mtp.models.get_hypernet_model(
-        target_net=siren,
-        hyper_mlp_depth=1,
-        hyper_mlp_width=256,
-        embedding_dim=256,
-        in_features_main_net=2,
-        key=jr.PRNGKey(0),
-    )
+    # model = mtp.models.get_hypernet_model(
+    #     target_net=siren,
+    #     hyper_mlp_depth=0,
+    #     hyper_mlp_width=256,
+    #     embedding_dim=64,
+    #     in_features_target_net=2,
+    #     key=h_key,
+    # )
+
+    model = siren
 
     # Filters used to post-process the design
     filters = [
@@ -153,6 +151,7 @@ def get_context_filters_by_name(name: str, model: eqx.Module):
     name_to_where_fn = {
         "ANIL": lambda m: m.output_layer,
         "CAVIA": lambda m: m.context_params,
+        "HyperNet": lambda m: m.base_model.context_params,
         "vanilla": None,
     }
     where = name_to_where_fn[name]
@@ -209,9 +208,8 @@ def validate(
 
     (
         (adapted_params, adapted_static),
-        losses_meta,
-        metrics_meta_inner,
-        metrics_meta_outer,
+        (_, losses_meta),
+        (metrics_meta_inner, metrics_meta_outer),
     ) = learner.adapt_and_evaluate(
         params,
         static,
@@ -222,9 +220,8 @@ def validate(
 
     (
         (adapted_params_init, adapted_static_init),
-        losses_std,
-        metrics_std_inner,
-        metrics_std_outer,
+        (_, losses_std),
+        (metrics_std_inner, metrics_std_outer),
     ) = learner.adapt_and_evaluate(
         params_init,
         static_init,
@@ -345,7 +342,6 @@ def main(cfg: DictConfig) -> None:
     # 5. Set up the design model
     model_key = jr.PRNGKey(cfg.experiment.model_seed)
     model = get_design_model(to_cfg, model_key, domain_shape)
-    init_model = model  # Alias
 
     # 5. Set up the loss functions
     inner_loss, outer_loss = get_loss_functions(solver, coords)
@@ -414,7 +410,7 @@ def main(cfg: DictConfig) -> None:
         meta_losses=meta_losses,
         experiment_cfg=experiment_cfg,
         coords=coords,
-        plot_results=True,
+        plot_results=False,
     )
 
     t1 = time.time()

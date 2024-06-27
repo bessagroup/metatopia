@@ -129,14 +129,16 @@ class Reptile(AbstractMetaLearner):
     def outer_loss_value_and_grad(
         self, params, static, train_batch, test_batch, steps
     ):
-        (adapted_params, adapted_static), losses, _, outer_metrics = (
-            self.adapt_and_evaluate(
-                params,
-                static,
-                train_batch,
-                train_batch,
-                steps,
-            )
+        (
+            (adapted_params, adapted_static),
+            (_, outer_losses),
+            (_, outer_metrics),
+        ) = self.adapt_and_evaluate(
+            params,
+            static,
+            train_batch,
+            train_batch,
+            steps,
         )
 
         model = eqx.combine(adapted_params, adapted_static)
@@ -147,7 +149,7 @@ class Reptile(AbstractMetaLearner):
 
         adapted_params = tree_mean(adapted_params)
         meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
-        meta_loss = jnp.mean(losses)
+        meta_loss = jnp.mean(outer_losses)
 
         return (meta_loss, outer_metrics), meta_grad
 
@@ -178,4 +180,3 @@ class Reptile(AbstractMetaLearner):
         )
 
         return new_state, meta_loss, metrics
-

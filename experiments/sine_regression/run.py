@@ -129,7 +129,7 @@ def validate(
     params, static = eqx.partition(learned_model, learner.shared_filter)
     params_init, static_init = eqx.partition(init_model, learner.shared_filter)
 
-    (adapted_params, adapted_static), losses_meta, _, metrics_meta = (
+    (adapted_params, adapted_static), (_, losses_meta), (_, metrics_meta) = (
         learner.adapt_and_evaluate(
             params,
             static,
@@ -139,14 +139,16 @@ def validate(
         )
     )
 
-    (adapted_params_init, adapted_static_init), losses_std, _, metrics_std = (
-        learner.adapt_and_evaluate(
-            params_init,
-            static_init,
-            validation_batch,
-            validation_batch,
-            experiment_cfg.validation_steps,
-        )
+    (
+        (adapted_params_init, adapted_static_init),
+        (_, losses_std),
+        (_, metrics_std),
+    ) = learner.adapt_and_evaluate(
+        params_init,
+        static_init,
+        validation_batch,
+        validation_batch,
+        experiment_cfg.validation_steps,
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -182,7 +184,7 @@ def main(cfg: DictConfig) -> None:
     learner_cfg, experiment_cfg = parse_configs(cfg)
 
     # Define the model
-    mlp = mtp.models.ContextMLP(
+    model = mtp.models.ContextMLP(
         in_features=1,
         hidden_features=40,
         hidden_layers=2,
@@ -192,13 +194,15 @@ def main(cfg: DictConfig) -> None:
         key=jr.PRNGKey(0),
     )
 
-    model = mtp.models.HyperMLP(
-        target_net=mlp,
-        hyper_mlp_depth=1,
-        hyper_mlp_width=40,
-        embedding_dim=4,
-        key=jr.PRNGKey(0),
-    )
+    # Only when using HyperNetworks
+
+    # model = mtp.models.HyperMLP(
+    #     target_net=mlp,
+    #     hyper_mlp_depth=1,
+    #     hyper_mlp_width=40,
+    #     embedding_dim=4,
+    #     key=jr.PRNGKey(0),
+    # )
 
     # Define the optimisers
     inner_opt = optax.sgd(learner_cfg.inner_lr)

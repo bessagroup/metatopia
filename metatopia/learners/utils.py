@@ -20,8 +20,14 @@ def create_filter_spec(
             filter_spec = eqx.tree_at(where, base_filter, replace=False)
 
         else:
+
             base_filter = jtu.tree_map(lambda _: False, model)
             filter_spec = eqx.tree_at(where, base_filter, replace=True)
+            
+            # filter_spec = jtu.tree_map(eqx.is_array, filter_spec)
+
+            # Ensure that the filter_spec only contains learnable parameters
+            # filter_spec = eqx.filter(filter_spec, eqx.is_array)
 
         return filter_spec
 

@@ -1,7 +1,9 @@
 import equinox as eqx
+import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 import metatopia as mtp
 import optax
 import PIL.Image as pil
@@ -19,18 +21,18 @@ def main():
         in_features=2,
         hidden_features=256,
         out_features=1,
-        num_resnet_blocks=1,
-        num_layers_per_block=3,
+        num_resnet_blocks=2,
+        num_layers_per_block=2,
         outermost_linear=False,
         key=t_key,
-        omega_0=30.0,
+        omega_0=60.0,
     )
 
     hyper_siren = mtp.models.get_hypernet_model(
         target_net=target_net,
         hyper_mlp_width=256,
         hyper_mlp_depth=1,
-        embedding_dim=256,
+        embedding_dim=64,
         key=h_key,
         in_features_target_net=2,
     )
@@ -50,29 +52,39 @@ def main():
         "./experiments/hypernet/assets/tojax_logo_small.png", domain_shape
     )
 
-    # Initialise the state
-    class HyperState(eqx.Module):
-        params: PyTree
-        static: PyTree
+    base_filter = jt.map(lambda _: False, hyper_siren)
+    hyper_filter = jt.map(eqx.is_array, hyper_siren.hyper_net)
+    context_filter = eqx.tree_at(
+        lambda tree: tree.hyper_net, base_filter, hyper_filter
+    )
+    # context_filter = eqx.tree_at(
+    #     lambda tree: (tree.hyper_net.layers, tree.context_params),
+    #     base_filter,
+    #     replace=(True, True),
+    # )
 
-    params, static = eqx.partition(hyper_siren, eqx.is_array)
-    init_state = HyperState(params=params, static=static)
+    # context_filter = eqx.tree_at(
+    #     lambda tree: tree.hyper_net,
+    #     base_filter,
+    #     replace=True,
+    # )
 
-    learning_rate = 5e-5
+    params, static = eqx.partition(hyper_siren, context_filter)
+    # print(params)
+
+    learning_rate = 1e-5
     opt = optax.adam(learning_rate)
-    opt_state = opt.init(init_state.params)
+    opt_state = opt.init(params)
 
     # # Training loop
-    num_epochs = 500
+    num_epochs = 1_000
 
     # Define a simple loss function
     @eqx.filter_jit(donate="all")
     def compute_loss(params, static, sample):
-
         hyper_net = eqx.combine(params, static)
-        y_pred = jax.vmap(hyper_net)(x)
+        y_pred = eqx.filter_vmap(hyper_net)(x)
         y_pred = y_pred.reshape(domain_shape)
-
         y = sample
 
         img_loss = (
@@ -81,15 +93,18 @@ def main():
             * jnp.sum((y_pred - y) ** 2)
         )
 
-        latent_loss = 1e-1 * jnp.mean(params.context_params**2)
+        # latent_loss = 1e-1 * jnp.mean(params.context_params**2)
         # reg = 1e2 * jnp.mean(new_weights_flat**2)
-        loss = img_loss + latent_loss
+        loss = img_loss
         return loss
 
     def train_step(params, static, y, opt_state):
         loss, grads = eqx.filter_value_and_grad(compute_loss)(
             params, static, y
         )
+
+        # jax.debug.print("grads: {x}", x=grads)
+
         updates, opt_state = opt.update(grads, opt_state)
         params = eqx.apply_updates(params, updates)
         return params, opt_state, loss
@@ -106,21 +121,25 @@ def main():
 
         return (params, opt_state, n_step + 1), loss
 
-    (params, *_), losses = jax.lax.scan(
-        carry_fn, (params, opt_state, jnp.array(1)), jnp.arange(num_epochs)
+    (final_params, *_), losses = eqxi.scan(
+        carry_fn,
+        (params, opt_state, jnp.array(1)),
+        jnp.arange(num_epochs),
+        kind="lax",
     )
 
-    final_model = eqx.combine(params, static)
+    final_model = eqx.combine(final_params, static)
+
+    print("Final context:", final_params.context_params)
 
     # Final outputs
-    final_output = jax.vmap(final_model)(x)
+    final_output = eqx.filter_vmap(final_model)(x)
     final_output = final_output.reshape(domain_shape)
 
     # Plot the final hyperparameter embedding
     import matplotlib.pyplot as plt
 
     # Plot the target and final output side by side
-
     fig, axs = plt.subplots(1, 2, figsize=(10, 5))
     axs[0].imshow(y, cmap="viridis", vmin=-1, vmax=1)
     axs[0].set_title("Target")
@@ -128,7 +147,7 @@ def main():
     axs[1].set_title("Final Output")
     plt.show()
 
-    # Plot losses as well
+    # Plot losses
     plt.plot(losses)
     plt.xlabel("Epoch")
     plt.ylabel("Loss")

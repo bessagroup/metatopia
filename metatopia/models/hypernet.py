@@ -1,5 +1,5 @@
 from functools import partial
-from typing import List, Literal, Tuple
+from typing import List, Tuple
 
 import equinox as eqx
 import jax
@@ -130,8 +130,8 @@ def sitzmann_hyper_weight_init(weight, *, key):
     )
 
 
-def sitzmann_hyper_bias_init(bias, in_features_main_net, *, key):
-    bound = 1 / in_features_main_net
+def sitzmann_hyper_bias_init(bias, in_features_target_net, *, key):
+    bound = 1 / in_features_target_net
     return jax.random.uniform(
         key,
         shape=bias.shape,
@@ -143,7 +143,7 @@ def sitzmann_hyper_bias_init(bias, in_features_main_net, *, key):
 
 def hypernet_init(
     model,
-    in_features_main_net,
+    in_features_target_net,
     *,
     key,
 ):
@@ -176,7 +176,7 @@ def hypernet_init(
     ]
 
     bias_init = partial(
-        bias_init_fn, in_features_main_net=in_features_main_net
+        bias_init_fn, in_features_target_net=in_features_target_net
     )
 
     new_biases = [
@@ -194,7 +194,7 @@ def get_hypernet_model(
     hyper_mlp_width: int,
     hyper_mlp_depth: int,
     embedding_dim: int,
-    in_features_main_net: int,
+    in_features_target_net: int,
     *,
     key: jr.PRNGKey,
 ) -> HyperMLP:
@@ -210,7 +210,7 @@ def get_hypernet_model(
     )
 
     initialised_model = hypernet_init(
-        model, in_features_main_net=in_features_main_net, key=init_key
+        model, in_features_target_net=in_features_target_net, key=init_key
     )
 
     return initialised_model

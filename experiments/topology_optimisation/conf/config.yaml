@@ -10,9 +10,9 @@ topopt:
 
 # Main configuration file for the meta_to experiment
 learner:
-  batch_size: 5
-  inner_steps: 10
-  outer_steps: 5_000
+  batch_size: 8
+  inner_steps: 3
+  outer_steps: 
   inner_lr: 1e-4
   outer_lr: 1e-5
   log_every_n: 1_000
@@ -48,4 +48,4 @@ hydra:
 
   sweeper:    
     params:
-      learner.outer_lr: 1e-4, 1e-5, 1e-6 
+      learner.outer_lr: 1e-2, 1e-3, 1e-4 

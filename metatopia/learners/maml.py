@@ -52,7 +52,7 @@ class MAML(AbstractMetaLearner):
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
         use_checkpointing: bool = True,
-        multi_step: bool = True,
+        multi_step: bool = False,
     ):
         self.model = model
 
@@ -146,7 +146,7 @@ class MAML(AbstractMetaLearner):
         if self.multi_step:
             # For now, no discounting but it seems like a reasonable
             # thing to do.
-            discount_factor = 0.99
+            discount_factor = 0.2
             discounts = jnp.power(discount_factor, jnp.arange(steps + 1)[::-1])
 
             # Compute the weighted sum of losses using discount factors.

@@ -11,11 +11,11 @@ topopt:
 # Main configuration file for the meta_to experiment
 learner:
   batch_size: 8
-  inner_steps: 3
-  outer_steps: 
+  inner_steps: 5
+  outer_steps: 500
   inner_lr: 1e-4
   outer_lr: 1e-5
-  log_every_n: 1_000
+  log_every_n: 10
 
 experiment:
   mode: train # options: 'train' or 'load'
@@ -25,8 +25,8 @@ experiment:
   model_seed: 1
   train_seed: 2
   validation_seed: 3
-  validation_steps: 10
-  validation_batch_size: 100
+  validation_steps: 5
+  validation_batch_size: 10
   
   data_dir: 
     train: data

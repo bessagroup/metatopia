@@ -410,7 +410,7 @@ def main(cfg: DictConfig) -> None:
         meta_losses=meta_losses,
         experiment_cfg=experiment_cfg,
         coords=coords,
-        plot_results=False,
+        plot_results=True,
     )
 
     t1 = time.time()

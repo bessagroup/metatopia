@@ -1,0 +1,6 @@
+seed: 0
+hyperparameters:
+  size: 5
+  width: 20
+  depth: 3
+  use_tanh: true

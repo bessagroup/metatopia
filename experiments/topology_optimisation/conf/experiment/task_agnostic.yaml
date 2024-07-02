@@ -1,0 +1,15 @@
+# @package _global_
+defaults:
+  - override /meta_learner: reptile
+
+meta_learner:
+  inner_steps: 5
+  outer_steps: 1_000
+  inner_lr: 1e-4
+  outer_lr: 1e-5  
+  batch_size: 8
+
+hydra:
+  sweeper:    
+    params:
+      meta_learner.outer_lr: 1e-2, 1e-3, 1e-4

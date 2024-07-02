@@ -145,23 +145,6 @@ def get_design_model(
 
 
 ###############################################################################
-# Context filters - these are model specific
-###############################################################################
-def get_context_filters_by_name(name: str, model: eqx.Module):
-    name_to_where_fn = {
-        "ANIL": lambda m: m.output_layer,
-        "CAVIA": lambda m: m.context_params,
-        "HyperNet": lambda m: m.base_model.context_params,
-        "vanilla": None,
-    }
-    where = name_to_where_fn[name]
-    context_filter = mtp.learners.create_filter_spec(model, where)
-    shared_filter = mtp.learners.create_filter_spec(model, where, inverse=True)
-
-    return context_filter, shared_filter
-
-
-###############################################################################
 # Traning loop
 ###############################################################################
 def train(learner, learner_cfg, experiment_cfg):
@@ -355,9 +338,10 @@ def main(cfg: DictConfig) -> None:
 
     base_learner_id = mtpl.get_learner_by_name(learner_name)
 
-    context_filter, shared_filter = get_context_filters_by_name(
+    context_filter, shared_filter = mtpl.get_filter_specs_by_name(
         context_name, model
     )
+
 
     # 7. Set up the meta-learner
     learner = base_learner_id(

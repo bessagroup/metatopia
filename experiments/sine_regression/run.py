@@ -7,6 +7,7 @@ import hydra
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 import metatopia as mtp
 import metatopia.learners as mtpl
 import optax
@@ -183,33 +184,33 @@ def main(cfg: DictConfig) -> None:
     # Parse the Hydra configuration
     learner_cfg, experiment_cfg = parse_configs(cfg)
 
+    learner_name = experiment_cfg.base_learner
+    context_name = experiment_cfg.context_learner
+
     # Define the model
     model = mtp.models.ContextMLP(
         in_features=1,
         hidden_features=40,
         hidden_layers=2,
         out_features=1,
-        concatenate_context=False,
-        embedding_dim=0,
+        concatenate_context=(context_name == "CAVIA"),
+        embedding_dim=4,
         key=jr.PRNGKey(0),
     )
 
     # Only when using HyperNetworks
-
-    # model = mtp.models.HyperMLP(
-    #     target_net=mlp,
-    #     hyper_mlp_depth=1,
-    #     hyper_mlp_width=40,
-    #     embedding_dim=4,
-    #     key=jr.PRNGKey(0),
-    # )
+    if experiment_cfg.context_learner == "hypernet":
+        model = mtp.models.HyperMLP(
+            target_net=model,
+            hyper_mlp_depth=1,
+            hyper_mlp_width=40,
+            embedding_dim=4,
+            key=jr.PRNGKey(0),
+        )
 
     # Define the optimisers
     inner_opt = optax.sgd(learner_cfg.inner_lr)
     meta_opt = optax.adam(learner_cfg.outer_lr)
-
-    learner_name = experiment_cfg.base_learner
-    context_name = experiment_cfg.context_learner
 
     base_learner_class = mtpl.get_learner_by_name(learner_name)
 

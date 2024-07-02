@@ -1,0 +1,9 @@
+name: Reptile
+base_learner: Reptile
+filter_set: vanilla
+
+inner_steps: ???
+inner_lr: ???
+outer_lr:  ???
+outer_steps: ???
+batch_size: ???

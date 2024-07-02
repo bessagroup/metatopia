@@ -11,7 +11,7 @@ experiment:
   mode: train  # options: 'train' or 'load'
   resume_checkpoint: ''  # path to checkpoint file if loading
   base_learner: MAML
-  context_learner: vanilla
+  context_learner: hypernet
   model_seed: 1
   train_seed: 2
   validation_seed: 3

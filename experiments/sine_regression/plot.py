@@ -3,7 +3,7 @@ import proplot as pplt
 from matplotlib.lines import Line2D
 
 
-def plot_sinusoid_validation(X, Ys, Ys0, batch, n_plots=2, algo_name="MAML"):
+def plot_sinusoids(X, Ys, Ys0, batch, n_plots=2, algo_name="MAML"):
 
     cycle = pplt.Cycle("Dark2")
 

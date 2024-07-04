@@ -39,6 +39,8 @@ class MAML(AbstractMetaLearner):
     outer_loss_fn: Callable
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
+    use_grad_checkpointing: bool
+    multi_step: bool
 
     def __init__(
         self,
@@ -50,6 +52,8 @@ class MAML(AbstractMetaLearner):
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
+        use_grad_checkpointing: bool = False,
+        multi_step: bool = False,
     ):
         self.model = model
         self.cfg = cfg
@@ -62,6 +66,10 @@ class MAML(AbstractMetaLearner):
 
         self.context_filter = context_filter
         self.shared_filter = shared_filter
+
+        # if there is no corresponding key in the config, set it to False
+        self.use_grad_checkpointing = cfg.get("use_grad_checkpointing", False)
+        self.multi_step = cfg.get("multi_step", False)
 
     def init_state(self):
         """
@@ -92,8 +100,6 @@ class MAML(AbstractMetaLearner):
                     self.inner_loss_fn, has_aux=True
                 )(params, static, sample)
 
-                # jax.debug.print("grads: {x}", x=grads)
-
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
 
@@ -105,9 +111,7 @@ class MAML(AbstractMetaLearner):
                 scan_fn,
                 (params, opt_state),
                 jnp.arange(steps),
-                kind=(
-                    "checkpoint" if self.cfg.use_grad_checkpointing else "lax"
-                ),
+                kind=("checkpoint" if self.use_grad_checkpointing else "lax"),
             )
 
             final_loss, final_metrics = self.inner_loss_fn(
@@ -141,7 +145,7 @@ class MAML(AbstractMetaLearner):
         # Alternatively, we could use a multi-step loss from MAML++,
         # which is a weighted sum of the losses over the adaptation.
 
-        if self.cfg.multi_step:
+        if self.multi_step:
             # For now, no discounting but it seems like a reasonable
             # thing to do.
             discount_factor = 1.0

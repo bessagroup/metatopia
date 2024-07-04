@@ -1,0 +1,19 @@
+# @package _global_
+defaults:
+  - override /base_model: residual_siren
+  - override /meta_learner: reptile
+
+base_model:
+  concatenate_context: false
+  embedding_dim: 0
+
+meta_learner:
+  inner_steps: 2
+  outer_steps: 10_000
+  inner_lr: 1e-4
+  outer_lr: 1e-5  
+  batch_size: 5
+
+meta_test: true
+meta_test_steps: ${meta_learner.inner_steps}
+meta_test_batch_size: 100

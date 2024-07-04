@@ -126,7 +126,7 @@ def main(cfg_eval: DictConfig) -> None:
 
     t1 = time.time()
     elapsed = t1 - t0
-    mtp.logger.info(f"Validation completed in {elapsed:.3f} seconds.")
+    mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

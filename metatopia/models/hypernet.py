@@ -100,9 +100,12 @@ class HyperMLP(eqx.Module):
 
         return new_target_net
 
-    def __call__(self, x):
+    def __call__(self, x, *, z=None):
         # Generate a flat array of params
-        flat_params = self.hyper_net(self.context_params).ravel()
+        if z is None:
+            flat_params = self.hyper_net(self.context_params).ravel()
+        else:
+            flat_params = self.hyper_net(z).ravel()
         target_net = self.inject_params(self.target_net, flat_params)
 
         return target_net(x)
@@ -152,12 +155,12 @@ def hypernet_init(
 
     get_weights = lambda m: [
         x.weight
-        for x in jt.leaves(m.target_net.output_layer, is_leaf=is_linear)
+        for x in jt.leaves(m.hyper_net.layers[-1], is_leaf=is_linear)
         if is_linear(x)
     ]
     get_biases = lambda m: [
         x.bias
-        for x in jt.leaves(m.target_net.output_layer, is_leaf=is_linear)
+        for x in jt.leaves(m.hyper_net.layers[-1], is_leaf=is_linear)
         if is_linear(x)
     ]
 

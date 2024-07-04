@@ -8,15 +8,13 @@ learner:
   log_every_n: 1_000
 
 experiment:
-  mode: train  # options: 'train' or 'load'
-  resume_checkpoint: ''  # path to checkpoint file if loading
   base_learner: MAML
   context_learner: hypernet
   model_seed: 1
-  train_seed: 2
-  validation_seed: 3
-  validation_steps: 5
-  validation_batch_size: 100
+  meta_train_seed: 2
+  meta_test_seed: 3
+  meta_test_steps: 5
+  meta_test_batch_size: 100
 
 # Output directory settings
 hydra:

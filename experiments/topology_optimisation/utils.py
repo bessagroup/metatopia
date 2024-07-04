@@ -175,7 +175,6 @@ def run_meta_testing(
     mtp.logger.info(f"{'Test loss (meta):':<30}{mean_meta_loss:.4f}")
 
     n_plots = min(meta_test_batch_size, 4)
-    mtp.logger.info("Done.")
 
     if plot_results:
         plot_meta_losses(meta_losses)

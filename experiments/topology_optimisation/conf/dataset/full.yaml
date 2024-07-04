@@ -1,9 +1,9 @@
 # Used at metatraining
-train_path: data
-validation_path: data
+train_path: data/full/train
+validation_path: data/full/train
 
 # Used at metatesting (holdout)
-test_path: data
+test_path: data/full/test
 
 # Random seeds used  to shuffle the datasets
 meta_train_seed: 1

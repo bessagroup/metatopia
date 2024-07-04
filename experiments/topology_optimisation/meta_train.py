@@ -121,6 +121,7 @@ def main(cfg: DictConfig) -> None:
     )
 
     if cfg.meta_test:
+        t0 = time.time()
         run_meta_testing(
             learner=learner,
             init_model=model,
@@ -128,8 +129,11 @@ def main(cfg: DictConfig) -> None:
             meta_losses=meta_losses,
             cfg=cfg,
             coords=coords,
-            plot_results=False,
+            plot_results=True,
         )
+        t1 = time.time()
+        elapsed = t1 - t0
+        mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

@@ -113,7 +113,7 @@ def learn(
 
     log_every_n = max(1, outer_steps // 10)
 
-    for step in range(1, outer_steps + 1):
+    for step in range(outer_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
@@ -121,7 +121,7 @@ def learn(
             state, train_batch, validation_batch
         )
 
-        if step == 1 or step % log_every_n == 0 or step == outer_steps - 1:
+        if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         meta_losses.append(meta_loss)

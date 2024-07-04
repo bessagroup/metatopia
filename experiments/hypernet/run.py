@@ -7,7 +7,6 @@ import jax.tree as jt
 import metatopia as mtp
 import optax
 import PIL.Image as pil
-from jaxtyping import PyTree
 
 
 jax.config.update("jax_enable_x64", True)
@@ -25,7 +24,7 @@ def main():
         num_layers_per_block=2,
         outermost_linear=False,
         key=t_key,
-        omega_0=60.0,
+        omega_0=30.0,
     )
 
     hyper_siren = mtp.models.get_hypernet_model(
@@ -53,31 +52,21 @@ def main():
     )
 
     base_filter = jt.map(lambda _: False, hyper_siren)
-    hyper_filter = jt.map(eqx.is_array, hyper_siren.hyper_net)
-    context_filter = eqx.tree_at(
-        lambda tree: tree.hyper_net, base_filter, hyper_filter
-    )
-    # context_filter = eqx.tree_at(
-    #     lambda tree: (tree.hyper_net.layers, tree.context_params),
-    #     base_filter,
-    #     replace=(True, True),
-    # )
 
-    # context_filter = eqx.tree_at(
-    #     lambda tree: tree.hyper_net,
-    #     base_filter,
-    #     replace=True,
-    # )
+    hyper_learnable = jt.map(eqx.is_array, hyper_siren.hyper_net)
+
+    context_filter = eqx.tree_at(
+        lambda tree: tree.hyper_net, base_filter, hyper_learnable
+    )
 
     params, static = eqx.partition(hyper_siren, context_filter)
-    # print(params)
 
     learning_rate = 1e-5
     opt = optax.adam(learning_rate)
     opt_state = opt.init(params)
 
     # # Training loop
-    num_epochs = 1_000
+    num_epochs = 10_000
 
     # Define a simple loss function
     @eqx.filter_jit(donate="all")
@@ -92,9 +81,6 @@ def main():
             / (domain_shape[0] * domain_shape[1])
             * jnp.sum((y_pred - y) ** 2)
         )
-
-        # latent_loss = 1e-1 * jnp.mean(params.context_params**2)
-        # reg = 1e2 * jnp.mean(new_weights_flat**2)
         loss = img_loss
         return loss
 
@@ -103,14 +89,12 @@ def main():
             params, static, y
         )
 
-        # jax.debug.print("grads: {x}", x=grads)
-
         updates, opt_state = opt.update(grads, opt_state)
         params = eqx.apply_updates(params, updates)
         return params, opt_state, loss
 
     def verbose_print(n_step, loss, num_epochs):
-        if n_step % 100 == 0 or n_step == 1 or n_step == num_epochs:
+        if n_step % 500 == 0 or n_step == 1 or n_step == num_epochs:
             mtp.logger.info(f"Step: {n_step:<5}\tLoss: {loss:.4f}")
 
     def carry_fn(carry, _):
@@ -129,8 +113,6 @@ def main():
     )
 
     final_model = eqx.combine(final_params, static)
-
-    print("Final context:", final_params.context_params)
 
     # Final outputs
     final_output = eqx.filter_vmap(final_model)(x)

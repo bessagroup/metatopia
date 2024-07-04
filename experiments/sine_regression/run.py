@@ -7,29 +7,16 @@ import hydra
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax.tree as jt
 import metatopia as mtp
 import metatopia.learners as mtpl
 import optax
 from dataset import sin_task_iterator
 from metatopia.utils import plot_meta_losses
-from omegaconf import DictConfig, OmegaConf
-from plot import plot_sinusoid_validation
+from omegaconf import DictConfig
+from plot import plot_sinusoids
 
 
 jax.config.update("jax_enable_x64", True)
-
-###############################################################################
-# Configuration
-###############################################################################
-
-
-def parse_configs(cfg: DictConfig):
-    cfg_dict = OmegaConf.to_container(cfg, resolve=True)
-    learner_cfg = mtp.LearnerConfig(**cfg_dict["learner"])
-    experiment_cfg = mtp.ExperimentConfig(**cfg_dict["experiment"])
-
-    return learner_cfg, experiment_cfg
 
 
 ###############################################################################
@@ -37,28 +24,28 @@ def parse_configs(cfg: DictConfig):
 ###############################################################################
 
 
-def get_train_test_iterators(
-    experiment_cfg: mtp.ExperimentConfig,
+def get_meta_train_iterators(
+    experiment_cfg: DictConfig,
 ) -> Tuple[Callable, Callable]:
     # [NOTE]: The seed is set to the training seed to ensure that the
     # training and test samples come from the same tasks.
     train_iterator_fn = partial(
-        sin_task_iterator, num_points=10, seed=experiment_cfg.train_seed
+        sin_task_iterator, num_points=10, seed=experiment_cfg.meta_train_seed
     )
-    test_iterator_fn = partial(
+    validation_iterator_fn = partial(
         sin_task_iterator,
         num_points=10,
-        seed=experiment_cfg.train_seed,
+        seed=experiment_cfg.meta_train_seed,
         split="test",
     )
-    return train_iterator_fn, test_iterator_fn
+    return train_iterator_fn, validation_iterator_fn
 
 
-def get_val_iterator(
-    experiment_cfg: mtp.ExperimentConfig,
+def get_meta_test_iterator(
+    cfg: DictConfig,
 ) -> Callable:
     val_iterator_fn = partial(
-        sin_task_iterator, num_points=10, seed=experiment_cfg.validation_seed
+        sin_task_iterator, num_points=10, seed=cfg.meta_test_seed
     )
     return val_iterator_fn
 
@@ -90,15 +77,14 @@ def outer_loss(params, static, sample):
 
 
 def train(learner, learner_cfg, experiment_cfg):
-    train_iterator_fn, test_iterator_fn = get_train_test_iterators(
+    train_iterator_fn, validation_iterator_fn = get_meta_train_iterators(
         experiment_cfg
     )
 
     learned_model, meta_losses, metrics = mtpl.learn(
         learner=learner,
         train_iterator_fn=train_iterator_fn,
-        test_iterator_fn=test_iterator_fn,
-        cfg=learner_cfg,
+        validation_iterator_fn=validation_iterator_fn,
     )
 
     return learner, learned_model, meta_losses, metrics
@@ -118,12 +104,12 @@ def validate(
     experiment_cfg,
     plot_results: bool = False,
 ):
-    validation_iterator_fn = get_val_iterator(experiment_cfg)
+    meta_test_iterator_fn = get_meta_test_iterator(experiment_cfg)
 
-    validation_batch = next(
-        validation_iterator_fn(
-            batch_size=experiment_cfg.validation_batch_size,
-            seed=experiment_cfg.validation_seed,
+    meta_test_batch = next(
+        meta_test_iterator_fn(
+            batch_size=experiment_cfg.meta_test_batch_size,
+            seed=experiment_cfg.meta_test_seed,
         )
     )
 
@@ -134,9 +120,9 @@ def validate(
         learner.adapt_and_evaluate(
             params,
             static,
-            validation_batch,
-            validation_batch,
-            experiment_cfg.validation_steps,
+            meta_test_batch,
+            meta_test_batch,
+            experiment_cfg.meta_test_steps,
         )
     )
 
@@ -147,9 +133,9 @@ def validate(
     ) = learner.adapt_and_evaluate(
         params_init,
         static_init,
-        validation_batch,
-        validation_batch,
-        experiment_cfg.validation_steps,
+        meta_test_batch,
+        meta_test_batch,
+        experiment_cfg.meta_test_steps,
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -165,13 +151,13 @@ def validate(
     mean_std_loss = jnp.mean(losses_std)
     mean_meta_loss = jnp.mean(losses_meta)
 
-    mtp.logger.info(f"{'Validation loss (standard):':<30}{mean_std_loss:.4f}")
-    mtp.logger.info(f"{'Validation loss (meta):':<30}{mean_meta_loss:.4f}")
+    mtp.logger.info(f"{'Test loss (standard):':<30}{mean_std_loss:.4f}")
+    mtp.logger.info(f"{'Test loss (meta):':<30}{mean_meta_loss:.4f}")
 
     if plot_results:
         plot_meta_losses(meta_losses)
-        plot_sinusoid_validation(
-            X, Ys, Ys0, validation_batch, n_plots=4, algo_name=learner.name
+        plot_sinusoids(
+            X, Ys, Ys0, meta_test_batch, n_plots=4, algo_name=learner.name
         )
     return None
 
@@ -182,7 +168,8 @@ def validate(
 @hydra.main(version_base=None, config_path="conf", config_name="config")
 def main(cfg: DictConfig) -> None:
     # Parse the Hydra configuration
-    learner_cfg, experiment_cfg = parse_configs(cfg)
+    learner_cfg = cfg.learner
+    experiment_cfg = cfg.experiment
 
     learner_name = experiment_cfg.base_learner
     context_name = experiment_cfg.context_learner
@@ -199,14 +186,18 @@ def main(cfg: DictConfig) -> None:
     )
 
     # Only when using HyperNetworks
-    if experiment_cfg.context_learner == "hypernet":
-        model = mtp.models.HyperMLP(
+    if context_name == "hypernet":
+
+        model = mtp.models.get_hypernet_model(
             target_net=model,
             hyper_mlp_depth=1,
             hyper_mlp_width=40,
             embedding_dim=4,
+            in_features_target_net=1,
             key=jr.PRNGKey(0),
         )
+
+        model = mtp.models.HyperMLP()
 
     # Define the optimisers
     inner_opt = optax.sgd(learner_cfg.inner_lr)
@@ -214,7 +205,7 @@ def main(cfg: DictConfig) -> None:
 
     base_learner_class = mtpl.get_learner_by_name(learner_name)
 
-    context_filter, shared_filter = mtpl.get_context_filters_by_name(
+    context_filter, shared_filter = mtpl.get_filter_set_by_name(
         context_name, model
     )
 
@@ -227,24 +218,20 @@ def main(cfg: DictConfig) -> None:
         outer_loss_fn=outer_loss,
         context_filter=context_filter,
         shared_filter=shared_filter,
+        cfg=learner_cfg,
     )
-
-    if cfg.experiment.mode == "train":
-        mtp.logger.info(
-            f"Training {context_name} {learner.name} for "
-            f"{learner_cfg.outer_steps} outer "
-            f"and {learner_cfg.inner_steps} inner steps."
-        )
-        t0 = time.time()
-        learner, trained_model, meta_losses, metrics = train(
-            learner, learner_cfg, experiment_cfg
-        )
-        t1 = time.time()
-        elapsed = t1 - t0
-        mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
-
-    elif cfg.experiment.mode == "load":
-        mtp.logger.info("This script does not support loading checkpoints.")
+    mtp.logger.info(
+        f"Training {context_name} {learner.name} for "
+        f"{learner_cfg.outer_steps} outer "
+        f"and {learner_cfg.inner_steps} inner steps."
+    )
+    t0 = time.time()
+    learner, trained_model, meta_losses, metrics = train(
+        learner, learner_cfg, experiment_cfg
+    )
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     # Validate the trained model
     validate(

@@ -1,39 +1,11 @@
 from typing import Callable, Tuple
 
 import equinox as eqx
-import jax.tree_util as jtu
+import jax.tree as jt
 from jaxtyping import PyTree
 
 import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
-
-
-def create_filter_spec(
-    model: eqx.Module, where: Callable, inverse: bool = False
-):
-    try:
-        if where is None:
-            return jtu.tree_map(eqx.is_array, model)
-
-        if inverse:
-            base_filter = jtu.tree_map(eqx.is_array, model)
-            filter_spec = eqx.tree_at(where, base_filter, replace=False)
-
-        else:
-            base_filter = jtu.tree_map(lambda _: False, model)
-            filter_spec = eqx.tree_at(where, base_filter, replace=True)
-
-        return filter_spec
-
-    except AttributeError as ae:
-        error_msg = (
-            "Invalid 'where' argument in create_filter_spec. The "
-            "'where' function used to filter parameters should refer to "
-            "existing model attributes. Encountered AttributeError:"
-        )
-
-        mtp.logger.error(error_msg)
-        raise ae
 
 
 def get_learner_by_name(learner_name) -> AbstractMetaLearner:
@@ -50,7 +22,7 @@ def get_learner_by_name(learner_name) -> AbstractMetaLearner:
         )
 
 
-def get_context_filters_by_name(
+def get_filter_set_by_name(
     name: str, model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
@@ -58,20 +30,66 @@ def get_context_filters_by_name(
     models. Note that this function is not exhaustive and might not be
     applicable to models which follow a different structure.
     """
-    wheres = {
-        "ANIL": lambda m: m.layers[-1],
-        "CAVIA": lambda m: m.context_params,
-        "vanilla": None,
-    }
-    try:
-        where = wheres[name]
-    except KeyError:
-        raise ValueError(
-            f"Unknown context filter: {name}. "
-            f"Available names are: {wheres.keys()}"
+
+    base_filter = jt.map(lambda _: False, model)
+    learnable_filter = jt.map(eqx.is_array, model)
+
+    def _vanilla_filters(model):
+        return learnable_filter, learnable_filter
+
+    def _ANIL_filters(model):
+        context_filter = jt.map(eqx.is_array, model.output_layer)
+        context_filter = eqx.tree_at(
+            lambda tree: tree.output_layer, base_filter, context_filter
         )
 
-    context_filter = mtp.learners.create_filter_spec(model, where)
-    shared_filter = mtp.learners.create_filter_spec(model, where, inverse=True)
+        shared_filter = eqx.tree_at(
+            lambda tree: tree.output_layer, learnable_filter, False
+        )
 
-    return context_filter, shared_filter
+        return context_filter, shared_filter
+
+    def _CAVIA_filters(model):
+        if model.context_params is None:
+            raise ValueError(
+                "CAVIA requires context_params attribute in the model "
+                "that is not None."
+            )
+        context_filter = jt.map(eqx.is_array, model.context_params)
+        context_filter = eqx.tree_at(
+            lambda tree: tree.context_params, base_filter, context_filter
+        )
+
+        shared_filter = eqx.tree_at(
+            lambda tree: tree.context_params, learnable_filter, False
+        )
+
+        return context_filter, shared_filter
+
+    def _hypernet_filters(model):
+        hyper_filter = jt.map(eqx.is_array, model.hyper_net)
+        context_filter = jt.map(eqx.is_array, model.context_params)
+
+        shared_filter = eqx.tree_at(
+            lambda tree: tree.hyper_net, base_filter, hyper_filter
+        )
+        context_filter = eqx.tree_at(
+            lambda tree: tree.context_params, base_filter, context_filter
+        )
+
+        return context_filter, shared_filter
+
+    filters = {
+        "vanilla": _vanilla_filters,
+        "ANIL": _ANIL_filters,
+        "CAVIA": _CAVIA_filters,
+        "hypernet": _hypernet_filters,
+    }
+
+    if name not in filters.keys():
+        raise ValueError(
+            f"Unknown filter set: {name}. "
+            f"Available names are: {filters.keys()}"
+        )
+
+    return filters[name](model)

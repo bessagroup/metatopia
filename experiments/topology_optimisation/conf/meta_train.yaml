@@ -1,0 +1,17 @@
+# @package _global_
+
+defaults:
+- _self_
+- top_opt: default
+- hydra: default
+- dataset: full
+- base_model: residual_siren
+- meta_learner: reptile
+
+# Seed for random number generators
+seed: 0
+
+# Whether to run the meta-test directly after the meta-training
+meta_test: true
+meta_test_steps: ${meta_learner.inner_steps}
+meta_test_batch_size: 10

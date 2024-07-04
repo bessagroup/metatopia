@@ -53,6 +53,8 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
 
     iters = np.arange(len(metrics_meta.compliance[0]))
 
+    
+
     for i, c in zip(range(n_plots), cycle):
         color = c["color"]
         ax.plot(

@@ -1,6 +1,5 @@
 import math
-from functools import reduce
-from typing import Callable, List, Tuple
+from typing import List
 
 import equinox as eqx
 import jax
@@ -46,7 +45,7 @@ class Siren(eqx.Module):
     layers: List
     omega_0: float
 
-    # Context
+    # Concatenated context (optional)
     concatenate_context: bool
     embedding_dim: int
     context_params: jax.Array
@@ -128,7 +127,11 @@ class Siren(eqx.Module):
 
 
 ########################################################################
-class NeuralImplicitFlow(eqx.Module):
+class SirenResidual(eqx.Module):
+    """
+    Siren with residual connections.
+    """
+
     omega_0: float
     first_layer: SineLayer
     resnet_blocks: List[List[SineLayer]]
@@ -220,7 +223,7 @@ class NeuralImplicitFlow(eqx.Module):
             )
 
             # For SIREN, we clip the input to [-1, 1]
-            x = jnp.clip(x, -1.0, 1.0)
+            # x = jnp.clip(x, -1.0, 1.0)
 
         x = self.first_layer(x)
 
@@ -237,105 +240,10 @@ class NeuralImplicitFlow(eqx.Module):
 
 
 ###############################################################################
-class MLPContext(eqx.Module):
-
-    mlp: eqx.Module
-    concatenate_context: bool
-    embedding_dim: int
-    context_params: jax.Array
-
-    @property
-    def layers(self):
-        return self.mlp.layers
-
-    def __init__(
-        self,
-        in_features: int,
-        hidden_features: int,
-        hidden_layers: int,
-        out_features: int,
-        concatenate_context: bool = False,
-        embedding_dim: int | None = None,
-        *,
-        key: jr.PRNGKey
-    ):
-
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        self.context_params = jnp.zeros(shape=(embedding_dim,))
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
-
-        self.mlp = eqx.nn.MLP(
-            in_size=in_features,
-            out_size=out_features,
-            width_size=hidden_features,
-            depth=hidden_layers,
-            key=key,
-        )
-
-    def __call__(self, x):
-        if self.concatenate_context and self.embedding_dim is not None:
-            x = jnp.concatenate(
-                (x, jnp.resize(self.context_params, (self.embedding_dim,))),
-                axis=-1,
-            )
-
-        return self.mlp(x)
-    
-
-class MLPContextHypernet(eqx.Module):
-
-    mlp: eqx.Module
-    embedding_dim: int
-    context_params: jax.Array
-
-    @property
-    def layers(self):
-        return self.mlp.layers
-
-    def __init__(
-        self,
-        in_features: int,
-        hidden_features: int,
-        hidden_layers: int,
-        out_features: int,
-        concatenate_context: bool = False,
-        embedding_dim: int | None = None,
-        *,
-        key: jr.PRNGKey
-    ):
-
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        self.context_params = jnp.zeros(shape=(embedding_dim,))
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
-
-        self.mlp = eqx.nn.MLP(
-            in_size=in_features,
-            out_size=out_features,
-            width_size=hidden_features,
-            depth=hidden_layers,
-            key=key,
-        )
-
-    def __call__(self, x):
-        if self.concatenate_context and self.embedding_dim is not None:
-            x = jnp.concatenate()
-
-        return self.mlp(x)
-
-
-###############################################################################
 # Siren initialization utils
 ###############################################################################
 def get_siren_weight_init_fn(omega_0: float):
-    # Note that there is no need for a custom initialisation for the biases
+    # [Note]: There is no need for a custom initialisation for the biases
     # becasue the default initialisation in Equinox is Glorot uniform
 
     def siren_weight_init(
@@ -409,7 +317,7 @@ def get_siren_model(
     return init_siren(model, key=key)
 
 
-def get_nif_model(
+def get_siren_residual_model(
     in_features: int,
     hidden_features: int,
     out_features: int,
@@ -424,7 +332,7 @@ def get_nif_model(
 ):
 
     # Split the key
-    model = NeuralImplicitFlow(
+    model = SirenResidual(
         in_features=in_features,
         hidden_features=hidden_features,
         out_features=out_features,
@@ -437,48 +345,4 @@ def get_nif_model(
         key=key,
     )
 
-    # NOTE: This will return the initialized model
     return init_siren(model, key=key)
-
-
-###############################################################################
-# Simple MLP used in the sinusoidal regression tasks
-###############################################################################
-def get_simple_mlp_model(key: jr.PRNGKey):
-    model = eqx.nn.MLP(
-        in_size=1,
-        out_size=1,
-        width_size=40,
-        depth=2,
-        key=key,
-    )
-    return model
-
-
-###############################################################################
-# A generic design model - base model + filters
-###############################################################################
-class DesignModel(eqx.Module):
-    base_model: eqx.Module
-    domain_shape: Tuple[int, int]
-    filters: List[Callable]
-    boost_factor: jax.Array = jnp.array([5.0])
-
-    @property
-    def output_layer(self):
-        return self.base_model.output_layer
-
-    @property
-    def context_params(self):
-        return self.base_model.context_params
-
-    def apply_filters(self, rho, sample):
-        # Apply the filters in sequence
-        return reduce(lambda r, f: f(r, sample), self.filters, rho)
-
-    def __call__(self, input, sample):
-        rho = jax.vmap(self.base_model)(input)
-
-        rho_boosted = rho * self.boost_factor
-        filtered = self.apply_filters(rho_boosted, sample)
-        return filtered.reshape(self.domain_shape)

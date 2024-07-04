@@ -1,0 +1,9 @@
+# @package _global_
+defaults:
+- _self_
+- dataset: full
+
+load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/04-07_12-40
+
+meta_test_steps: 20
+meta_test_batch_size: 10

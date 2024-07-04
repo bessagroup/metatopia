@@ -38,11 +38,15 @@ def tree_sqrt(tree):
     return jt.map(lambda leaf: jnp.sqrt(leaf), tree)
 
 
-def tree_l2_norm(tree, squared=False):
+def tree_l2_norm(tree, squared=False, mean=False):
     squared_t = jt.map(lambda leaf: jnp.square(leaf), tree)
-    sum_of_squares = tree_sum(squared_t)
 
-    return jax.lax.cond(squared, lambda t: t, tree_sqrt, sum_of_squares)
+    if mean:
+        sum_of_squares = tree_sum(squared_t)
+        return jax.lax.cond(squared, lambda t: t, tree_sqrt, sum_of_squares)
+    else:
+        mean_of_squares = tree_mean(squared_t)
+        return jax.lax.cond(squared, lambda t: t, tree_sqrt, mean_of_squares)
 
 
 def tree_mean(tree, axis=0):
@@ -51,3 +55,7 @@ def tree_mean(tree, axis=0):
 
 def tree_std(tree, axis=0):
     return jt.map(lambda g: g.std(axis=axis), tree)
+
+
+def tree_stack(trees):
+    return jt.map(lambda *v: jnp.stack(v), *trees)

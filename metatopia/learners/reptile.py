@@ -36,6 +36,7 @@ class Reptile(AbstractMetaLearner):
 
     name: str = "Reptile"
     model: eqx.Module
+    cfg: Any
     inner_opt: optax.GradientTransformation
     meta_opt: optax.GradientTransformation
     inner_loss_fn: Callable
@@ -46,6 +47,7 @@ class Reptile(AbstractMetaLearner):
     def __init__(
         self,
         model: eqx.Module,
+        cfg,
         inner_opt: optax.GradientTransformation,
         meta_opt: optax.GradientTransformation,
         inner_loss_fn: Callable,
@@ -54,6 +56,7 @@ class Reptile(AbstractMetaLearner):
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
         self.model = model
+        self.cfg = cfg
 
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
@@ -69,6 +72,7 @@ class Reptile(AbstractMetaLearner):
                 "Note that Reptile meta-update rule is not "
                 "compatible with ANIL or CAVIA context filters."
             )
+
 
     def init_state(self):
         """
@@ -127,16 +131,18 @@ class Reptile(AbstractMetaLearner):
         return (adapted_params, static), inner_losses, metrics
 
     def outer_loss_value_and_grad(
-        self, params, static, train_batch, test_batch, steps
+        self, params, static, train_batch, validation_batch, steps
     ):
-        (adapted_params, adapted_static), losses, _, outer_metrics = (
-            self.adapt_and_evaluate(
-                params,
-                static,
-                train_batch,
-                train_batch,
-                steps,
-            )
+        (
+            (adapted_params, adapted_static),
+            (_, outer_losses),
+            (_, outer_metrics),
+        ) = self.adapt_and_evaluate(
+            params,
+            static,
+            train_batch,
+            train_batch,
+            steps,
         )
 
         model = eqx.combine(adapted_params, adapted_static)
@@ -147,7 +153,7 @@ class Reptile(AbstractMetaLearner):
 
         adapted_params = tree_mean(adapted_params)
         meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
-        meta_loss = jnp.mean(losses)
+        meta_loss = jnp.mean(outer_losses)
 
         return (meta_loss, outer_metrics), meta_grad
 
@@ -155,8 +161,7 @@ class Reptile(AbstractMetaLearner):
         self,
         state: _ReptileState,
         train_batch: Any,
-        test_batch: Any,
-        cfg: mtp.LearnerConfig,
+        validation_batch: Any,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -166,8 +171,8 @@ class Reptile(AbstractMetaLearner):
             state.params,
             state.static,
             train_batch,
-            test_batch,
-            cfg.inner_steps,
+            validation_batch,
+            self.cfg.inner_steps,
         )
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
@@ -178,4 +183,3 @@ class Reptile(AbstractMetaLearner):
         )
 
         return new_state, meta_loss, metrics
-

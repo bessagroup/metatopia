@@ -7,7 +7,6 @@ import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
 
-import metatopia as mtp
 from metatopia.utils import append_final_results
 
 from .base_learner import (
@@ -33,28 +32,27 @@ class MAML(AbstractMetaLearner):
 
     name: str = "MAML"
     model: eqx.Module
+    cfg: Any
     inner_opt: optax.GradientTransformation
     meta_opt: optax.GradientTransformation
     inner_loss_fn: Callable
     outer_loss_fn: Callable
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
-    use_checkpointing: bool
-    multi_step: bool
 
     def __init__(
         self,
         model: eqx.Module,
+        cfg,
         inner_opt: optax.GradientTransformation,
         meta_opt: optax.GradientTransformation,
         inner_loss_fn: Callable,
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
-        use_checkpointing: bool = True,
-        multi_step: bool = True,
     ):
         self.model = model
+        self.cfg = cfg
 
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
@@ -64,8 +62,6 @@ class MAML(AbstractMetaLearner):
 
         self.context_filter = context_filter
         self.shared_filter = shared_filter
-        self.use_checkpointing = use_checkpointing
-        self.multi_step = multi_step
 
     def init_state(self):
         """
@@ -109,7 +105,9 @@ class MAML(AbstractMetaLearner):
                 scan_fn,
                 (params, opt_state),
                 jnp.arange(steps),
-                kind="checkpoint" if self.use_checkpointing else "lax",
+                kind=(
+                    "checkpoint" if self.cfg.use_grad_checkpointing else "lax"
+                ),
             )
 
             final_loss, final_metrics = self.inner_loss_fn(
@@ -129,13 +127,13 @@ class MAML(AbstractMetaLearner):
 
         return (adapted_params, static), inner_losses, metrics
 
-    def outer_loss(self, params, static, train_batch, test_batch, steps):
+    def outer_loss(self, params, static, train_batch, validation_batch, steps):
         _, (inner_losses, outer_losses), (inner_metrics, outer_metrics) = (
             self.adapt_and_evaluate(
                 params,
                 static,
                 train_batch,
-                test_batch,
+                validation_batch,
                 steps,
             )
         )
@@ -143,7 +141,7 @@ class MAML(AbstractMetaLearner):
         # Alternatively, we could use a multi-step loss from MAML++,
         # which is a weighted sum of the losses over the adaptation.
 
-        if self.multi_step:
+        if self.cfg.multi_step:
             # For now, no discounting but it seems like a reasonable
             # thing to do.
             discount_factor = 1.0
@@ -164,8 +162,7 @@ class MAML(AbstractMetaLearner):
         self,
         state: _MAMLState,
         train_batch: Any,
-        test_batch: Any,
-        cfg: mtp.LearnerConfig,
+        validation_batch: Any,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -173,7 +170,13 @@ class MAML(AbstractMetaLearner):
 
         (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
             self.outer_loss, has_aux=True
-        )(state.params, state.static, train_batch, test_batch, cfg.inner_steps)
+        )(
+            state.params,
+            state.static,
+            train_batch,
+            validation_batch,
+            self.cfg.inner_steps,
+        )
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)

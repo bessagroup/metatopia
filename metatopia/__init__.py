@@ -1,13 +1,4 @@
 from metatopia.__version__ import __version__
-from metatopia._src.base import (
-    DatasetConfig,
-    ExperimentConfig,
-    LearnerConfig,
-    Problem,
-    TaskGenerator,
-    TopOptConfig,
-    TopOptResult,
-)
 from metatopia._src.logger import logger
 
 
@@ -27,6 +18,5 @@ from metatopia import (
     learners,
     models,
     solver,
-    task_generation,
     utils,
 )

@@ -1,0 +1,14 @@
+name: ANIL MAML
+short_name: ANIL
+base_learner: MAML
+filter_set: ANIL
+
+inner_steps: ???
+inner_lr: ???
+outer_lr:  ???
+outer_steps: ???
+batch_size: ???
+
+# Additional keyword arguments for MAML
+multi_step: False
+use_grad_checkpointing: True

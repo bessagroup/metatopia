@@ -9,12 +9,12 @@ from typing import Any, Callable, Union
 
 import equinox as eqx
 import jax.numpy as jnp
-import jax.tree as jt
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
 
 import metatopia as mtp
+from metatopia.utils import tree_stack
 
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
@@ -39,6 +39,8 @@ class AbstractMetaLearnerState(eqx.Module, strict=True):
 
 class AbstractMetaLearner(eqx.Module, strict=True):
     model: AbstractVar[eqx.Module]
+
+    cfg: Any
 
     inner_opt: AbstractVar[optax.GradientTransformation]
     meta_opt: AbstractVar[optax.GradientTransformation]
@@ -82,8 +84,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self,
         state: AbstractMetaLearnerState,
         train_batch: Any,
-        test_batch: Any,
-        cfg: mtp.LearnerConfig,
+        validation_batch: Any,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -93,10 +94,12 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
 def learn(
     learner: AbstractMetaLearner,
-    cfg: mtp.LearnerConfig,
     train_iterator_fn: Callable,
-    test_iterator_fn: Callable,
+    validation_iterator_fn: Callable,
 ):
+
+    batch_size = learner.cfg.batch_size
+    outer_steps = learner.cfg.outer_steps
 
     state = learner.init_state()
     update = eqx.filter_jit(learner.update)
@@ -105,23 +108,24 @@ def learn(
     metrics_list = []
 
     # [NOTE]: Both iterators must be initialized with the same seed.
-    train_iterator = train_iterator_fn(batch_size=cfg.batch_size)
-    test_iterator = test_iterator_fn(batch_size=cfg.batch_size)
+    train_iterator = train_iterator_fn(batch_size=batch_size)
+    validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
-    for step in range(cfg.outer_steps):
+    log_every_n = max(1, outer_steps // 10)
+
+    for step in range(1, outer_steps + 1):
         train_batch = mtp.dataset.get_next(train_iterator)
-        test_batch = mtp.dataset.get_next(test_iterator)
+        validation_batch = mtp.dataset.get_next(validation_iterator)
 
-        state, meta_loss, metrics = update(state, train_batch, test_batch, cfg)
+        state, meta_loss, metrics = update(
+            state, train_batch, validation_batch
+        )
 
-        if step % cfg.log_every_n == 0 or step == cfg.outer_steps - 1:
+        if step == 1 or step % log_every_n == 0 or step == outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         meta_losses.append(meta_loss)
         metrics_list.append(metrics)
-
-    def tree_stack(trees):
-        return jt.map(lambda *v: jnp.stack(v), *trees)
 
     metrics = tree_stack(metrics_list)
     meta_losses = jnp.stack(meta_losses)

@@ -55,3 +55,7 @@ def tree_mean(tree, axis=0):
 
 def tree_std(tree, axis=0):
     return jt.map(lambda g: g.std(axis=axis), tree)
+
+
+def tree_stack(trees):
+    return jt.map(lambda *v: jnp.stack(v), *trees)

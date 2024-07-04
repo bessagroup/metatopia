@@ -1,7 +1,11 @@
-in_features: 2
-hidden_features: 256
-out_features: 1
-omega_0: 60.0
-num_resnet_blocks: 2
-num_layers_per_block: 2
-outermost_linear: true
+name: residual_siren
+hyperparameters:
+  in_features: 2
+  hidden_features: 256
+  out_features: 1
+  omega_0: 60.0
+  num_resnet_blocks: 2
+  num_layers_per_block: 2
+  outermost_linear: true
+  concatenate_context: false
+  embedding_dim: 0

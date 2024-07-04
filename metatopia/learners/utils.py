@@ -22,7 +22,7 @@ def get_learner_by_name(learner_name) -> AbstractMetaLearner:
         )
 
 
-def get_filter_specs_by_name(
+def get_filter_set_by_name(
     name: str, model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
@@ -34,22 +34,27 @@ def get_filter_specs_by_name(
     base_filter = jt.map(lambda _: False, model)
     learnable_filter = jt.map(eqx.is_array, model)
 
-    def _vanilla_filters():
+    def _vanilla_filters(model):
         return learnable_filter, learnable_filter
 
-    def _ANIL_filters():
-        context_filter = jt.map(eqx.is_array, model.layers[-1])
+    def _ANIL_filters(model):
+        context_filter = jt.map(eqx.is_array, model.output_layer)
         context_filter = eqx.tree_at(
-            lambda tree: tree.layers[-1], base_filter, context_filter
+            lambda tree: tree.output_layer, base_filter, context_filter
         )
 
         shared_filter = eqx.tree_at(
-            lambda tree: tree.layers[-1], learnable_filter, False
+            lambda tree: tree.output_layer, learnable_filter, False
         )
 
         return context_filter, shared_filter
 
-    def _CAVIA_filters():
+    def _CAVIA_filters(model):
+        if model.context_params is None:
+            raise ValueError(
+                "CAVIA requires context_params attribute in the model "
+                "that is not None."
+            )
         context_filter = jt.map(eqx.is_array, model.context_params)
         context_filter = eqx.tree_at(
             lambda tree: tree.context_params, base_filter, context_filter
@@ -61,7 +66,7 @@ def get_filter_specs_by_name(
 
         return context_filter, shared_filter
 
-    def _hypernet_filters():
+    def _hypernet_filters(model):
         hyper_filter = jt.map(eqx.is_array, model.hyper_net)
         context_filter = jt.map(eqx.is_array, model.context_params)
 
@@ -81,12 +86,10 @@ def get_filter_specs_by_name(
         "hypernet": _hypernet_filters,
     }
 
-    try:
-        filters = filters[name]
-    except KeyError:
+    if name not in filters.keys():
         raise ValueError(
-            f"Unknown context filter: {name}. "
+            f"Unknown filter set: {name}. "
             f"Available names are: {filters.keys()}"
         )
 
-    return filters()
+    return filters[name](model)

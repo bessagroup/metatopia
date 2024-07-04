@@ -18,6 +18,7 @@ from .siren import (
     Siren,
     SirenResidual,
 )
+from .utils import get_model_by_name
 
 
 __all__ = [
@@ -29,4 +30,5 @@ __all__ = [
     "Siren",
     "SirenResidual",
     "HyperMLP",
+    "get_model_by_name",
 ]

@@ -1,0 +1,133 @@
+import os  # noqa: I001
+import time
+from os.path import join
+
+import equinox as eqx
+import hydra
+import jax
+import jax.numpy as jnp
+import jax.random as jr
+import metatopia as mtp
+import metatopia.learners as mtpl
+import metatopia.utils as mtpu
+import optax
+from jaxtyping import PyTree
+from omegaconf import DictConfig, OmegaConf
+
+from utils import get_design_model, get_loss_functions, run_meta_testing
+
+
+jax.config.update("jax_enable_x64", True)
+
+absolute_path = os.path.dirname(__file__)
+
+
+###############################################################################
+# Load previous model
+###############################################################################
+
+
+def load_model(
+    generic_model: PyTree,
+    generic_learner: PyTree,
+    load_checkpoint: str,
+):
+
+    if not os.path.isdir(load_checkpoint):
+        raise FileNotFoundError(
+            "The specified load_checkpoint directory does "
+            f"not exist: {load_checkpoint}"
+        )
+
+    learner = eqx.tree_deserialise_leaves(
+        f"{load_checkpoint}/learner.eqx", generic_learner
+    )
+
+    learned_model = eqx.tree_deserialise_leaves(
+        f"{load_checkpoint}/learned_model.eqx", generic_model
+    )
+
+    init_model = eqx.tree_deserialise_leaves(
+        f"{load_checkpoint}/init_model.eqx", generic_model
+    )
+
+    with open(f"{load_checkpoint}/meta_losses.npy", "rb") as f:
+        meta_losses = jnp.load(f)
+
+    return learner, init_model, learned_model, meta_losses
+
+
+###############################################################################
+# Main
+###############################################################################
+@hydra.main(version_base=None, config_path="conf", config_name="meta_test")
+def main(cfg_eval: DictConfig) -> None:
+    # Load the original config file for a re-run
+    cfg_train = OmegaConf.load(
+        join(cfg_eval.load_checkpoint, ".hydra/config.yaml")
+    )
+
+    # Set up the solver and define loss functions
+    domain_shape = (cfg_train.top_opt.Ny, cfg_train.top_opt.Nx)
+    coords = mtpu.get_grid_coords(domain_shape)
+    solver = mtp.solver.setup_solver_cvxopt(cfg_train.top_opt)
+
+    # Create a random key for use in the script
+    key = jr.PRNGKey(cfg_train.seed)
+    model_key, learner_key = jr.split(key)
+
+    # Set up the design model
+    model = get_design_model(cfg_train, domain_shape, key=model_key)
+
+    # Set up the optimisers and loss functions
+    inner_loss, outer_loss = get_loss_functions(solver, coords)
+
+    inner_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
+    meta_opt = optax.adam(cfg_train.meta_learner.outer_lr)
+
+    base_learner = mtpl.get_learner_by_name(
+        cfg_train.meta_learner.base_learner
+    )
+
+    context_filter, shared_filter = mtpl.get_filter_set_by_name(
+        cfg_train.meta_learner.filter_set, model
+    )
+
+    learner = base_learner(
+        model=model,
+        inner_opt=inner_opt,
+        meta_opt=meta_opt,
+        inner_loss_fn=inner_loss,
+        outer_loss_fn=outer_loss,
+        context_filter=context_filter,
+        shared_filter=shared_filter,
+        cfg=cfg_train.meta_learner,
+    )
+
+    mtp.logger.info("Loading a checkpoint.")
+
+    learner, init_model, learned_model, meta_losses = load_model(
+        model, learner, cfg_eval.load_checkpoint
+    )
+
+    # Run the meta-testing
+    t0 = time.time()
+
+    run_meta_testing(
+        learner=learner,
+        init_model=init_model,
+        learned_model=learned_model,
+        meta_losses=meta_losses,
+        cfg=cfg_eval,
+        cfg_train=cfg_train,
+        coords=coords,
+        plot_results=True,
+    )
+
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Validation completed in {elapsed:.3f} seconds.")
+
+
+if __name__ == "__main__":
+    main()

@@ -3,8 +3,7 @@ import cvxopt.cholmod
 import jax
 import jax.numpy as jnp
 import numpy as np
-
-from metatopia import TopOptConfig
+from omegaconf import DictConfig
 
 
 def get_stiffness_matrix(young, poisson):
@@ -156,7 +155,7 @@ def compliance(
     return ce.T
 
 
-def setup_solver_cvxopt(cfg: TopOptConfig):
+def setup_solver_cvxopt(cfg: DictConfig):
     # Create the element stiffness matrix
     ke = get_stiffness_matrix(cfg.young, cfg.poisson)
 

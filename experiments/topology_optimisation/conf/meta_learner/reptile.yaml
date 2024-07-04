@@ -1,4 +1,5 @@
 name: Reptile
+short_name: Reptile
 base_learner: Reptile
 filter_set: vanilla
 

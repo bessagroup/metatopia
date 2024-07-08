@@ -171,6 +171,7 @@ runs/
 multiruns/
 outputs/
 multirun/
+saved_runs/
 
 #
 *.pdf
@@ -186,3 +187,6 @@ multirun/
 *.npy
 *.npz
 *.zip
+
+# Equinox saved PyTrees
+*.eqx

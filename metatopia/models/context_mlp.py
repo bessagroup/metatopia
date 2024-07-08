@@ -26,7 +26,7 @@ class ContextMLP(eqx.Module):
         hidden_layers: int,
         out_features: int,
         concatenate_context: bool = False,
-        embedding_dim: int | None = None,
+        embedding_dim: int | None = 0,
         *,
         key: jr.PRNGKey
     ):

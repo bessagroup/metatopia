@@ -14,6 +14,8 @@ from .base_learner import (
     AbstractMetaLearnerState,
 )
 
+from metatopia.utils import tree_l2_norm
+
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
 
@@ -41,6 +43,7 @@ class MAML(AbstractMetaLearner):
     shared_filter: PyTree[AxisSpec]
     use_grad_checkpointing: bool
     multi_step: bool
+    first_order: bool
 
     def __init__(
         self,
@@ -52,8 +55,6 @@ class MAML(AbstractMetaLearner):
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
-        use_grad_checkpointing: bool = False,
-        multi_step: bool = False,
     ):
         self.model = model
         self.cfg = cfg
@@ -70,6 +71,7 @@ class MAML(AbstractMetaLearner):
         # if there is no corresponding key in the config, set it to False
         self.use_grad_checkpointing = cfg.get("use_grad_checkpointing", False)
         self.multi_step = cfg.get("multi_step", False)
+        self.first_order = cfg.get("first_order", False)
 
     def init_state(self):
         """
@@ -99,6 +101,9 @@ class MAML(AbstractMetaLearner):
                 (loss, metrics), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
                 )(params, static, sample)
+                
+                if self.first_order:
+                    grads = jax.lax.stop_gradient(grads)
 
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
@@ -172,7 +177,7 @@ class MAML(AbstractMetaLearner):
         Returns an updated meta learner state given the meta-batch.
         """
 
-        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
+        (meta_loss, metrics), meta_grad = jax.value_and_grad(
             self.outer_loss, has_aux=True
         )(
             state.params,
@@ -181,6 +186,9 @@ class MAML(AbstractMetaLearner):
             validation_batch,
             self.cfg.inner_steps,
         )
+        # meta_grad_norm = tree_l2_norm(meta_grad, mean=True)
+
+        # jax.debug.print("meta gradient norm {x}",x=meta_grad_norm)
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)

@@ -34,7 +34,7 @@ def plot_meta_losses(meta_losses, window_size=100):
 
     ax.format(
         xlim=(0, len(meta_losses) - 1),
-        ylim=(0, 1.1*np.nanmax(meta_losses)),
+        ylim=(0, 1.1 * meta_losses[0]),
     )
 
     fig.format(xlabel="Outer loop iteration", ylabel="Meta-loss")
@@ -52,8 +52,6 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
         n_plots = len(metrics_meta.compliance)
 
     iters = np.arange(len(metrics_meta.compliance[0]))
-
-    
 
     for i, c in zip(range(n_plots), cycle):
         color = c["color"]
@@ -108,10 +106,11 @@ def plot_validation_designs(
 
     if metrics_meta.compliance is not None:
         compliances_meta = metrics_meta.compliance
+        volumes_meta = metrics_meta.volume
 
     if metrics_standard.compliance is not None:
         compliances_standard = metrics_standard.compliance
-
+        volumes_standard = metrics_standard.volume
     assert len(designs_standard) == len(
         designs_meta
     ), "The two design arrays must have the same length."
@@ -124,6 +123,10 @@ def plot_validation_designs(
         compliances = jnp.concatenate(
             [compliances_standard[:n_plots], compliances_meta[:n_plots]],
             axis=0,
+        )
+
+        volumes = jnp.concatenate(
+            [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
         )
 
     _, Ny, Nx = designs.shape
@@ -146,7 +149,8 @@ def plot_validation_designs(
             )
             ax.format(
                 title=(
-                    f"compliance: ${compliances[i]:.4}$"
+                    f"compliance: {compliances[i]:.4}\n"
+                    f"volume: {volumes[i]:.4}"
                     if compliances is not None
                     else None
                 )

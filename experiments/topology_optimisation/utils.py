@@ -125,7 +125,6 @@ def run_meta_testing(
 ):
     meta_test_batch_size = cfg.meta_test_batch_size
 
-    # Note that we use the eval cfg here, not the train cfg
     meta_test_iterator = get_meta_test_iterator(cfg)
     meta_test_batch = next(meta_test_iterator(batch_size=meta_test_batch_size))
 

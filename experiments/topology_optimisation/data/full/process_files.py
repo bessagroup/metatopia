@@ -6,7 +6,7 @@ import numpy as np
 
 # Specify the directory containing the .npz files
 directory = os.path.join(
-    os.getcwd(), "experiments/topology_optimisation/data/full/train"
+    os.getcwd(), "experiments/topology_optimisation/data/full/ood"
 )
 
 

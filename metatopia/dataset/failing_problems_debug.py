@@ -1,7 +1,8 @@
-import metatopia as mtp
 import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
+import metatopia as mtp
+
 
 jax.config.update("jax_enable_x64", True)
 

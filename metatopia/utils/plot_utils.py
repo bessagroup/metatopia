@@ -1,6 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
-import proplot as plt
+
+# import proplot as plt
 from matplotlib.lines import Line2D
 
 

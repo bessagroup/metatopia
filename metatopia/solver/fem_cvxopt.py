@@ -121,9 +121,7 @@ def displace_cvxopt(
     return u_values[index_map]
 
 
-def compliance(
-    x_phys, u, ke, *, penalty=3, E_min=1e-9, E_0=1, elementwise=True
-):
+def compliance(x_phys, u, ke):
     # index map
     Ny, Nx = x_phys.shape
     ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))  # x, y coords
@@ -133,6 +131,7 @@ def compliance(
     n2 = (Ny + 1) * (elx + 1) + (ely + 0)
     n3 = (Ny + 1) * (elx + 1) + (ely + 1)
     n4 = (Ny + 1) * (elx + 0) + (ely + 1)
+
     all_ixs = np.array(
         [
             2 * n1,
@@ -179,15 +178,12 @@ def setup_solver_cvxopt(cfg: DictConfig):
             E_0=cfg.young,
         )
 
-        ce = compliance(
-            x, u, ke, penalty=cfg.penalty, E_min=cfg.young_min, E_0=cfg.young
-        )
+        ce = compliance(x, u, ke)
 
         return ce
 
     @jax.custom_jvp
     def compliance_fn(x, problem):
-        # This basically a complicated partial function
         def _compliance_fn_host(x, normals, forces):
             try:
                 result = compliance_fn_cvxopt(x, normals, forces)
@@ -230,7 +226,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
     def compliance_loss_jax(x, problem):
         ce = compliance_fn(x, problem)
         c = ce * simp(x)  # SIMP law
-        return jnp.sum(c)
+        return jnp.sum(c), ce
 
     def compliance_fwd(x, problem):
         ce = compliance_fn(x, problem)
@@ -239,11 +235,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
 
     def compliance_bwd(res, g):
         x, ce = res
-        E_min = cfg.young_min
-        E_0 = cfg.young
-        p = cfg.penalty
         c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
-        # For problem, we have zero cotangents,
         return (c, None)
 
     compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)

@@ -16,13 +16,13 @@ import metatopia as mtp
 jax.config.update("jax_enable_x64", True)
 
 
-def random_nodes(n, Ny, Nx, prob_factor=10.0, p_matrix=None, r_scale=0.5):
+def random_nodes(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
     shape = (Nx + 1, Ny + 1)
     n_max = shape[0] * shape[1]
     node_args = np.arange(n_max)
 
     if p_matrix is None:
-        p_matrix = np.full(shape=shape, fill_value=prob_factor)
+        p_matrix = np.full(shape=shape, fill_value=p_edge)
         p_matrix[1:-1, 1:-1] = 1.0
 
     coords = np.indices(np.array(shape))  # .T
@@ -56,7 +56,7 @@ def random_problem(
     mask_prob=0.0,
     debug_plot=False,
     r_scale=0.5,
-    prob_factor=100.0,
+    p_edge=100.0,
 ):
     """
     Generates a random problem with a random mask, random supports and random point loads
@@ -96,7 +96,7 @@ def random_problem(
             n_xy_nodes,
             Ny,
             Nx,
-            prob_factor=prob_factor,
+            p_edge=p_edge,
             r_scale=r_scale,
         )
         normals[:, 0][xy_node] = 1.0
@@ -107,7 +107,7 @@ def random_problem(
             Ny,
             Nx,
             p_matrix=p_matrix,
-            prob_factor=prob_factor,
+            p_edge=p_edge,
             r_scale=r_scale,
         )
 
@@ -126,7 +126,7 @@ def random_problem(
             nodes_dir1,
             Ny,
             Nx,
-            prob_factor=prob_factor,
+            p_edge=p_edge,
             r_scale=r_scale,
         )
         node_dir2, p_matrix = random_nodes(
@@ -134,7 +134,7 @@ def random_problem(
             Ny,
             Nx,
             p_matrix=p_matrix,
-            prob_factor=prob_factor,
+            p_edge=p_edge,
             r_scale=r_scale,
         )
 
@@ -151,7 +151,7 @@ def random_problem(
         Ny,
         Nx,
         p_matrix=p_matrix,
-        prob_factor=prob_factor,
+        p_edge=p_edge,
         r_scale=r_scale,
     )
 
@@ -223,7 +223,7 @@ vf_min = 0.1
 vf_max = 0.5
 n_problems = 3  # for the for loop
 debug_plot = False  # set to True to visualize the problem
-prob_factor = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
+p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
 
 solver = mtp.solver.setup_solver_cvxopt(to_cfg)
 domain_shape = (Nx, Ny)
@@ -240,25 +240,13 @@ while j < n_problems:
         Ny=Ny,
         target_vf=random_vf,
         debug_plot=debug_plot,
-        prob_factor=prob_factor,
+        p_edge=p_edge,
     )
     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
     init_compliance, init_ce = solver(ref_design, problem)
 
-    problem["reference_compliance"] = init_compliance
-
-    if problem["reference_compliance"] < 1e6:
-        print(f"Problem {j}")
-        print(f"Target volume fraction: {problem['target_vf']:.4f}")
-        print(f"Reference compliance: {problem['reference_compliance']:.4f}")
-        data = problem
-
-        np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
-        j += 1
-
-    import matplotlib.pyplot as plt
-
-    # Postprocessing for the initial strain energy field
+    # Postprocessing for the initial strain energy field for better
+    # distribution of values
     init_ce = np.log1p(init_ce)
 
     def normalize(x):
@@ -266,5 +254,19 @@ while j < n_problems:
 
     init_ce = 2.0 * (normalize(init_ce)) - 1.0
 
-    plt.imshow(init_ce)
-    plt.show()
+    problem["reference_compliance"] = init_compliance
+    problem["strain_energy"] = init_ce
+
+    if problem["reference_compliance"] < 1e6:
+        print(f"Problem {j}")
+        print(f"Target volume fraction: {problem['target_vf']:.4f}")
+        print(f"Reference compliance: {problem['reference_compliance']:.4f}")
+        print(f"Strain energy sum: {jnp.mean(init_ce):.4f}")
+        data = problem
+
+        np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
+        j += 1
+    else:
+        print("Skipping problem with compliance > 1e6")
+
+    import matplotlib.pyplot as plt

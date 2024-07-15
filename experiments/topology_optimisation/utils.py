@@ -41,14 +41,30 @@ class TopOptResult(eqx.Module):
 # Loss functions
 ###############################################################################
 def get_loss_functions(
-    solver: Any, coords: jax.Array
+    solver: Any, coords: jax.Array, strain_energy_input: bool = False
 ) -> Tuple[Callable, Callable]:
 
     def inner_loss(params: PyTree, static, sample):
         design_model = eqx.combine(params, static)
-        rho = design_model(coords, sample)
+
+        if strain_energy_input:
+            e = sample["strain_energy"].reshape(-1, 1)
+            input = jnp.concatenate([coords, e], axis=1)
+        else:
+            input = coords
+
+        rho = design_model(input, sample)
         compliance = solver(rho, sample)
+
+
         loss = compliance / sample["reference_compliance"]
+
+        # jax.debug.print(
+        #     "Reference compliance: {x}", x=sample["reference_compliance"]
+        # )
+        # jax.debug.print(
+        #     "Volume fraction: {x}", x=sample["target_vf"]
+        # )
         volume = jnp.mean(rho)
         results = TopOptResult(compliance=compliance, volume=volume)
 
@@ -63,8 +79,12 @@ def get_loss_functions(
 # Design model definition
 ###############################################################################
 def get_design_model(
-    cfg_train, domain_shape: Tuple[int, int], *, key: jr.PRNGKey
+    cfg_train,
+    domain_shape: Tuple[int, int],
+    *,
+    key: jr.PRNGKey,
 ):
+
     base_model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
         key=key, **cfg_train.base_model.hyperparameters
     )
@@ -121,6 +141,7 @@ def run_meta_testing(
     cfg,
     coords: jax.Array,
     plot_results: bool = True,
+    strain_energy_input: bool = False,
     cfg_train=None,
 ):
     meta_test_batch_size = cfg.meta_test_batch_size
@@ -182,7 +203,13 @@ def run_meta_testing(
         @partial(jax.vmap, in_axes=(0, None, 0))
         def multi_generate_design(params, static, sample):
             model = eqx.combine(params, static)
-            return model(coords, sample)
+            if strain_energy_input:
+                e = sample["strain_energy"].reshape(-1, 1)
+                input = jnp.concatenate([coords, e], axis=1)
+            else:
+                input = coords
+
+            return model(input, sample)
 
         # [NOTE]: It would be more efficient to generate n_plots designs
         designs_meta = multi_generate_design(

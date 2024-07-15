@@ -4,6 +4,7 @@ defaults:
 - dataset: full
 
 load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/04-07_12-40
+strain_energy_input: true
 
-meta_test_steps: 20
-meta_test_batch_size: 10
+meta_test_steps: 10
+meta_test_batch_size: 100

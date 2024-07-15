@@ -2,11 +2,8 @@ import os
 import time
 from typing import NamedTuple
 
-# from metatopia import Problem
-import equinox as eqx
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
 import numpy as np
 import numpy.random as npr
 
@@ -53,13 +50,13 @@ def random_problem(
     Nx=64,
     Ny=64,
     target_vf=0.5,
-    mask_prob=0.0,
     debug_plot=False,
     r_scale=0.5,
     p_edge=100.0,
 ):
     """
-    Generates a random problem with a random mask, random supports and random point loads
+    Generates a random problem with a random mask, random supports and
+    random point loads
 
     Parameters
     ----------
@@ -160,26 +157,6 @@ def random_problem(
     forces = forces.reshape(Nx + 1, Ny + 1, 2)
 
     # # create 5 subplots to visualize mask, forces and supports
-    # if debug_plot:
-    #     fig, axs = plt.subplots(1, 6, figsize=(20, 4))
-    #     axs[0].imshow(mask)
-    #     axs[0].set_title("mask")
-
-    #     axs[1].imshow(forces[:, :, 0].T)
-    #     axs[1].set_title("forces X")
-
-    #     axs[2].imshow(forces[:, :, 1].T)
-    #     axs[2].set_title("forces Y")
-
-    #     axs[3].imshow(normals[:, :, 0].T)
-    #     axs[3].set_title("supports X")
-
-    #     axs[4].imshow(normals[:, :, 1].T)
-    #     axs[4].set_title("supports Y")
-
-    #     axs[5].imshow(p_matrix.T)
-    #     axs[5].set_title("p_matrix")
-    #     plt.show()
     strain_energy = None
 
     return {
@@ -193,9 +170,9 @@ def random_problem(
 # ----------------------------------------------------------
 # Configuration
 # ----------------------------------------------------------
-np.random.seed(0)
+np.random.seed(42)
 Nx, Ny = 64, 64
-data_path = "dataset_10"
+data_path = "dataset_big"
 os.makedirs(data_path, exist_ok=True)
 
 
@@ -221,52 +198,108 @@ to_cfg = TopOptConfig(
 
 vf_min = 0.1
 vf_max = 0.5
-n_problems = 3  # for the for loop
+n_problems = 31_000  # for the for loop
 debug_plot = False  # set to True to visualize the problem
 p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
 
-solver = mtp.solver.setup_solver_cvxopt(to_cfg)
+solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
 domain_shape = (Nx, Ny)
 key = jax.random.PRNGKey(0)
 k1, k2 = jax.random.split(key)
 
-# for i in range(n_problems):
+
 j = 0
-while j < n_problems:
-    random_vf = npr.uniform(low=vf_min, high=vf_max)
+skipped_problems = 0
 
-    problem = random_problem(
-        Nx=Nx,
-        Ny=Ny,
-        target_vf=random_vf,
-        debug_plot=debug_plot,
-        p_edge=p_edge,
-    )
-    ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-    init_compliance, init_ce = solver(ref_design, problem)
+t0 = time.time()
 
-    # Postprocessing for the initial strain energy field for better
-    # distribution of values
-    init_ce = np.log1p(init_ce)
+# while j < n_problems:
+#     random_vf = npr.uniform(low=vf_min, high=vf_max)
 
-    def normalize(x):
-        return (x - np.min(x)) / (np.max(x) - np.min(x))
+#     problem = random_problem(
+#         Nx=Nx,
+#         Ny=Ny,
+#         target_vf=random_vf,
+#         debug_plot=debug_plot,
+#         p_edge=p_edge,
+#     )
+#     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+#     init_compliance, init_ce = solver(ref_design, problem)
 
-    init_ce = 2.0 * (normalize(init_ce)) - 1.0
+def process_strain_energy(ce):
+    ce = np.log1p(ce)
+    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
+    return ce
 
-    problem["reference_compliance"] = init_compliance
-    problem["strain_energy"] = init_ce
+#     # There are some cases where it calculates negative compliance,
+#     # causing errors in the log transform
 
-    if problem["reference_compliance"] < 1e6:
-        print(f"Problem {j}")
-        print(f"Target volume fraction: {problem['target_vf']:.4f}")
-        print(f"Reference compliance: {problem['reference_compliance']:.4f}")
-        print(f"Strain energy sum: {jnp.mean(init_ce):.4f}")
-        data = problem
+#     if init_compliance > 0.0:
+#         problem["reference_compliance"] = init_compliance
+#         problem["strain_energy"] = process_strain_energy(init_ce)
+#         data = problem
 
-        np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
-        j += 1
-    else:
-        print("Skipping problem with compliance > 1e6")
+#         np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
+#         j += 1
 
-    import matplotlib.pyplot as plt
+#         if j % 1000 == 0:
+#             print(f"Generated {j} problems.")
+#     else:
+#         print("Skipping problem.")
+#         skipped_problems += 1
+
+failing_indices = [
+    26769,
+    26778,
+    10949,
+    9084,
+    28238,
+    18093,
+    27373,
+    22240,
+    15067,
+    28431,
+    8406,
+    20711,
+    4303,
+    29276,
+    4343,
+    24197,
+    25245,
+    22678,
+    3233,
+    28320,
+    3722,
+    3138,
+    24995,
+]
+
+
+for index in failing_indices:
+    regenerated = False
+    while not regenerated:
+        random_vf = npr.uniform(low=vf_min, high=vf_max)
+        problem = random_problem(
+            Nx=Nx,
+            Ny=Ny,
+            target_vf=random_vf,
+            debug_plot=debug_plot,
+            p_edge=p_edge,
+        )
+        ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+        init_compliance, init_ce = solver(ref_design, problem)
+
+        if init_compliance > 0.0:
+            problem["reference_compliance"] = init_compliance
+            problem["strain_energy"] = process_strain_energy(init_ce)
+            data = problem
+
+            np.savez(f"{data_path}/problem_{index:06d}.npz", **data)
+            regenerated = True
+
+print("Regeneration completed.")
+
+t1 = time.time()
+
+print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
+print(f"Skipped {skipped_problems} problems.")

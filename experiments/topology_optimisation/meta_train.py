@@ -78,7 +78,9 @@ def main(cfg: DictConfig) -> None:
     model = get_design_model(cfg, domain_shape, key=model_key)
 
     # Set up the optimisers and loss functions
-    inner_loss, outer_loss = get_loss_functions(solver, coords)
+    inner_loss, outer_loss = get_loss_functions(
+        solver, coords, strain_energy_input=cfg.strain_energy_input
+    )
 
     inner_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(cfg.meta_learner.outer_lr)
@@ -130,6 +132,7 @@ def main(cfg: DictConfig) -> None:
             cfg=cfg,
             coords=coords,
             plot_results=True,
+            strain_energy_input=cfg.strain_energy_input,
         )
         t1 = time.time()
         elapsed = t1 - t0

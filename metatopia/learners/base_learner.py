@@ -117,9 +117,8 @@ def learn(
         train_batch = mtp.dataset.get_next(train_iterator)
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
-        state, meta_loss, metrics = update(
-            state, train_batch, validation_batch
-        )
+        state, meta_loss, metrics = update(state, train_batch,
+                                           validation_batch)
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")

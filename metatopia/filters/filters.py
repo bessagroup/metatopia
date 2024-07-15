@@ -51,8 +51,6 @@ def hoyer_volume_enforcing_filter(
     design: jax.Array,
     target_vf: float,
 ) -> jax.Array:
-    # NOTE: Heuristic bounds seem to perform very well here but should
-    # be investigated further
 
     def logit(p):
         p = jnp.clip(p, 0, 1)
@@ -63,9 +61,6 @@ def hoyer_volume_enforcing_filter(
 
     bounds = jnp.asarray([b1, b2])
     lb, ub = jnp.min(bounds), jnp.max(bounds)
-
-    # NOTE [Igor]: Heuristic bounds worked very well for me here
-    # TODO [Igor]: Need to handle masking better
 
     def transform_design(design, b):
         # Sigmoidal transform

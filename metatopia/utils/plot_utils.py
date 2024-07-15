@@ -1,17 +1,24 @@
 import jax.numpy as jnp
+import matplotlib.pyplot as plt
 import numpy as np
 import proplot as plt
+
+# import proplot as plt
 from matplotlib.lines import Line2D
 
 
 def plot_meta_losses(meta_losses, window_size=100):
-    cycle = plt.Cycle("Dark2")
+    cmap = "Dark2"
     fig = plt.figure(journal="nat1")
     ax = fig.subplots()
     n_iters = len(meta_losses)
 
     ax.plot(
-        meta_losses, label="Meta-loss", linewidth=1, alpha=0.5, cycle=cycle
+        meta_losses,
+        label="Meta-loss",
+        linewidth=1,
+        alpha=0.5,
+        color=(cmap, 1),
     )
 
     if n_iters >= 2 * window_size:
@@ -29,12 +36,12 @@ def plot_meta_losses(meta_losses, window_size=100):
             ma_values,
             label=f"Moving average (window size: {window_size})",
             linewidth=2,
-            cycle=cycle,
+            color=(cmap, 1),
         )
 
     ax.format(
         xlim=(0, len(meta_losses) - 1),
-        ylim=(0, 1.1 * meta_losses[0]),
+        ylim=(0.0, 1.0),
     )
 
     fig.format(xlabel="Outer loop iteration", ylabel="Meta-loss")
@@ -83,7 +90,7 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
     )
 
     ax.format(
-        xlim=(0, iters[-1]),
+        xlim=(0, iters[-1] + 1),
         yscale="log",
         yformatter="sci",
         xlabel="Inner loop iteration",
@@ -149,8 +156,7 @@ def plot_validation_designs(
             )
             ax.format(
                 title=(
-                    f"compliance: {compliances[i]:.4}\n"
-                    f"volume: {volumes[i]:.4}"
+                    f"compliance: {compliances[i]:.2f}, volume: {volumes[i]:.2f}"
                     if compliances is not None
                     else None
                 )

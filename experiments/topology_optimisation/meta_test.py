@@ -80,7 +80,9 @@ def main(cfg_eval: DictConfig) -> None:
     model = get_design_model(cfg_train, domain_shape, key=model_key)
 
     # Set up the optimisers and loss functions
-    inner_loss, outer_loss = get_loss_functions(solver, coords)
+    inner_loss, outer_loss = get_loss_functions(
+        solver, coords, strain_energy_input=cfg_train.strain_energy_input
+    )
 
     inner_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(cfg_train.meta_learner.outer_lr)

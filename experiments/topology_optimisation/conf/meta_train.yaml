@@ -10,6 +10,7 @@ defaults:
 
 # Seed for random number generators
 seed: 0
+strain_energy_input: true
 
 # Whether to run the meta-test directly after the meta-training
 meta_test: true

@@ -107,13 +107,9 @@ def displace_cvxopt(
         freedofs, fixdofs, k_ylist, k_xlist
     )
 
-    # Explicit casting is needed when using JAX version > 0.4.25
-    # indices = np.asarray(indices)
-    # k_entries = np.asarray(k_entries)
-    # forces = np.asarray(forces)
-
     K = cvxopt.spmatrix(k_entries[keep], indices[0, :], indices[1, :])
     B = cvxopt.matrix(forces[freedofs])
+
     cvxopt.cholmod.linsolve(K, B)
     u_nonzero = np.array(B)
     u_values = np.concatenate([u_nonzero[:, 0], np.zeros(len(fixdofs))])
@@ -121,9 +117,7 @@ def displace_cvxopt(
     return u_values[index_map]
 
 
-def compliance(
-    x_phys, u, ke, *, penalty=3, E_min=1e-9, E_0=1, elementwise=True
-):
+def compliance(x_phys, u, ke):
     # index map
     Ny, Nx = x_phys.shape
     ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))  # x, y coords
@@ -133,6 +127,7 @@ def compliance(
     n2 = (Ny + 1) * (elx + 1) + (ely + 0)
     n3 = (Ny + 1) * (elx + 1) + (ely + 1)
     n4 = (Ny + 1) * (elx + 0) + (ely + 1)
+
     all_ixs = np.array(
         [
             2 * n1,
@@ -179,23 +174,23 @@ def setup_solver_cvxopt(cfg: DictConfig):
             E_0=cfg.young,
         )
 
-        ce = compliance(
-            x, u, ke, penalty=cfg.penalty, E_min=cfg.young_min, E_0=cfg.young
-        )
+        ce = compliance(x, u, ke)
 
         return ce
 
     @jax.custom_jvp
     def compliance_fn(x, problem):
-        # This basically a complicated partial function
-        def _compliance_fn_host(x, normals, forces):
+        def _compliance_fn_host(x, normals, forces, reference_compliance):
             try:
                 result = compliance_fn_cvxopt(x, normals, forces)
             except ArithmeticError:
                 # Skip the result if there is an error
                 # [NOTE] What would be a good substitute value?
                 result = np.zeros_like(x)
-                print("ArithmeticError in compliance_fn_cvxopt. Skipping.")
+                print(
+                    "Skipping problem with reference compliance: ",
+                    reference_compliance,
+                )
 
             return result.astype(x.dtype)
 
@@ -209,6 +204,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
             x,
             problem["normals"],
             problem["forces"],
+            problem["reference_compliance"],
             vectorized=False,
         )
 
@@ -239,12 +235,79 @@ def setup_solver_cvxopt(cfg: DictConfig):
 
     def compliance_bwd(res, g):
         x, ce = res
-        E_min = cfg.young_min
-        E_0 = cfg.young
-        p = cfg.penalty
         c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
-        # For problem, we have zero cotangents,
         return (c, None)
 
     compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)
     return compliance_loss_jax
+
+
+def setup_solver_cvxopt_elementwise(cfg: DictConfig):
+    """
+    This solver only has forward mode implemented but returns strain energies
+    instead of just compliance. Used for generating the dataset.
+    """
+    # Create the element stiffness matrix
+    ke = get_stiffness_matrix(cfg.young, cfg.poisson)
+
+    def compliance_fn_elementwise(x, normals, forces):
+        x = np.asarray(x)
+        normals = np.ravel(normals)
+        forces = np.ravel(forces)
+        fixdofs = np.flatnonzero(normals.ravel())
+        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
+
+        u = displace_cvxopt(
+            x,
+            ke,
+            forces,
+            freedofs,
+            fixdofs,
+            penalty=cfg.penalty,
+            E_min=cfg.young_min,
+            E_0=cfg.young,
+        )
+
+        ce = compliance(x, u, ke)
+        return ce
+
+    def compliance_fn(x, problem):
+        def _compliance_fn_host(x, normals, forces):
+            try:
+                result = compliance_fn_elementwise(x, normals, forces)
+            except ArithmeticError:
+                result = np.zeros_like(x)
+                print(
+                    "ArithmeticError in compliance_fn_elementwise. Skipping."
+                )
+
+            return result
+
+        result_shape_dtypes = jax.ShapeDtypeStruct(
+            jnp.broadcast_shapes(x.shape), x.dtype
+        )
+
+        return jax.pure_callback(
+            _compliance_fn_host,
+            result_shape_dtypes,
+            x,
+            problem["normals"],
+            problem["forces"],
+            vectorized=False,
+        )
+
+        # Variables aliases
+
+    E_min = cfg.young_min
+    E_0 = cfg.young
+    p = cfg.penalty
+
+    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
+
+    def compliance_loss_elementwise(x, problem):
+        ce = compliance_fn(x, problem)
+        c = ce * simp(x)  # SIMP law
+        return jnp.sum(c), ce
+
+    return compliance_loss_elementwise

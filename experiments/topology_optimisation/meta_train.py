@@ -22,6 +22,7 @@ from utils import (
 jax.config.update("jax_enable_x64", True)
 
 
+
 ###############################################################################
 # Traning loop
 ###############################################################################
@@ -132,7 +133,7 @@ def main(cfg: DictConfig) -> None:
             cfg=cfg,
             coords=coords,
             plot_results=True,
-            strain_energy_input=cfg.strain_energy_input,
+            strain_energy_input=False,
         )
         t1 = time.time()
         elapsed = t1 - t0

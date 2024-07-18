@@ -39,14 +39,9 @@ def tree_sqrt(tree):
 
 
 def tree_l2_norm(tree, squared=False, mean=False):
-    squared_t = jt.map(lambda leaf: jnp.square(leaf), tree)
-
-    if mean:
-        sum_of_squares = tree_sum(squared_t)
-        return jax.lax.cond(squared, lambda t: t, tree_sqrt, sum_of_squares)
-    else:
-        mean_of_squares = tree_mean(squared_t)
-        return jax.lax.cond(squared, lambda t: t, tree_sqrt, mean_of_squares)
+    squared_tree = jt.map(jnp.square, tree)
+    norm = tree_mean(squared_tree) if mean else tree_sum(squared_tree)
+    return norm if squared else jnp.sqrt(norm)
 
 
 def tree_mean(tree, axis=0):

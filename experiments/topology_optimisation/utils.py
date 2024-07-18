@@ -16,7 +16,8 @@ from metatopia.filters import get_cone_filter, get_hoyer_filter
 from metatopia.utils import (
     plot_compliance_comparison,
     plot_meta_losses,
-    plot_validation_designs,
+    plot_test_designs,
+    tree_l2_norm,
 )
 
 
@@ -55,16 +56,12 @@ def get_loss_functions(
 
         rho = design_model(input, sample)
         compliance = solver(rho, sample)
-
-
         loss = compliance / sample["reference_compliance"]
 
-        # jax.debug.print(
-        #     "Reference compliance: {x}", x=sample["reference_compliance"]
-        # )
-        # jax.debug.print(
-        #     "Volume fraction: {x}", x=sample["target_vf"]
-        # )
+        reg = tree_l2_norm(params, squared=True)
+        lam = 1e-3
+
+        loss = loss + lam * reg
         volume = jnp.mean(rho)
         results = TopOptResult(compliance=compliance, volume=volume)
 
@@ -112,6 +109,7 @@ def get_iterator_fn(path, seed):
 
 
 def get_meta_train_iterator_fns(cfg) -> Tuple[Callable, Callable]:
+
     # Note that the datasets are shuffled using the same seed
     train_iterator_fn = get_iterator_fn(
         cfg.dataset.train_path, cfg.dataset.meta_train_seed
@@ -219,11 +217,12 @@ def run_meta_testing(
             adapted_params_init, adapted_static_init, meta_test_batch
         )
 
-        plot_validation_designs(
+        plot_test_designs(
             designs_standard,
             designs_meta,
             metrics_std_outer,
             metrics_meta_outer,
+            meta_test_batch,
             n_plots=n_plots,
         )
 

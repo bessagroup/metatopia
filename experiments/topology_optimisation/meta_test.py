@@ -19,9 +19,6 @@ from utils import get_design_model, get_loss_functions, run_meta_testing
 
 jax.config.update("jax_enable_x64", True)
 
-absolute_path = os.path.dirname(__file__)
-
-
 ###############################################################################
 # Load previous model
 ###############################################################################
@@ -123,6 +120,7 @@ def main(cfg_eval: DictConfig) -> None:
         cfg=cfg_eval,
         cfg_train=cfg_train,
         coords=coords,
+        strain_energy_input=cfg_train.strain_energy_input,
         plot_results=True,
     )
 

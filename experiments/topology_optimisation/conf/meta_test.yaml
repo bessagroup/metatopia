@@ -1,10 +1,14 @@
 # @package _global_
 defaults:
+- dataset: new
 - _self_
-- dataset: full
 
-load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/04-07_12-40
+load_checkpoint: /home/igork/projects/metatopia/experiments/topology_optimisation/saved_runs/Reptile/16-07_17-08
 strain_energy_input: true
 
-meta_test_steps: 10
-meta_test_batch_size: 100
+
+dataset:
+  meta_test_seed: 7
+
+meta_test_steps: 100
+meta_test_batch_size: 4

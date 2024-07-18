@@ -273,13 +273,13 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
         return ce
 
     def compliance_fn(x, problem):
-        def _compliance_fn_host(x, normals, forces):
+        def _compliance_fn_host(x, normals, forces, vf):
             try:
-                result = compliance_fn_elementwise(x, normals, forces)
+                result = compliance_fn_elementwise(x, normals, forces, vf)
             except ArithmeticError:
                 result = np.zeros_like(x)
                 print(
-                    "ArithmeticError in compliance_fn_elementwise. Skipping."
+                    f"ArithmeticError in compliance_fn_elementwise with {vf}. Skipping."
                 )
 
             return result
@@ -294,6 +294,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             x,
             problem["normals"],
             problem["forces"],
+            problem["target_vf"],
             vectorized=False,
         )
 

@@ -112,13 +112,15 @@ def learn(
     validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
     log_every_n = max(1, outer_steps // 10)
+    log_every_n = 100
 
     for step in range(outer_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
-        state, meta_loss, metrics = update(state, train_batch,
-                                           validation_batch)
+        state, meta_loss, metrics = update(
+            state, train_batch, validation_batch
+        )
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
@@ -126,8 +128,11 @@ def learn(
         meta_losses.append(meta_loss)
         metrics_list.append(metrics)
 
-    metrics = tree_stack(metrics_list)
-    meta_losses = jnp.stack(meta_losses)
+    if metrics_list:
+        metrics = tree_stack(metrics_list)
+
+    if meta_losses:
+        meta_losses = jnp.stack(meta_losses)
     learned_model = eqx.combine(state.params, state.static)
 
     return learned_model, meta_losses, None

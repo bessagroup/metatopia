@@ -27,15 +27,17 @@ def process_files(directory, remove_npz=False):
 
             # Save the data under the current key to a .npy file
             np.save(npy_filename, data[key])
+            
+        print(f"Processed {npz_file}")
 
         # Optionally remove the .npz file
         if remove_npz:
             os.remove(npz_file)
             print(f"Removed {npz_file}")
 
-        print(f"Processed {npz_file}")
+        
 
 
 if __name__ == "__main__":
-    directory = "experiments/topology_optimisation/data/full/train"
-    process_files(directory, remove_npz=False)
+    directory = "experiments/topology_optimisation/data/new/train"
+    process_files(directory, remove_npz=True)

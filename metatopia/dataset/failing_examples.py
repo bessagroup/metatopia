@@ -55,28 +55,11 @@ def find_flagged_files(data_path, flagged_compliances):
     return file_names
 
 
-def plot_strain_energy_field(file_name, data_path, image_shape):
-    base_name = file_name.split("_reference_compliance.npy")[0]
-    strain_energy_file = os.path.join(
-        data_path, f"{base_name}_strain_energy.npy"
-    )
-
-    if os.path.exists(strain_energy_file):
-        strain_energy = np.load(strain_energy_file)
-        if strain_energy.size != image_shape[0] * image_shape[1]:
-            print(
-                f"Unexpected shape for strain energy data in file: {strain_energy_file}"
-            )
-            return
-
-        strain_energy = strain_energy.reshape(image_shape)
-
-        plt.imshow(strain_energy, cmap="viridis")
-        plt.colorbar()
-        plt.title(f"Strain Energy Field for {base_name}")
-        plt.show()
-    else:
-        print(f"Strain energy file {strain_energy_file} not found.")
+def plot_strain_energy_field(strain_energy):
+    plt.imshow(strain_energy, cmap="viridis")
+    plt.colorbar()
+    plt.title("Strain Energy Field")
+    plt.show()
 
 
 def check_collinearity(points):
@@ -126,30 +109,27 @@ def plot_forces_and_normals(file_name, data_path, image_shape):
     )  # Background for visibility
 
     # Plot forces
-    bc_points = []
-    for y in range(image_shape[0]):
-        for x in range(image_shape[1]):
-            if np.any(forces[y, x] != 0):
-                bc_points.append([x, y])
-                ax.plot(x, y, "ro", label="forces")  # Red points for forces
+    force_indices = np.argwhere(np.any(forces != 0, axis=2))
+    for y, x in force_indices:
+        fx, fy = forces[y, x]
+        print(f"Force at ({x}, {y}): ({fx}, {fy})")
+        ax.quiver(x, y, fx, fy, label="forces")
 
     # Plot normals (supports)
-    for y in range(image_shape[0]):
-        for x in range(image_shape[1]):
-            if np.any(normals[y, x] != 0):
-                if normals[y, x, 0] != 0 and normals[y, x, 1] != 0:
-                    bc_points.append([x, y])
-                    ax.plot(x, y, "yo", label="xy support")
-                elif normals[y, x, 0] != 0:
-                    bc_points.append([x, y])
-                    ax.plot(
-                        x, y, "go", label="x support"
-                    )  # Green points for x-component of normals
-                elif normals[y, x, 1] != 0:
-                    bc_points.append([x, y])
-                    ax.plot(
-                        x, y, "bo", label="y support"
-                    )  # Blue points for y-component of normals
+    normal_indices = np.argwhere(np.any(normals != 0, axis=2))
+    bc_points = []
+    for y, x in normal_indices:
+        bc_points.append([x, y])
+        if normals[y, x, 0] != 0 and normals[y, x, 1] != 0:
+            ax.plot(x, y, "yo", label="xy support")
+        elif normals[y, x, 0] != 0:
+            ax.plot(
+                x, y, "go", label="x support"
+            )  # Green points for x-component of normals
+        elif normals[y, x, 1] != 0:
+            ax.plot(
+                x, y, "bo", label="y support"
+            )  # Blue points for y-component of normals
 
     # Check for collinearity
     collinear = check_collinearity(bc_points)
@@ -169,11 +149,39 @@ def plot_forces_and_normals(file_name, data_path, image_shape):
     plt.show()
 
 
+def find_files_with_nan_strain_energy(data_path):
+    file_names = []
+
+    for file_name in os.listdir(data_path):
+        if file_name.endswith("_strain_energy.npy"):
+            file_path = os.path.join(data_path, file_name)
+            compliance_path = file_path.replace(
+                "_strain_energy.npy", "_reference_compliance.npy"
+            )
+            strain_energy = np.load(file_path)
+            compliance = np.load(compliance_path)
+
+            if np.isnan(strain_energy).any():
+                base_name = file_name.replace("_strain_energy.npy", "")
+                print(f"NaN compliance value found in file: {base_name}")
+                print(f"Reference compliance value: {compliance}")
+                file_names.append(base_name)
+
+    return file_names
+
+
 # Run the function
 
-data_path = "experiments/topology_optimisation/data/full/train"
-file_names = find_flagged_files(data_path, flagged_compliances)
 
-for file_name in file_names:
-    # plot_strain_energy_field(file_name, data_path, (64, 64))
-    plot_forces_and_normals(file_name, data_path, (65, 65))
+# file_names = ["problem_000002_reference_compliance.npy"]
+
+# for file_name in file_names:
+#     # plot_strain_energy_field(file_name, data_path, (64, 64))
+#     plot_forces_and_normals(file_name, data_path, (65, 65))
+
+
+if __name__ == "__main__":
+    data_path = "experiments/topology_optimisation/data/new/test"
+    file_names = find_files_with_nan_strain_energy(data_path)
+    print(f"Found {len(file_names)} files with NaN strain energy values:")
+    print(file_names)

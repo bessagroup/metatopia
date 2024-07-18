@@ -78,7 +78,7 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
             color=color,
         )
     ax.legend(
-        loc="t",
+        loc="b",
         ncols=2,
         center=True,
         frame=False,
@@ -90,7 +90,7 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
     )
 
     ax.format(
-        xlim=(0, iters[-1] + 1),
+        xlim=(0, iters[-1]),
         yscale="log",
         yformatter="sci",
         xlabel="Inner loop iteration",
@@ -101,11 +101,12 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
     plt.show()
 
 
-def plot_validation_designs(
+def plot_test_designs(
     designs_standard,
     designs_meta,
     metrics_standard,
     metrics_meta,
+    meta_test_batch,
     n_plots=None,
 ):
 
@@ -136,15 +137,29 @@ def plot_validation_designs(
             [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
         )
 
+    forces = meta_test_batch["forces"][:n_plots]
+    forces = jnp.concatenate([forces, forces], axis=0)
+
+    normals = meta_test_batch["normals"][:n_plots]
+    normals = jnp.concatenate([normals, normals], axis=0)
+
+    strain_energies = meta_test_batch["strain_energy"][:n_plots]
+    strain_energies = jnp.concatenate(
+        [strain_energies, strain_energies], axis=0
+    )
+
     _, Ny, Nx = designs.shape
     x = np.arange(Nx) + 0.5
     y = np.arange(Ny) + 0.5
 
-    with plt.rc.context({"cmap": "Grays"}):
+    cycle = plt.Cycle("Dark2")
+
+    with plt.rc.context({"cmap": "Greys"}):
         fig = plt.figure()
         axs = fig.subplots(ncols=n_plots, nrows=2, equal=True)
 
         for i, ax in enumerate(axs):
+
             m = ax.pcolormesh(
                 x,
                 y,
@@ -154,6 +169,19 @@ def plot_validation_designs(
                 vmax=1,
                 discrete=False,
             )
+
+            # e = ax.pcolormesh(
+            #     x,
+            #     y,
+            #     strain_energies[i],
+            #     antialiased=True,
+            #     vmin=-1,
+            #     vmax=1,
+            #     alpha=0.25,
+            #     discrete=False,
+            #     cmap="Spectral",
+            # )
+
             ax.format(
                 title=(
                     f"compliance: {compliances[i]:.2f}, volume: {volumes[i]:.2f}"
@@ -162,8 +190,48 @@ def plot_validation_designs(
                 )
             )
 
-        # Add a colorbar
+            # Add forces and supports
+            # Plot forces and supports
+            force = forces[i]
+
+            # # Plot forces as arrows
+            force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+            # # print(f"Task {i//2 + 1}, force indices {force_indices}")
+            ax.scatter(
+                force_indices[:, 0],
+                force_indices[:, 1],
+                edgecolor="k",
+                markersize=50,
+                cycle=cycle,
+                label="Forces",
+            )
+
+            support = normals[i]
+            support_indices = np.argwhere(np.any(support != 0, axis=2))
+
+            ax.scatter(
+                support_indices[:, 0],
+                support_indices[:, 1],
+                edgecolor="k",
+                markersize=50,
+                cycle=cycle,
+                label="Supports",
+            )
+
+        handles, labels = ax.get_legend_handles_labels()
+        by_label = dict(zip(labels, handles))
+
+        fig.legend(
+            by_label.values(),
+            by_label.keys(),
+            loc="b",
+            ncols=2,
+            frame=False,
+            center=True,
+        )
         fig.colorbar(m, loc="r", label="density", length=1.0)
+        # fig.colorbar(e, loc="r", label="strain energy", length=1.0)
 
         axs.format(
             xticks="null",

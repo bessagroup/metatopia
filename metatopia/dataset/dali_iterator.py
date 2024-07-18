@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import jax.numpy as jnp
+from jax import vmap
 from nvidia.dali import fn
+from nvidia.dali.plugin import jax as dax
 from nvidia.dali.plugin.jax import data_iterator
 
 

@@ -10,7 +10,7 @@ load_checkpoint: /home/igork/projects/metatopia/experiments/topology_optimisatio
 
 
 dataset:
-  meta_test_seed: 10
+  meta_test_seed: 42
 
 meta_test_steps: 10
-meta_test_batch_size: 4
+meta_test_batch_size: 64

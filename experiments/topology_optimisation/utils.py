@@ -10,6 +10,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 import metatopia as mtp
 from jaxtyping import PyTree
 from metatopia.filters import get_cone_filter, get_hoyer_filter
@@ -192,10 +193,22 @@ def run_meta_testing(
     mtp.logger.info(f"{'Test loss (standard):':<30}{mean_std_loss:.4f}")
     mtp.logger.info(f"{'Test loss (meta):':<30}{mean_meta_loss:.4f}")
 
-    n_plots = min(meta_test_batch_size, 4)
+    n_plots = min(meta_test_batch_size, 3)
 
     if plot_results:
         plot_meta_losses(meta_losses)
+
+        # Improvement measure: positive values indicates improvements
+        improvement = (losses_std - losses_meta) / losses_std
+
+        # Get indices for best, worst, and median improvements
+        # first element will have the smallest improvement
+        sorted_indices = jnp.argsort(improvement)
+
+        # By default in ascending order - worst has smallest improvement
+        worst_index = sorted_indices[0]
+        best_index = sorted_indices[-1]
+        median_index = sorted_indices[meta_test_batch_size // 2]
 
         # Generate designs for plotting
         @partial(jax.vmap, in_axes=(0, None, 0))
@@ -209,25 +222,73 @@ def run_meta_testing(
 
             return model(input, sample)
 
-        # [NOTE]: It would be more efficient to generate n_plots designs
+        selected_indices = jnp.array([best_index, median_index, worst_index])
+
+        def select_indices(tree, indices):
+            return jax.tree_map(lambda x: jnp.take(x, indices, axis=0), tree)
+
+        selected_meta_test_batch = select_indices(
+            meta_test_batch, selected_indices
+        )
+
+        selected_adapted_params = select_indices(
+            adapted_params, selected_indices
+        )
+
+        selected_adapted_params_init = select_indices(
+            adapted_params_init, selected_indices
+        )
+
         designs_meta = multi_generate_design(
-            adapted_params, adapted_static, meta_test_batch
+            selected_adapted_params,
+            adapted_static,
+            selected_meta_test_batch,
         )
         designs_standard = multi_generate_design(
-            adapted_params_init, adapted_static_init, meta_test_batch
+            selected_adapted_params_init,
+            adapted_static_init,
+            selected_meta_test_batch,
+        )
+
+        selected_metrics_std_outer = select_indices(
+            metrics_std_outer, selected_indices
+        )
+        selected_metrics_meta_outer = select_indices(
+            metrics_meta_outer, selected_indices
         )
 
         plot_test_designs(
             designs_standard,
             designs_meta,
-            metrics_std_outer,
-            metrics_meta_outer,
-            meta_test_batch,
-            n_plots=n_plots,
+            selected_metrics_std_outer,
+            selected_metrics_meta_outer,
+            selected_meta_test_batch,
+            labels=["Best", "Median", "Worst"],
+            save_path=cfg.load_checkpoint,
+            save_name=f"test_designs_{cfg.meta_test_steps}_seed_{cfg.dataset.meta_test_seed}",
         )
 
-        plot_compliance_comparison(
-            metrics_meta_inner, metrics_std_inner, n_plots
-        )
+        # [NOTE]: It would be more efficient to generate n_plots designs
+        # designs_meta = multi_generate_design(
+        #     adapted_params, adapted_static, meta_test_batch
+        # )
+        # designs_standard = multi_generate_design(
+        #     adapted_params_init, adapted_static_init, meta_test_batch
+        # )
+
+        # plot_test_designs(
+        #     designs_standard,
+        #     designs_meta,
+        #     metrics_std_outer,
+        #     metrics_meta_outer,
+        #     meta_test_batch,
+        #     n_plots=n_plots,
+        #     save_path=cfg.load_checkpoint,
+        #     save_name=f"test_designs_{cfg.meta_test_steps}_seed_{cfg.dataset.meta_test_seed}",
+        # )
+
+        # plot_compliance_comparison(
+        #     metrics_meta_inner, metrics_std_inner, n_plots
+        # )
 
     return None

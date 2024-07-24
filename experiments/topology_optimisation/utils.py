@@ -4,6 +4,7 @@ Common functions used for running topology optimisation experiments.
 
 import os
 from functools import partial
+from pathlib import Path
 from typing import Any, Callable, Tuple
 
 import equinox as eqx
@@ -57,13 +58,10 @@ def get_loss_functions(
 
         rho = design_model(input, sample)
         compliance = solver(rho, sample)
+
         loss = compliance / sample["reference_compliance"]
-
-        reg = tree_l2_norm(params, squared=True)
-        lam = 1e-3
-
-        loss = loss + lam * reg
         volume = jnp.mean(rho)
+
         results = TopOptResult(compliance=compliance, volume=volume)
 
         return loss, results
@@ -143,16 +141,22 @@ def run_meta_testing(
     strain_energy_input: bool = False,
     cfg_train=None,
 ):
+
     meta_test_batch_size = cfg.meta_test_batch_size
 
-    meta_test_iterator = get_meta_test_iterator(cfg)
-    meta_test_batch = next(meta_test_iterator(batch_size=meta_test_batch_size))
+    meta_test_iterator_fn = get_meta_test_iterator(cfg)
+    meta_test_iterator = meta_test_iterator_fn(batch_size=meta_test_batch_size)
+
+    if cfg.meta_test_size is None:
+        meta_test_size = len(meta_test_iterator) * meta_test_batch_size
+    else:
+        meta_test_size = cfg.meta_test_size
 
     params, static = eqx.partition(learned_model, learner.shared_filter)
     params_init, static_init = eqx.partition(init_model, learner.shared_filter)
 
     msg = (
-        f"Meta-testing on {meta_test_batch_size} tasks for "
+        f"Meta-testing on {meta_test_size} tasks for "
         f"{cfg.meta_test_steps} inner steps."
     )
 
@@ -163,52 +167,84 @@ def run_meta_testing(
         )
 
     mtp.logger.info(msg)
-    (
-        (adapted_params, adapted_static),
-        (_, losses_meta),
-        (metrics_meta_inner, metrics_meta_outer),
-    ) = learner.adapt_and_evaluate(
-        params,
-        static,
-        meta_test_batch,
-        meta_test_batch,
-        cfg.meta_test_steps,
-    )
 
-    (
-        (adapted_params_init, adapted_static_init),
-        (_, losses_std),
-        (metrics_std_inner, metrics_std_outer),
-    ) = learner.adapt_and_evaluate(
-        params_init,
-        static_init,
-        meta_test_batch,
-        meta_test_batch,
-        cfg.meta_test_steps,
-    )
+    n_batches = max(meta_test_size // meta_test_batch_size, 1)
 
-    mean_std_loss = jnp.mean(losses_std)
-    mean_meta_loss = jnp.mean(losses_meta)
+    if meta_test_size % meta_test_batch_size != 0:
+        mtp.logger.warning(
+            f"Warning: meta_test_size ({meta_test_size}) is not divisible "
+            f"by meta_test_batch_size ({meta_test_batch_size}). "
+            "Tasks that do not fill the batch will be skipped."
+        )
 
-    mtp.logger.info(f"{'Test loss (standard):':<30}{mean_std_loss:.4f}")
+    # Initialize accumulators for losses
+    test_losses_std = []
+    test_losses_meta = []
+
+    # We only accumulate outer metrics
+    test_metrics_std = []
+    test_metrics_meta = []
+
+    # Iterate over the whole meta-test set
+    for batch_id in range(n_batches):
+        meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
+        mtp.logger.info(
+            f"Processing meta-test batch {batch_id + 1}/{n_batches}"
+        )
+
+        (
+            (adapted_params, adapted_static),
+            (_, losses_meta),
+            (metrics_meta_inner, metrics_meta_outer),
+        ) = learner.adapt_and_evaluate(
+            params,
+            static,
+            meta_test_batch,
+            meta_test_batch,
+            cfg.meta_test_steps,
+        )
+
+        (
+            (adapted_params_init, adapted_static_init),
+            (_, losses_std),
+            (metrics_std_inner, metrics_std_outer),
+        ) = learner.adapt_and_evaluate(
+            params_init,
+            static_init,
+            meta_test_batch,
+            meta_test_batch,
+            cfg.meta_test_steps,
+        )
+
+        # Accumulate losses
+        test_losses_std.append(losses_std)
+        test_losses_meta.append(losses_meta)
+
+        test_metrics_std.append(metrics_std_outer)
+        test_metrics_meta.append(metrics_meta_outer)
+
+    # Calculate mean losses across all test tasks
+    test_losses_std = jnp.vstack(losses_std)
+    test_losses_meta = jnp.vstack(losses_meta)
+
+    mean_std_loss = jnp.mean(test_losses_std)
+    mean_meta_loss = jnp.mean(test_losses_meta)
+
+    test_metrics_meta = mtp.utils.tree_stack(test_metrics_meta)
+    test_metrics_std = mtp.utils.tree_stack(test_metrics_std)
+
+    mtp.logger.info(f"{'Test loss (regular):':<30}{mean_std_loss:.4f}")
     mtp.logger.info(f"{'Test loss (meta):':<30}{mean_meta_loss:.4f}")
 
-    n_plots = min(meta_test_batch_size, 3)
+    # [TODO] 
 
     if plot_results:
-        plot_meta_losses(meta_losses)
+        save_path = Path(cfg.load_checkpoint) / "figures"
+        save_path.mkdir(parents=True, exist_ok=True)
 
-        # Improvement measure: positive values indicates improvements
-        improvement = (losses_std - losses_meta) / losses_std
-
-        # Get indices for best, worst, and median improvements
-        # first element will have the smallest improvement
-        sorted_indices = jnp.argsort(improvement)
-
-        # By default in ascending order - worst has smallest improvement
-        worst_index = sorted_indices[0]
-        best_index = sorted_indices[-1]
-        median_index = sorted_indices[meta_test_batch_size // 2]
+        plot_meta_losses(
+            meta_losses, save_path=save_path, save_name="meta_losses"
+        )
 
         # Generate designs for plotting
         @partial(jax.vmap, in_axes=(0, None, 0))
@@ -222,73 +258,36 @@ def run_meta_testing(
 
             return model(input, sample)
 
-        selected_indices = jnp.array([best_index, median_index, worst_index])
-
-        def select_indices(tree, indices):
-            return jax.tree_map(lambda x: jnp.take(x, indices, axis=0), tree)
-
-        selected_meta_test_batch = select_indices(
-            meta_test_batch, selected_indices
-        )
-
-        selected_adapted_params = select_indices(
-            adapted_params, selected_indices
-        )
-
-        selected_adapted_params_init = select_indices(
-            adapted_params_init, selected_indices
-        )
-
         designs_meta = multi_generate_design(
-            selected_adapted_params,
+            adapted_params,
             adapted_static,
-            selected_meta_test_batch,
+            meta_test_batch,
         )
         designs_standard = multi_generate_design(
-            selected_adapted_params_init,
+            adapted_params_init,
             adapted_static_init,
-            selected_meta_test_batch,
+            meta_test_batch,
         )
 
-        selected_metrics_std_outer = select_indices(
-            metrics_std_outer, selected_indices
-        )
-        selected_metrics_meta_outer = select_indices(
-            metrics_meta_outer, selected_indices
-        )
+        n_plots = min(4, meta_test_batch_size)
 
         plot_test_designs(
             designs_standard,
             designs_meta,
-            selected_metrics_std_outer,
-            selected_metrics_meta_outer,
-            selected_meta_test_batch,
-            labels=["Best", "Median", "Worst"],
-            save_path=cfg.load_checkpoint,
+            metrics_std_outer,
+            metrics_meta_outer,
+            meta_test_batch,
+            n_plots=n_plots,
+            save_path=save_path,
             save_name=f"test_designs_{cfg.meta_test_steps}_seed_{cfg.dataset.meta_test_seed}",
         )
 
-        # [NOTE]: It would be more efficient to generate n_plots designs
-        # designs_meta = multi_generate_design(
-        #     adapted_params, adapted_static, meta_test_batch
-        # )
-        # designs_standard = multi_generate_design(
-        #     adapted_params_init, adapted_static_init, meta_test_batch
-        # )
-
-        # plot_test_designs(
-        #     designs_standard,
-        #     designs_meta,
-        #     metrics_std_outer,
-        #     metrics_meta_outer,
-        #     meta_test_batch,
-        #     n_plots=n_plots,
-        #     save_path=cfg.load_checkpoint,
-        #     save_name=f"test_designs_{cfg.meta_test_steps}_seed_{cfg.dataset.meta_test_seed}",
-        # )
-
-        # plot_compliance_comparison(
-        #     metrics_meta_inner, metrics_std_inner, n_plots
-        # )
+        plot_compliance_comparison(
+            metrics_meta_inner,
+            metrics_std_inner,
+            n_plots,
+            save_path=save_path,
+            save_name=f"adaptation_{cfg.meta_test_steps}_seed_{cfg.dataset.meta_test_seed}",
+        )
 
     return None

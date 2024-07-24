@@ -5,12 +5,14 @@ import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import optax
+import optimistix as optix
 from jaxtyping import PyTree
 
 import metatopia as mtp
 from metatopia.utils import (
     append_final_results,
     tree_add_scalar_mul,
+    tree_l2_norm,
     tree_mean,
 )
 
@@ -73,7 +75,6 @@ class Reptile(AbstractMetaLearner):
                 "compatible with ANIL or CAVIA context filters."
             )
 
-
     def init_state(self):
         """
         Returns the initial state for the meta-learner.
@@ -93,26 +94,63 @@ class Reptile(AbstractMetaLearner):
             Single task adaptation.
             """
 
+            atol = 1e-4
+            rtol = 1e-4
+
+            norm = optix.max_norm
+
             def scan_fn(carry, _):
-                params, opt_state = carry
+                params, opt_state, loss_old, step = carry
+
                 (loss, metrics), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
                 )(params, static, sample)
 
-                updates, opt_state = self.inner_opt.update(grads, opt_state)
-                params = eqx.apply_updates(params, updates)
+                loss_scale = atol + rtol * jnp.abs(loss_old)
+                loss_diff = loss - loss_old
 
-                return (params, opt_state), (loss, metrics)
+                change = norm(jnp.abs(loss_diff) / loss_scale)
+                loss_converged = change < 1.0
+
+                # FOR STANDARD PLOTTING
+                loss_converged = False
+
+                step = jax.lax.cond(
+                    loss_converged, lambda s: s, lambda s: s + 1, step
+                )
+
+                def update_params(args):
+                    params, grads, opt_state = args
+                    updates, opt_state = self.inner_opt.update(
+                        grads, opt_state
+                    )
+                    params = eqx.apply_updates(params, updates)
+                    return params, opt_state
+
+                def no_op(args):
+                    params, grads, opt_state = args
+                    return params, opt_state
+
+                params, opt_state = jax.lax.cond(
+                    loss_converged,
+                    no_op,
+                    update_params,
+                    (params, grads, opt_state),
+                )
+
+                return (params, opt_state, loss, step), (loss, metrics)
 
             opt_state = self.inner_opt.init(params)
 
             # [NOTE:] Here it does not make sense to checkpoint
-            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
+            (adapted_params, _, _, step), (inner_losses, metrics) = eqxi.scan(
                 scan_fn,
-                (params, opt_state),
+                (params, opt_state, jnp.finfo(jnp.float64).max, jnp.array(0)),
                 jnp.arange(steps),
                 kind="lax",
             )
+
+            # jax.debug.print("Converged in {x} steps.", x=step)
 
             final_loss, final_metrics = self.inner_loss_fn(
                 adapted_params, static, sample

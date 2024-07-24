@@ -133,6 +133,7 @@ def learn(
 
     if meta_losses:
         meta_losses = jnp.stack(meta_losses)
+
     learned_model = eqx.combine(state.params, state.static)
 
-    return learned_model, meta_losses, None
+    return learned_model, meta_losses, metrics

@@ -3,12 +3,11 @@ defaults:
 - dataset: new
 - _self_
 
-load_checkpoint: /home/igork/projects/metatopia/experiments/topology_optimisation/saved_runs/Reptile/16-07_17-08
-strain_energy_input: true
-
+load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/24-07_10-14
 
 dataset:
-  meta_test_seed: 7
+  meta_test_seed: 0
 
-meta_test_steps: 100
-meta_test_batch_size: 4
+meta_test_steps: 2
+meta_test_size:  # if None, use all files in the test dataset
+meta_test_batch_size: 100

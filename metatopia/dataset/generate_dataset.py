@@ -216,98 +216,98 @@ def generate_dataset():
 
     t0 = time.time()
 
-    # while j < n_problems:
-    #     random_vf = npr.uniform(low=vf_min, high=vf_max)
+    while j < n_problems:
+        random_vf = npr.uniform(low=vf_min, high=vf_max)
 
-    #     problem = random_problem(
-    #         Nx=Nx,
-    #         Ny=Ny,
-    #         target_vf=random_vf,
-    #         p_edge=p_edge,
-    #     )
-    #     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-    #     init_compliance, init_ce = solver(ref_design, problem)
+        problem = random_problem(
+            Nx=Nx,
+            Ny=Ny,
+            target_vf=random_vf,
+            p_edge=p_edge,
+        )
+        ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+        init_compliance, init_ce = solver(ref_design, problem)
 
-    #     if init_compliance > 0.0 and not np.isnan(init_compliance).any():
-    #         problem["reference_compliance"] = init_compliance
-    #         problem["strain_energy"] = process_strain_energy(init_ce)
-    #         data = problem
+        if init_compliance > 0.0 and not np.isnan(init_compliance).any():
+            problem["reference_compliance"] = init_compliance
+            problem["strain_energy"] = process_strain_energy(init_ce)
+            data = problem
 
-    #         np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
-    #         j += 1
+            np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
+            j += 1
 
-    #         if j % 100 == 0:
-    #             print(f"Generated {j} problems.")
-    #     else:
-    #         print("Skipping problem.")
-    #         skipped_problems += 1
+            if j % 100 == 0:
+                print(f"Generated {j} problems.")
+        else:
+            print("Skipping problem.")
+            skipped_problems += 1
 
-    # print("Dataset generation completed.")
+    print("Dataset generation completed.")
 
-    # t1 = time.time()
+    t1 = time.time()
 
     # print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
     # print(f"Skipped {skipped_problems} problems.")
 
-    data_path = "experiments/topology_optimisation/data/new/train"
+    # data_path = "experiments/topology_optimisation/data/new/train"
 
-    failing_problems = [
-        "problem_003938",
-        "problem_021900",
-        "problem_005883",
-        "problem_007821",
-        "problem_008751",
-        "problem_003879",
-        "problem_016900",
-        "problem_005380",
-        "problem_007219",
-        "problem_012007",
-        "problem_027860",
-        "problem_001163",
-        "problem_004951",
-        "problem_003278",
-        "problem_015050",
-        "problem_027657",
-        "problem_000889",
-        "problem_001421",
-        "problem_002576",
-        "problem_013504",
-        "problem_021763",
-        "problem_019192",
-        "problem_012832",
-        "problem_007157",
-        "problem_022395",
-        "problem_023066",
-        "problem_010605",
-        "problem_002477",
-        "problem_001660",
-    ]
+    # failing_problems = [
+    #     "problem_003938",
+    #     "problem_021900",
+    #     "problem_005883",
+    #     "problem_007821",
+    #     "problem_008751",
+    #     "problem_003879",
+    #     "problem_016900",
+    #     "problem_005380",
+    #     "problem_007219",
+    #     "problem_012007",
+    #     "problem_027860",
+    #     "problem_001163",
+    #     "problem_004951",
+    #     "problem_003278",
+    #     "problem_015050",
+    #     "problem_027657",
+    #     "problem_000889",
+    #     "problem_001421",
+    #     "problem_002576",
+    #     "problem_013504",
+    #     "problem_021763",
+    #     "problem_019192",
+    #     "problem_012832",
+    #     "problem_007157",
+    #     "problem_022395",
+    #     "problem_023066",
+    #     "problem_010605",
+    #     "problem_002477",
+    #     "problem_001660",
+    # ]
 
-    for problem_name in failing_problems:
-        regenerated = False
-        while not regenerated:
-            random_vf = npr.uniform(low=vf_min, high=vf_max)
-            problem = random_problem(
-                Nx=Nx,
-                Ny=Ny,
-                target_vf=random_vf,
-                p_edge=p_edge,
-            )
-            ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-            init_compliance, init_ce = solver(ref_design, problem)
+    # for problem_name in failing_problems:
+    #     regenerated = False
+    #     while not regenerated:
+    #         random_vf = npr.uniform(low=vf_min, high=vf_max)
+    #         problem = random_problem(
+    #             Nx=Nx,
+    #             Ny=Ny,
+    #             target_vf=random_vf,
+    #             p_edge=p_edge,
+    #         )
+    #         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+    #         init_compliance, init_ce = solver(ref_design, problem)
 
-            if init_compliance > 0.0:
-                problem["reference_compliance"] = init_compliance
-                problem["strain_energy"] = process_strain_energy(init_ce)
-                data = problem
+    #         if init_compliance > 0.0:
+    #             problem["reference_compliance"] = init_compliance
+    #             problem["strain_energy"] = process_strain_energy(init_ce)
+    #             data = problem
 
-                np.savez(f"{data_path}/{problem_name}.npz", **data)
-                regenerated = True
+    #             np.savez(f"{data_path}/{problem_name}.npz", **data)
+    #             regenerated = True
 
-    print("Regeneration completed.")
+    # print("Regeneration completed.")
 
 
-t1 = time.time()
+# t1 = time.time()
 
 # print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
 # print(f"Skipped {skipped_problems} problems.")

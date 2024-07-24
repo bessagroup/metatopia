@@ -1,67 +1,125 @@
+import os
+
 import jax.numpy as jnp
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-import proplot as plt
-
-# import proplot as plt
+import seaborn as sns
 from matplotlib.lines import Line2D
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 
-def plot_meta_losses(meta_losses, window_size=100):
-    cmap = "Dark2"
-    fig = plt.figure(journal="nat1")
-    ax = fig.subplots()
-    n_iters = len(meta_losses)
+MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
 
-    ax.plot(
-        meta_losses,
-        label="Meta-loss",
-        linewidth=1,
-        alpha=0.5,
-        color=(cmap, 1),
-    )
+FIGWIDTH_2 = 183 * MM
+FIGWIDTH_1 = 89 * MM
 
-    if n_iters >= 2 * window_size:
+SMALL_FIGURE = (FIGWIDTH_1, FIGWIDTH_1)
+LARGE_FIGURE = (FIGWIDTH_2, (10.0 / 16.0) * FIGWIDTH_2)
 
-        def _moving_avg(data, window_size):
-            return np.convolve(
-                data, np.ones(window_size) / window_size, mode="valid"
-            )
+DPI = 300
 
-        # Calculate moving average
-        ma_values = _moving_avg(meta_losses, window_size)
-        ma_values = np.concatenate(([np.nan] * (window_size - 1), ma_values))
 
-        ax.plot(
-            ma_values,
-            label=f"Moving average (window size: {window_size})",
-            linewidth=2,
-            color=(cmap, 1),
+# Matplotlib settings
+mpl.rcdefaults()
+
+mpl.rcParams["font.size"] = 7
+mpl.rcParams["axes.labelsize"] = 7
+mpl.rcParams["xtick.labelsize"] = 7
+mpl.rcParams["ytick.labelsize"] = 7
+mpl.rcParams["legend.fontsize"] = 7
+
+mpl.rcParams["font.family"] = "sans-serif"
+# mpl.rcParams["pdf.fonttype"] = 42
+
+# Set line widths
+mpl.rcParams["axes.linewidth"] = 0.5
+mpl.rcParams["grid.linewidth"] = 0.5
+mpl.rcParams["lines.linewidth"] = 1.0
+mpl.rcParams["lines.markersize"] = 3
+
+# Seaborn settings
+palette = sns.color_palette("Dark2")
+sns.set_palette(palette)
+
+
+def save_figure(save_path, save_name):
+    pdf_path = os.path.join(save_path, f"{save_name}.pdf")
+    plt.savefig(pdf_path, transparent=True, dpi=DPI)
+    png_path = os.path.join(save_path, f"{save_name}.png")
+    plt.savefig(png_path, dpi=DPI)
+
+
+def plot_meta_losses(
+    meta_losses, window_size=100, save_path=None, save_name=None
+):
+    colors = sns.color_palette()
+    fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
+
+    # Ensure meta_losses is at least a 2D array
+    if meta_losses.ndim == 1:
+        meta_losses = jnp.expand_dims(meta_losses, axis=0)
+
+    n_iters = meta_losses.shape[1]
+
+    def _moving_avg(data, window_size):
+        return np.convolve(
+            data, np.ones(window_size) / window_size, mode="valid"
         )
 
-    ax.format(
-        xlim=(0, len(meta_losses) - 1),
-        ylim=(0.0, 1.0),
-    )
+    for meta_loss, color in zip(meta_losses, colors):
+        ax.plot(
+            meta_loss,
+            label="Meta-loss",
+            linewidth=1,
+            alpha=0.5,
+            color=color,
+        )
 
-    fig.format(xlabel="Outer loop iteration", ylabel="Meta-loss")
-    fig.legend(loc="b", ncols=2, center=True, frame=False)
+        if n_iters >= 2 * window_size:
+            # Calculate moving average
+            ma_values = _moving_avg(meta_loss, window_size)
+            ma_values = np.concatenate(
+                ([np.nan] * (window_size - 1), ma_values)
+            )
 
-    plt.show()
+            ax.plot(
+                ma_values,
+                label=f"Moving average (window size: {window_size})",
+                linewidth=2,
+                color=color,
+            )
+
+    ax.set_xlim(0, len(meta_loss) - 1)
+    ax.set_ylim(0.0, 1.0)
+    ax.set_xlabel("Outer loop iteration")
+    ax.set_ylabel("Meta-loss")
+
+    fig.legend(loc="outside lower center", ncol=2, frameon=False)
+
+    if save_path and save_name:
+        save_figure(save_path, save_name)
+    else:
+        plt.show()
 
 
-def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
-    cycle = plt.Cycle("Dark2")
-    fig = plt.figure(journal="nat1")
-    ax = fig.subplots()
+def plot_compliance_comparison(
+    metrics_meta,
+    metrics_standard,
+    n_plots=None,
+    save_path=None,
+    save_name=None,
+):
+    fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
 
     if n_plots is None:
         n_plots = len(metrics_meta.compliance)
 
     iters = np.arange(len(metrics_meta.compliance[0]))
 
-    for i, c in zip(range(n_plots), cycle):
-        color = c["color"]
+    colors = sns.color_palette()
+
+    for i, color in zip(range(n_plots), colors):
         ax.plot(
             iters,
             metrics_meta.compliance[i],
@@ -77,28 +135,34 @@ def plot_compliance_comparison(metrics_meta, metrics_standard, n_plots=None):
             linewidth=1.5,
             color=color,
         )
-    ax.legend(
-        loc="b",
-        ncols=2,
-        center=True,
-        frame=False,
-        labels=["Meta", "Standard"],
-        handles=[
-            Line2D([0], [0], c="gray", lw=2),
-            Line2D([0], [0], c="gray", ls="--", lw=1.5),
-        ],
+
+    # Formatting the axes
+    ax.set_xlim(0, iters[-1])
+    ax.set_yscale("log")
+    ax.xaxis.set_major_formatter(plt.ScalarFormatter())
+    ax.set_xlabel("Inner loop iteration")
+    ax.set_ylabel("Log compliance")
+
+    # Custom legend
+    handles = [
+        Line2D([0], [0], color="gray", lw=2, label="Meta"),
+        Line2D(
+            [0], [0], color="gray", linestyle="--", lw=1.5, label="Standard"
+        ),
+    ]
+
+    # Create a color bar to indicate task numbers
+    fig.legend(
+        handles=handles,
+        loc="outside lower center",
+        ncol=2,
+        frameon=False,
     )
 
-    ax.format(
-        xlim=(0, iters[-1]),
-        yscale="log",
-        yformatter="sci",
-        xlabel="Inner loop iteration",
-        ylabel="Log compliance",
-    ),
-
-    fig.canvas.draw()
-    plt.show()
+    if save_path and save_name:
+        save_figure(save_path, save_name)
+    else:
+        plt.show()
 
 
 def plot_test_designs(
@@ -107,139 +171,176 @@ def plot_test_designs(
     metrics_standard,
     metrics_meta,
     meta_test_batch,
-    n_plots=None,
+    n_plots,
+    labels=None,
+    save_path=None,
+    save_name=None,
 ):
-
+    # Determine the number of plots from the input designs
     n_plots = len(designs_standard) if n_plots is None else n_plots
 
-    if metrics_meta.compliance is not None:
-        compliances_meta = metrics_meta.compliance
-        volumes_meta = metrics_meta.volume
+    # Default labels if none are provided
+    if labels is None:
+        labels = [f"Task\,{i+1}" for i in range(n_plots)]
 
-    if metrics_standard.compliance is not None:
-        compliances_standard = metrics_standard.compliance
-        volumes_standard = metrics_standard.volume
-    assert len(designs_standard) == len(
-        designs_meta
-    ), "The two design arrays must have the same length."
+    # Ensure labels are provided for both rows
+    if len(labels) < n_plots:
+        raise ValueError(
+            "Number of labels must match the number of plots in each row."
+        )
 
+    # Extract and concatenate metrics
+    compliances_standard = metrics_standard.compliance
+    volumes_standard = metrics_standard.volume
+    compliances_meta = metrics_meta.compliance
+    volumes_meta = metrics_meta.volume
+
+    compliances = jnp.concatenate(
+        [compliances_standard[:n_plots], compliances_meta[:n_plots]], axis=0
+    )
+    volumes = jnp.concatenate(
+        [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
+    )
+
+    # Concatenate designs
     designs = jnp.concatenate(
         [designs_standard[:n_plots], designs_meta[:n_plots]], axis=0
     )
 
-    if compliances_meta is not None and compliances_standard is not None:
-        compliances = jnp.concatenate(
-            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
-            axis=0,
-        )
-
-        volumes = jnp.concatenate(
-            [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
-        )
-
-    forces = meta_test_batch["forces"][:n_plots]
-    forces = jnp.concatenate([forces, forces], axis=0)
-
-    normals = meta_test_batch["normals"][:n_plots]
-    normals = jnp.concatenate([normals, normals], axis=0)
-
-    strain_energies = meta_test_batch["strain_energy"][:n_plots]
-    strain_energies = jnp.concatenate(
-        [strain_energies, strain_energies], axis=0
+    # Concatenate forces and supports
+    forces = jnp.concatenate([meta_test_batch["forces"][:n_plots]] * 2, axis=0)
+    normals = jnp.concatenate(
+        [meta_test_batch["normals"][:n_plots]] * 2, axis=0
     )
 
     _, Ny, Nx = designs.shape
-    x = np.arange(Nx) + 0.5
-    y = np.arange(Ny) + 0.5
+    x = np.arange(Nx + 1)
+    y = np.arange(Ny + 1)
 
-    cycle = plt.Cycle("Dark2")
+    fig, axs = plt.subplots(
+        nrows=2,
+        ncols=n_plots,
+        figsize=LARGE_FIGURE,
+        squeeze=False,
+    )
 
-    with plt.rc.context({"cmap": "Greys"}):
-        fig = plt.figure()
-        axs = fig.subplots(ncols=n_plots, nrows=2, equal=True)
-
-        for i, ax in enumerate(axs):
-
-            m = ax.pcolormesh(
-                x,
-                y,
-                designs[i],
-                antialiased=True,
-                vmin=0,
-                vmax=1,
-                discrete=False,
-            )
-
-            # e = ax.pcolormesh(
-            #     x,
-            #     y,
-            #     strain_energies[i],
-            #     antialiased=True,
-            #     vmin=-1,
-            #     vmax=1,
-            #     alpha=0.25,
-            #     discrete=False,
-            #     cmap="Spectral",
-            # )
-
-            ax.format(
-                title=(
-                    f"compliance: {compliances[i]:.2f}, volume: {volumes[i]:.2f}"
-                    if compliances is not None
-                    else None
-                )
-            )
-
-            # Add forces and supports
-            # Plot forces and supports
-            force = forces[i]
-
-            # # Plot forces as arrows
-            force_indices = np.argwhere(np.any(force != 0, axis=2))
-
-            # # print(f"Task {i//2 + 1}, force indices {force_indices}")
-            ax.scatter(
-                force_indices[:, 0],
-                force_indices[:, 1],
-                edgecolor="k",
-                markersize=50,
-                cycle=cycle,
-                label="Forces",
-            )
-
-            support = normals[i]
-            support_indices = np.argwhere(np.any(support != 0, axis=2))
-
-            ax.scatter(
-                support_indices[:, 0],
-                support_indices[:, 1],
-                edgecolor="k",
-                markersize=50,
-                cycle=cycle,
-                label="Supports",
-            )
-
-        handles, labels = ax.get_legend_handles_labels()
-        by_label = dict(zip(labels, handles))
-
-        fig.legend(
-            by_label.values(),
-            by_label.keys(),
-            loc="b",
-            ncols=2,
-            frame=False,
-            center=True,
-        )
-        fig.colorbar(m, loc="r", label="density", length=1.0)
-        # fig.colorbar(e, loc="r", label="strain energy", length=1.0)
-
-        axs.format(
-            xticks="null",
-            yticks="null",
-            leftlabels=("Standard", "Meta"),
-            toplabels=tuple(f"Task {i + 1}" for i in range(n_plots)),
-            aspect="equal",
+    for i, ax in enumerate(axs.flat):
+        cmap = mpl.cm.get_cmap("Dark2")
+        colors = cmap.colors
+        im = ax.pcolormesh(
+            x,
+            y,
+            designs[i],
+            antialiased=True,
+            vmin=0,
+            vmax=1,
+            zorder=0,
+            cmap="Greys",
+            edgecolors="None",
         )
 
-        fig.canvas.draw()
+        # Set title
+        if i < n_plots:
+            ax.set_title(
+                r"$\bf{"
+                + labels[i]
+                + r"}$"
+                + f"\n$c=${compliances[i]:.2e}, $v=${volumes[i]:.2f}",
+                pad=10,
+                fontsize=7,
+            )
+        else:
+            ax.set_title(
+                f"$c=${compliances[i]:.2e}, $v=${volumes[i]:.2f}",
+                pad=10,
+                fontsize=7,
+            )
+
+        # Add forces using quiver
+        force = forces[i]
+        force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+        Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
+        Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+
+        ax.scatter(
+            force_indices[:, 0],
+            force_indices[:, 1],
+            linewidths=0,
+            color=colors[1],
+            label="Forces",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.quiver(
+            force_indices[:, 0],
+            force_indices[:, 1],
+            Fx,
+            Fy,
+            angles="xy",
+            scale_units="xy",
+            color=colors[1],
+            linewidths=0,
+            scale=0.15,
+            width=0.010,
+            zorder=2,
+            clip_on=False,
+        )
+
+        # Add supports as scatter points
+        support = normals[i]
+        x_support_indices = np.argwhere((support[:, :, 0] != 0))
+        y_support_indices = np.argwhere((support[:, :, 1] != 0))
+
+        ax.scatter(
+            x_support_indices[:, 0],
+            x_support_indices[:, 1],
+            marker=6,
+            s=30,
+            linewidths=0,
+            color=colors[0],
+            label="X supports",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.scatter(
+            y_support_indices[:, 0],
+            y_support_indices[:, 1],
+            linewidths=0,
+            marker=5,
+            s=30,
+            color=colors[3],
+            label="Y supports",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.set_aspect("equal")
+        ax.set_yticks([])
+        ax.set_xticks([])
+
+        ax.set_axisbelow(True)
+
+        for k, spine in ax.spines.items():
+            spine.set_zorder(0)
+
+    handles, labels = ax.get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+
+    axs[0, 0].set_ylabel("Regular", weight="bold")
+    axs[1, 0].set_ylabel("Meta", weight="bold")
+
+    fig.legend(
+        by_label.values(),
+        by_label.keys(),
+        loc="outside lower center",
+        ncol=4,
+        frameon=False,
+    )
+
+    if save_path and save_name:
+        save_figure(save_path, save_name)
+    else:
         plt.show()

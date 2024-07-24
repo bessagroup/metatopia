@@ -14,7 +14,12 @@ import optax
 from jaxtyping import PyTree
 from omegaconf import DictConfig, OmegaConf
 
-from utils import get_design_model, get_loss_functions, run_meta_testing
+from utils import (
+    get_design_model,
+    get_loss_functions,
+    run_meta_testing,
+    TopOptResult,
+)
 
 
 jax.config.update("jax_enable_x64", True)
@@ -27,6 +32,7 @@ jax.config.update("jax_enable_x64", True)
 def load_model(
     generic_model: PyTree,
     generic_learner: PyTree,
+    generic_metrics: PyTree,
     load_checkpoint: str,
 ):
 
@@ -48,10 +54,14 @@ def load_model(
         f"{load_checkpoint}/init_model.eqx", generic_model
     )
 
+    metrics = eqx.tree_deserialise_leaves(
+        f"{load_checkpoint}/train_metrics.eqx", generic_metrics
+    )
+
     with open(f"{load_checkpoint}/meta_losses.npy", "rb") as f:
         meta_losses = jnp.load(f)
 
-    return learner, init_model, learned_model, meta_losses
+    return learner, init_model, learned_model, metrics, meta_losses
 
 
 ###############################################################################
@@ -103,10 +113,20 @@ def main(cfg_eval: DictConfig) -> None:
         cfg=cfg_train.meta_learner,
     )
 
+    metrics_shape = (
+        cfg_train.meta_learner.outer_steps,
+        cfg_train.meta_learner.batch_size,
+    )
+
+    generic_metrics = TopOptResult(
+        compliance=jnp.zeros(metrics_shape),
+        volume=jnp.zeros(metrics_shape),
+    )
+
     mtp.logger.info("Loading a checkpoint.")
 
-    learner, init_model, learned_model, meta_losses = load_model(
-        model, learner, cfg_eval.load_checkpoint
+    learner, init_model, learned_model, metrics, meta_losses = load_model(
+        model, learner, generic_metrics, cfg_eval.load_checkpoint
     )
 
     # Run the meta-testing

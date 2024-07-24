@@ -22,7 +22,6 @@ from utils import (
 jax.config.update("jax_enable_x64", True)
 
 
-
 ###############################################################################
 # Traning loop
 ###############################################################################
@@ -37,13 +36,13 @@ def run_meta_training(learner, cfg):
         validation_iterator_fn=validation_iterator_fn,
     )
 
-    return learner, learned_model, meta_losses
+    return learner, learned_model, metrics, meta_losses
 
 
 ###############################################################################
 # Model serialisation and loading
 ###############################################################################
-def serialise(learner, init_model, learned_model, meta_losses):
+def serialise(learner, init_model, learned_model, metrics, meta_losses):
     output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
 
     mtp.logger.info(f"Saving trained models in {os.path.abspath(output_dir)}.")
@@ -55,6 +54,9 @@ def serialise(learner, init_model, learned_model, meta_losses):
 
     # Save the meta-learner (for validation/ further training)
     eqx.tree_serialise_leaves(f"{output_dir}/learner.eqx", learner)
+
+    # Save the training metricsmeta-learner (for validation/ further training)
+    eqx.tree_serialise_leaves(f"{output_dir}/train_metrics.eqx", metrics)
 
     # Save the meta-losses as arrays - easier to load and plot
     with open(f"{output_dir}/meta_losses.npy", "wb") as f:
@@ -110,7 +112,9 @@ def main(cfg: DictConfig) -> None:
     )
 
     t0 = time.time()
-    learner, learned_model, meta_losses = run_meta_training(learner, cfg)
+    learner, learned_model, metrics, meta_losses = run_meta_training(
+        learner, cfg
+    )
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
@@ -120,24 +124,9 @@ def main(cfg: DictConfig) -> None:
         learner=learner,
         init_model=model,
         learned_model=learned_model,
+        metrics=metrics,
         meta_losses=meta_losses,
     )
-
-    if cfg.meta_test:
-        t0 = time.time()
-        run_meta_testing(
-            learner=learner,
-            init_model=model,
-            learned_model=learned_model,
-            meta_losses=meta_losses,
-            cfg=cfg,
-            coords=coords,
-            plot_results=True,
-            strain_energy_input=False,
-        )
-        t1 = time.time()
-        elapsed = t1 - t0
-        mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

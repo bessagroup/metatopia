@@ -5,14 +5,14 @@ defaults:
   - override /dataset: new
 
 meta_learner:
-  inner_steps: 1
-  outer_steps: 1_000
-  inner_lr: 0.0
-  outer_lr: 0.0
-  batch_size: 1
+  inner_steps: 10
+  outer_steps: 10
+  inner_lr: 1e-5
+  outer_lr: 1e-6
+  batch_size: 2
 
 strain_energy_input: true
 
-meta_test: False
+run_meta_testing: True
 meta_test_steps: ${meta_learner.inner_steps}
-meta_test_batch_size: 10
+meta_test_batch_size: 100

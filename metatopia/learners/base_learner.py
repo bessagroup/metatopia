@@ -5,16 +5,18 @@ Module description
 # Modules
 # =============================================================================
 from abc import abstractmethod
-from typing import Any, Callable, Union
+from typing import Any, Callable, Tuple, Union
 
 import equinox as eqx
+import equinox.internal as eqxi
+import jax
 import jax.numpy as jnp
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
 
 import metatopia as mtp
-from metatopia.utils import tree_stack
+from metatopia.utils import append_final_results, tree_stack
 
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
@@ -23,7 +25,7 @@ AxisSpec = Union[bool, Callable[[Any], bool]]
 # =============================================================================
 __author__ = "Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)"
 __credits__ = ["Igor Kuszczak"]
-__status__ = "WIP"
+__status__ = "Stable"
 
 
 # =============================================================================
@@ -58,6 +60,66 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         Returns the initial state for the meta-learner.
         """
+
+    def adapt(
+        self,
+        params: PyTree,
+        static: PyTree,
+        batch: Any,
+        steps: int,
+        first_order: bool = False,
+        use_grad_checkpointing: bool = False,
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+        """
+        Inputs to this function should represent the shared parameters/static
+        of the model.
+        """
+
+        def _adapt(params: PyTree, static: PyTree, sample: Any, steps: int):
+            """
+            Single task adaptation.
+            """
+
+            def scan_fn(carry, _):
+                params, opt_state = carry
+                (loss, metrics), grads = jax.value_and_grad(
+                    self.inner_loss_fn, has_aux=True
+                )(params, static, sample)
+
+                if first_order:
+                    # Used for first-order MAML
+                    grads = jax.lax.stop_gradient(grads)
+
+                updates, opt_state = self.inner_opt.update(grads, opt_state)
+                params = eqx.apply_updates(params, updates)
+
+                return (params, opt_state), (loss, metrics)
+
+            opt_state = self.inner_opt.init(params)
+
+            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
+                scan_fn,
+                (params, opt_state),
+                jnp.arange(steps),
+                kind=("checkpoint" if use_grad_checkpointing else "lax"),
+            )
+
+            final_loss, final_metrics = self.inner_loss_fn(
+                adapted_params, static, sample
+            )
+
+            # Calculate the final loss and metrics.
+            inner_losses = append_final_results(inner_losses, final_loss)
+            metrics = append_final_results(metrics, final_metrics)
+
+            return adapted_params, inner_losses, metrics
+
+        # Adapt context only
+        adapted_params, inner_losses, metrics = eqx.filter_vmap(
+            _adapt, in_axes=(None, None, 0, None)
+        )(params, static, batch, steps)
+
+        return (adapted_params, static), inner_losses, metrics
 
     def adapt_and_evaluate(
         self, params, static, adapt_batch, evaluate_batch, steps

@@ -103,9 +103,14 @@ def plot_meta_losses(
         plt.show()
 
 
+###############################################################################
+
+
 def plot_compliance_comparison(
     metrics_meta,
     metrics_standard,
+    steps_meta,
+    steps_standard,
     n_plots=None,
     save_path=None,
     save_name=None,
@@ -120,21 +125,42 @@ def plot_compliance_comparison(
     colors = sns.color_palette()
 
     for i, color in zip(range(n_plots), colors):
+
+        iters_meta = np.arange(steps_meta[i])
+        iters_standard = np.arange(steps_standard[i])
+
         ax.plot(
-            iters,
-            metrics_meta.compliance[i],
+            iters_meta,
+            metrics_meta.compliance[i][: steps_meta[i]],
             label=f"Meta {i}",
             linewidth=2,
             color=color,
         )
         ax.plot(
-            iters,
-            metrics_standard.compliance[i],
+            iters_standard,
+            metrics_standard.compliance[i][: steps_standard[i]],
             label=f"Standard {i}",
             linestyle="--",
             linewidth=1.5,
             color=color,
         )
+
+        # Mark convergence points
+        ax.scatter(
+            steps_meta[i],
+            metrics_meta.compliance[i][steps_meta[i]],
+            color=color,
+            zorder=5,
+        )
+        ax.scatter(
+            steps_standard[i],
+            metrics_standard.compliance[i][steps_standard[i]],
+            edgecolor=color,
+            color="white",
+            zorder=5,
+        )
+
+        ax.grid(True)
 
     # Formatting the axes
     ax.set_xlim(0, iters[-1])
@@ -165,6 +191,9 @@ def plot_compliance_comparison(
         plt.show()
 
 
+###############################################################################
+
+
 def plot_test_designs(
     designs_standard,
     designs_meta,
@@ -190,17 +219,25 @@ def plot_test_designs(
         )
 
     # Extract and concatenate metrics
-    compliances_standard = metrics_standard.compliance
-    volumes_standard = metrics_standard.volume
-    compliances_meta = metrics_meta.compliance
-    volumes_meta = metrics_meta.volume
+    if metrics_standard is not None:
+        compliances_standard = metrics_standard.compliance
+        volumes_standard = metrics_standard.volume
 
-    compliances = jnp.concatenate(
-        [compliances_standard[:n_plots], compliances_meta[:n_plots]], axis=0
-    )
-    volumes = jnp.concatenate(
-        [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
-    )
+    if metrics_meta is not None:
+        compliances_meta = metrics_meta.compliance
+        volumes_meta = metrics_meta.volume
+
+    if metrics_standard is not None and metrics_meta is not None:
+        compliances = jnp.concatenate(
+            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
+            axis=0,
+        )
+        volumes = jnp.concatenate(
+            [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
+        )
+    else:
+        compliances = jnp.zeros(2 * n_plots)
+        volumes = np.zeros(2 * n_plots)
 
     # Concatenate designs
     designs = jnp.concatenate(

@@ -5,8 +5,12 @@ import jax.numpy as jnp
 import numpy as np
 from omegaconf import DictConfig
 
+from functools import lru_cache
+
 
 def get_stiffness_matrix(young, poisson):
+    # Assumes unit width and unit height!!!!!!
+
     # Element stiffness matrix
     E, nu = young, poisson
     k = np.array(

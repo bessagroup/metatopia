@@ -83,59 +83,6 @@ class MAML(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
-    def adapt(
-        self, params: PyTree, static: PyTree, batch: Any, steps: int
-    ) -> Tuple[PyTree, jax.Array, PyTree]:
-        """
-        Inputs to this function should represent the shared parameters/static
-        of the model.
-        """
-
-        def _adapt(params: PyTree, static: PyTree, sample: Any, steps: int):
-            """
-            Single task adaptation.
-            """
-
-            def scan_fn(carry, _):
-                params, opt_state = carry
-                (loss, metrics), grads = jax.value_and_grad(
-                    self.inner_loss_fn, has_aux=True
-                )(params, static, sample)
-                
-                if self.first_order:
-                    grads = jax.lax.stop_gradient(grads)
-
-                updates, opt_state = self.inner_opt.update(grads, opt_state)
-                params = eqx.apply_updates(params, updates)
-
-                return (params, opt_state), (loss, metrics)
-
-            opt_state = self.inner_opt.init(params)
-
-            (adapted_params, _), (inner_losses, metrics) = eqxi.scan(
-                scan_fn,
-                (params, opt_state),
-                jnp.arange(steps),
-                kind=("checkpoint" if self.use_grad_checkpointing else "lax"),
-            )
-
-            final_loss, final_metrics = self.inner_loss_fn(
-                adapted_params, static, sample
-            )
-
-            # Calculate the final loss and metrics.
-            inner_losses = append_final_results(inner_losses, final_loss)
-            metrics = append_final_results(metrics, final_metrics)
-
-            return adapted_params, inner_losses, metrics
-
-        # Adapt context only
-        adapted_params, inner_losses, metrics = eqx.filter_vmap(
-            _adapt, in_axes=(None, None, 0, None)
-        )(params, static, batch, steps)
-
-        return (adapted_params, static), inner_losses, metrics
-
     def outer_loss(self, params, static, train_batch, validation_batch, steps):
         _, (inner_losses, outer_losses), (inner_metrics, outer_metrics) = (
             self.adapt_and_evaluate(

@@ -134,10 +134,9 @@ def main(cfg_eval: DictConfig) -> None:
 
     run_meta_testing(
         learner=learner,
-        init_model=init_model,
         learned_model=learned_model,
         meta_losses=meta_losses,
-        cfg=cfg_eval,
+        cfg_eval=cfg_eval,
         cfg_train=cfg_train,
         coords=coords,
         strain_energy_input=cfg_train.strain_energy_input,

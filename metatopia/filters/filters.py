@@ -9,17 +9,36 @@ import optimistix as optx
 
 # This wrapper allows for dynamically configuring the filters
 def get_hoyer_filter():
-    def _hoyer_filter(design, sample):
+    def _hoyer_filter(design, sample, hyperparams):
         return hoyer_volume_enforcing_filter(design, sample["target_vf"])
 
     return _hoyer_filter
 
 
-def get_cone_filter(domain_shape, r_min: float):
-    def _cone_filter(design, sample):
+def get_cone_filter(
+    domain_shape,
+    r_min: float,
+):
+    def _cone_filter(design, sample, hyperparams):
         return cone_filter(design, domain_shape, r_min)
 
     return _cone_filter
+
+
+def get_heaviside_filter():
+    def _heaviside_filter(design, sample, hyperparams):
+        return xu_heaviside_filter(design, hyperparams.beta, hyperparams.eta)
+
+    return _heaviside_filter
+
+
+def get_xu_volume_preserving_filter():
+    def _xu_volume_preserving_filter(design, sample, hyperparams):
+        return xu_volume_preserving_filter(
+            design, hyperparams.beta, sample["target_vf"]
+        )
+
+    return _xu_volume_preserving_filter
 
 
 def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):

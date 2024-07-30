@@ -5,16 +5,18 @@ Module description
 # Modules
 # =============================================================================
 from abc import abstractmethod
-from typing import Any, Callable, Union
+from typing import Any, Callable, Tuple, Union
 
 import equinox as eqx
+import equinox.internal as eqxi
+import jax
 import jax.numpy as jnp
 import optax
 from equinox import AbstractVar
 from jaxtyping import PyTree
 
 import metatopia as mtp
-from metatopia.utils import tree_stack
+from metatopia.utils import append_final_results, tree_stack
 
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
@@ -23,7 +25,7 @@ AxisSpec = Union[bool, Callable[[Any], bool]]
 # =============================================================================
 __author__ = "Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)"
 __credits__ = ["Igor Kuszczak"]
-__status__ = "WIP"
+__status__ = "Stable"
 
 
 # =============================================================================
@@ -59,24 +61,115 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         Returns the initial state for the meta-learner.
         """
 
+    def adapt(
+        self,
+        params: PyTree,
+        static: PyTree,
+        batch: Any,
+        hyperparams: PyTree,
+        steps: int,
+        first_order: bool = False,
+        use_grad_checkpointing: bool = False,
+    ) -> Tuple[PyTree, jax.Array, PyTree]:
+        """
+        Inputs to this function should represent the shared parameters/static
+        of the model.
+        """
+
+        def _adapt(
+            params: PyTree,
+            static: PyTree,
+            sample: Any,
+            hyperparams: PyTree,
+            steps: int,
+        ):
+            """
+            Single task adaptation.
+            """
+
+            def scan_fn(carry, _):
+                params, opt_state, hyperparams = carry
+                (loss, aux), grads = jax.value_and_grad(
+                    self.inner_loss_fn, has_aux=True
+                )(params, static, sample, hyperparams)
+
+                metrics, hyperparams = aux
+
+                if first_order:
+                    # Used for first-order MAML
+                    grads = jax.lax.stop_gradient(grads)
+
+                updates, opt_state = self.inner_opt.update(grads, opt_state)
+                params = eqx.apply_updates(params, updates)
+
+                return (params, opt_state, hyperparams), (loss, metrics)
+
+            opt_state = self.inner_opt.init(params)
+
+            (adapted_params, _, adapted_hyperparams), (
+                inner_losses,
+                metrics,
+            ) = eqxi.scan(
+                scan_fn,
+                (params, opt_state, hyperparams),
+                jnp.arange(steps),
+                kind=("checkpoint" if use_grad_checkpointing else "lax"),
+            )
+
+            final_loss, final_aux = self.inner_loss_fn(
+                adapted_params, static, sample, adapted_hyperparams
+            )
+
+            final_metrics, _ = final_aux
+
+            # Calculate the final loss and metrics.
+            inner_losses = append_final_results(inner_losses, final_loss)
+            metrics = append_final_results(metrics, final_metrics)
+
+            return adapted_params, inner_losses, metrics, adapted_hyperparams
+
+        # vmap only over the batch dimension
+        adapted_params, inner_losses, metrics, adapted_hyperparams = (
+            eqx.filter_vmap(_adapt, in_axes=(None, None, 0, None, None))(
+                params, static, batch, hyperparams, steps
+            )
+        )
+
+        return (
+            (adapted_params, static),
+            inner_losses,
+            metrics,
+            adapted_hyperparams,
+        )
+
     def adapt_and_evaluate(
-        self, params, static, adapt_batch, evaluate_batch, steps
+        self,
+        params,
+        static,
+        adapt_batch,
+        evaluate_batch,
+        hyperparams,
+        steps,
     ):
         model = eqx.combine(params, static)
         c_params, c_static = eqx.partition(model, self.context_filter)
 
-        (adapted_params, adapted_static), inner_losses, inner_metrics = (
-            self.adapt(c_params, c_static, adapt_batch, steps)
-        )
+        (
+            (adapted_params, adapted_static),
+            inner_losses,
+            inner_metrics,
+            adapted_hyperparams,
+        ) = self.adapt(c_params, c_static, adapt_batch, hyperparams, steps)
 
         outer_losses, outer_metrics = eqx.filter_vmap(
-            self.outer_loss_fn, in_axes=(0, None, 0)
-        )(adapted_params, adapted_static, evaluate_batch)
+            self.outer_loss_fn, in_axes=(0, None, 0, 0)
+        )(adapted_params, adapted_static, evaluate_batch, adapted_hyperparams)
 
         return (
             (adapted_params, adapted_static),
             (inner_losses, outer_losses),
             (inner_metrics, outer_metrics),
+            adapted_hyperparams,
         )
 
     @abstractmethod
@@ -85,6 +178,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         state: AbstractMetaLearnerState,
         train_batch: Any,
         validation_batch: Any,
+        init_hyperparams: Callable,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -96,6 +190,7 @@ def learn(
     learner: AbstractMetaLearner,
     train_iterator_fn: Callable,
     validation_iterator_fn: Callable,
+    init_hyperparams: Callable,
 ):
 
     batch_size = learner.cfg.batch_size
@@ -119,7 +214,7 @@ def learn(
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
         state, meta_loss, metrics = update(
-            state, train_batch, validation_batch
+            state, train_batch, validation_batch, init_hyperparams
         )
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:

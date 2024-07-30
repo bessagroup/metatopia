@@ -103,51 +103,106 @@ def plot_meta_losses(
         plt.show()
 
 
+###############################################################################
+
+
 def plot_compliance_comparison(
+    metrics_standard_list,  # multiple initialisations
     metrics_meta,
-    metrics_standard,
-    n_plots=None,
+    adapted_state_std_list,
+    adapted_state_meta,
+    labels=None,
     save_path=None,
     save_name=None,
 ):
-    fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
+    n_plots = len(metrics_meta.compliance)
 
-    if n_plots is None:
-        n_plots = len(metrics_meta.compliance)
+    fig, axs = plt.subplots(
+        nrows=1,
+        ncols=n_plots,
+        sharey=True,
+        subplot_kw=dict(box_aspect=1),
+        squeeze=False,
+        figsize=LARGE_FIGURE,
+    )
 
     iters = np.arange(len(metrics_meta.compliance[0]))
 
     colors = sns.color_palette()
 
-    for i, color in zip(range(n_plots), colors):
+    steps_meta = adapted_state_meta.step
+
+    for i, (ax, color) in enumerate(zip(axs.flat, colors)):
+
+        iters_meta = np.arange(steps_meta[i] + 1)
+
+        # Meta should be on top
+
         ax.plot(
-            iters,
-            metrics_meta.compliance[i],
+            iters_meta,
+            metrics_meta.compliance[i][: steps_meta[i] + 1],
             label=f"Meta {i}",
             linewidth=2,
             color=color,
-        )
-        ax.plot(
-            iters,
-            metrics_standard.compliance[i],
-            label=f"Standard {i}",
-            linestyle="--",
-            linewidth=1.5,
-            color=color,
+            zorder=4,
         )
 
-    # Formatting the axes
-    ax.set_xlim(0, iters[-1])
-    ax.set_yscale("log")
-    ax.xaxis.set_major_formatter(plt.ScalarFormatter())
-    ax.set_xlabel("Inner loop iteration")
-    ax.set_ylabel("Log compliance")
+        # Mark convergence points
+        ax.scatter(
+            steps_meta[i],
+            metrics_meta.compliance[i][steps_meta[i]],
+            color=color,
+            zorder=5,
+        )
+
+        for j, metrics_standard in enumerate(metrics_standard_list):
+
+            steps_standard = adapted_state_std_list[j].step
+            iters_standard = np.arange(steps_standard[i] + 1)
+            ax.plot(
+                iters_standard,
+                metrics_standard.compliance[i][: steps_standard[i] + 1],
+                label=f"Standard {i}",
+                linestyle="--",
+                linewidth=0.75,
+                color=color,
+                zorder=3,
+            )
+
+            ax.scatter(
+                steps_standard[i],
+                metrics_standard.compliance[i][steps_standard[i]],
+                edgecolor=color,
+                color="white",
+                zorder=4,
+            )
+
+        ax.set_title(labels[i], weight="bold")
+
+        ax.grid(True)
+
+        # Formatting the axes
+        ax.set_xlim(0, iters[-1])
+        ax.set_yscale("log")
+        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
+        ax.set_xlabel("Inner loop iteration")
+
+    plt.subplots_adjust(
+        hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+    )
+
+    axs[0, 0].set_ylabel("Log compliance")
 
     # Custom legend
     handles = [
         Line2D([0], [0], color="gray", lw=2, label="Meta"),
         Line2D(
-            [0], [0], color="gray", linestyle="--", lw=1.5, label="Standard"
+            [0],
+            [0],
+            color="gray",
+            linestyle="--",
+            lw=0.75,
+            label="Standard",
         ),
     ]
 
@@ -165,19 +220,21 @@ def plot_compliance_comparison(
         plt.show()
 
 
+###############################################################################
+
+
 def plot_test_designs(
     designs_standard,
     designs_meta,
     metrics_standard,
     metrics_meta,
-    meta_test_batch,
-    n_plots,
+    test_batch,
     labels=None,
     save_path=None,
     save_name=None,
 ):
     # Determine the number of plots from the input designs
-    n_plots = len(designs_standard) if n_plots is None else n_plots
+    n_plots = len(designs_standard)
 
     # Default labels if none are provided
     if labels is None:
@@ -190,16 +247,28 @@ def plot_test_designs(
         )
 
     # Extract and concatenate metrics
-    compliances_standard = metrics_standard.compliance
-    volumes_standard = metrics_standard.volume
-    compliances_meta = metrics_meta.compliance
-    volumes_meta = metrics_meta.volume
+    if metrics_standard is not None:
+        compliances_standard = metrics_standard.compliance
+        volumes_standard = metrics_standard.volume
 
-    compliances = jnp.concatenate(
-        [compliances_standard[:n_plots], compliances_meta[:n_plots]], axis=0
-    )
-    volumes = jnp.concatenate(
-        [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
+    if metrics_meta is not None:
+        compliances_meta = metrics_meta.compliance
+        volumes_meta = metrics_meta.volume
+
+    if metrics_standard is not None and metrics_meta is not None:
+        compliances = jnp.concatenate(
+            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
+            axis=0,
+        )
+        volumes = jnp.concatenate(
+            [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
+        )
+    else:
+        compliances = jnp.zeros(2 * n_plots)
+        volumes = np.zeros(2 * n_plots)
+
+    compliance_improvement = (
+        100 * (compliances_standard - compliances_meta) / compliances_standard
     )
 
     # Concatenate designs
@@ -208,10 +277,8 @@ def plot_test_designs(
     )
 
     # Concatenate forces and supports
-    forces = jnp.concatenate([meta_test_batch["forces"][:n_plots]] * 2, axis=0)
-    normals = jnp.concatenate(
-        [meta_test_batch["normals"][:n_plots]] * 2, axis=0
-    )
+    forces = jnp.concatenate([test_batch["forces"][:n_plots]] * 2, axis=0)
+    normals = jnp.concatenate([test_batch["normals"][:n_plots]] * 2, axis=0)
 
     _, Ny, Nx = designs.shape
     x = np.arange(Nx + 1)
@@ -251,7 +318,8 @@ def plot_test_designs(
             )
         else:
             ax.set_title(
-                f"$c=${compliances[i]:.2e}, $v=${volumes[i]:.2f}",
+                f"$c=${compliances[i]:.2e}, $v=${volumes[i]:.2f}\n"
+                f"improvement: {compliance_improvement[i-n_plots]:+.2f}%",
                 pad=10,
                 fontsize=7,
             )
@@ -329,8 +397,12 @@ def plot_test_designs(
     handles, labels = ax.get_legend_handles_labels()
     by_label = dict(zip(labels, handles))
 
-    axs[0, 0].set_ylabel("Regular", weight="bold")
-    axs[1, 0].set_ylabel("Meta", weight="bold")
+    axs[0, 0].set_ylabel("Regular", weight="bold", labelpad=10)
+    axs[1, 0].set_ylabel("Meta", weight="bold", labelpad=10)
+
+    plt.subplots_adjust(
+        hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+    )
 
     fig.legend(
         by_label.values(),

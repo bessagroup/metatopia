@@ -25,15 +25,17 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Traning loop
 ###############################################################################
-def run_meta_training(learner, cfg):
+def run_meta_training(learner, cfg, init_hyperparams=None):
     train_iterator_fn, validation_iterator_fn = get_meta_train_iterator_fns(
         cfg
     )
 
+    # Placeholder for the initial hyperparameters
     learned_model, meta_losses, metrics = mtpl.learn(
         learner=learner,
         train_iterator_fn=train_iterator_fn,
         validation_iterator_fn=validation_iterator_fn,
+        init_hyperparams=init_hyperparams,
     )
 
     return learner, learned_model, metrics, meta_losses
@@ -61,6 +63,14 @@ def serialise(learner, init_model, learned_model, metrics, meta_losses):
     # Save the meta-losses as arrays - easier to load and plot
     with open(f"{output_dir}/meta_losses.npy", "wb") as f:
         jnp.save(f, meta_losses)
+
+
+###############################################################################
+# Simple container for Hyperparams
+###############################################################################
+class Hyperparams(eqx.Module):
+    eta: jnp.ndarray
+    beta: jnp.ndarray
 
 
 ###############################################################################
@@ -112,9 +122,16 @@ def main(cfg: DictConfig) -> None:
     )
 
     t0 = time.time()
-    learner, learned_model, metrics, meta_losses = run_meta_training(
-        learner, cfg
+
+    init_hyperparams = Hyperparams(
+        eta=jnp.array(0.5),
+        beta=jnp.array(1.0),
     )
+
+    learner, learned_model, metrics, meta_losses = run_meta_training(
+        learner, cfg, init_hyperparams
+    )
+    
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")

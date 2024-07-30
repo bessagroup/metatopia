@@ -285,6 +285,8 @@ def init_siren(model: Siren, *, key):
         for weight, subkey, is_first in zip(weights, wkeys, is_firsts)
     ]
 
+    # Biases are correctly initialised by default
+
     init_model = eqx.tree_at(get_weights, model, new_weights)
     return init_model
 

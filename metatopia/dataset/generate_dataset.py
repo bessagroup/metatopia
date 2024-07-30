@@ -65,12 +65,7 @@ def random_problem(
         Ny of the domain. The default is 60.
     target_vf : float, optional
         Prescribed volume fraction
-    mask_prob : float, optional
-        Probability of adding a mask. The default is 0.25.
-        The mask is generated with a random aspect ratio,
-        and is either aligned with a corner of the domain, or
-        at the edge, centered
-
+        
     r_scale: float, optional
         scale of the radial basis function, that controls how
         close the forces/supports can be to each other

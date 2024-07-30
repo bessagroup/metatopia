@@ -3,14 +3,14 @@ defaults:
 - dataset: new
 - _self_
 
-load_checkpoint: /home/igork/projects/metatopia/experiments/topology_optimisation/saved_runs/Reptile/omega_120/28-07_10-39
+load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/30-07_20-18
 
 dataset:
   meta_test_seed: 0
 
 meta_test_steps: 10
-meta_test_size: 8 # if None, use all files in the test dataset
-meta_test_batch_size: 4
+meta_test_size: 3 # if None, use all files in the test dataset
+meta_test_batch_size: 3
 
-convergence_tol: 1e-3
-n_inits: 1
+convergence_tol: 1e-5
+n_inits: 3

@@ -83,13 +83,16 @@ class MAML(AbstractMetaLearner):
             params=params, static=static, opt_state=self.meta_opt.init(params)
         )
 
-    def outer_loss(self, params, static, train_batch, validation_batch, steps):
+    def outer_loss(
+        self, params, static, train_batch, validation_batch, hyperparams, steps
+    ):
         _, (inner_losses, outer_losses), (inner_metrics, outer_metrics) = (
             self.adapt_and_evaluate(
                 params,
                 static,
                 train_batch,
                 validation_batch,
+                hyperparams,
                 steps,
             )
         )
@@ -118,24 +121,25 @@ class MAML(AbstractMetaLearner):
         self,
         state: _MAMLState,
         train_batch: Any,
+        hyperparams: PyTree,
         validation_batch: Any,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
         """
 
-        (meta_loss, metrics), meta_grad = jax.value_and_grad(
+        (meta_loss, aux), meta_grad = jax.value_and_grad(
             self.outer_loss, has_aux=True
         )(
             state.params,
             state.static,
             train_batch,
             validation_batch,
+            hyperparams,
             self.cfg.inner_steps,
         )
-        # meta_grad_norm = tree_l2_norm(meta_grad, mean=True)
 
-        # jax.debug.print("meta gradient norm {x}",x=meta_grad_norm)
+        metrics, hyperparams = aux
 
         updates, opt_state = self.meta_opt.update(meta_grad, state.opt_state)
         params = eqx.apply_updates(state.params, updates)

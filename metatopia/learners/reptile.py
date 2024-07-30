@@ -5,14 +5,11 @@ import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import optax
-import optimistix as optix
 from jaxtyping import PyTree
 
 import metatopia as mtp
 from metatopia.utils import (
-    append_final_results,
     tree_add_scalar_mul,
-    tree_l2_norm,
     tree_mean,
 )
 
@@ -86,17 +83,19 @@ class Reptile(AbstractMetaLearner):
         )
 
     def outer_loss_value_and_grad(
-        self, params, static, train_batch, validation_batch, steps
+        self, params, static, train_batch, validation_batch, hyperparams, steps
     ):
         (
             (adapted_params, adapted_static),
             (_, outer_losses),
             (_, outer_metrics),
+            adapted_hyperparams,
         ) = self.adapt_and_evaluate(
             params,
             static,
             train_batch,
             train_batch,
+            hyperparams,
             steps,
         )
 
@@ -117,6 +116,7 @@ class Reptile(AbstractMetaLearner):
         state: _ReptileState,
         train_batch: Any,
         validation_batch: Any,
+        init_hyperparams: PyTree,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -127,6 +127,7 @@ class Reptile(AbstractMetaLearner):
             state.static,
             train_batch,
             validation_batch,
+            init_hyperparams,
             self.cfg.inner_steps,
         )
 

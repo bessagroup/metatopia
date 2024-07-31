@@ -6,37 +6,68 @@ import numpy as np
 from omegaconf import DictConfig
 
 
-def get_stiffness_matrix(young, poisson):
+def get_stiffness_matrix(young, poisson, scale_x=1, scale_y=1):
     # Element stiffness matrix
-    E, nu = young, poisson
-    k = np.array(
-        [
-            1 / 2 - nu / 6,
-            1 / 8 + nu / 8,
-            -1 / 4 - nu / 12,
-            -1 / 8 + 3 * nu / 8,
-            -1 / 4 + nu / 12,
-            -1 / 8 - nu / 8,
-            nu / 6,
-            1 / 8 - 3 * nu / 8,
-        ]
-    )
-    return (
-        E
-        / (1 - nu**2)
-        * np.array(
-            [
-                [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
-                [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
-                [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
-                [k[3], k[6], k[5], k[0], k[7], k[2], k[1], k[4]],
-                [k[4], k[5], k[6], k[7], k[0], k[1], k[2], k[3]],
-                [k[5], k[4], k[3], k[2], k[1], k[0], k[7], k[6]],
-                [k[6], k[3], k[4], k[1], k[2], k[7], k[0], k[5]],
-                [k[7], k[2], k[1], k[4], k[3], k[6], k[5], k[0]],
-            ]
-        )
-    )
+
+    e = young
+    nu = poisson
+    H = scale_y  # = args['height'] / args['nely']
+    W = scale_x  # args['width'] / args['nelx']
+
+    k = np.array([
+        12*H**2 - 6*W**2*nu + 6*W**2,
+        4.5*H*W*(1 + nu),
+        -12*H**2 - 3*W**2*nu + 3*W**2,
+        36*H*W*(-0.125 + 0.375*nu),
+        -6*H**2 + 3*W**2*nu - 3*W**2,
+        -4.5*H*W*(1 + nu),
+        6*H**2 + 6*W**2*nu - 6*W**2,
+        36*H*W*(0.125 - 0.375*nu)
+    ])
+
+    return e/(36*H*W*(1 - nu**2)) * np.array([
+        [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
+        [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
+        [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
+        [k[3], k[6], k[5], k[0], k[7], k[2], k[1], k[4]],
+        [k[4], k[5], k[6], k[7], k[0], k[1], k[2], k[3]],
+        [k[5], k[4], k[3], k[2], k[1], k[0], k[7], k[6]],
+        [k[6], k[3], k[4], k[1], k[2], k[7], k[0], k[5]],
+        [k[7], k[2], k[1], k[4], k[3], k[6], k[5], k[0]]
+    ])
+    # E, nu = young, poisson
+    # T = np.diag(np.tile(np.array([scale_x, scale_y]), (4,)))
+
+    # k = np.array(
+    #     [
+    #         1 / 2 - nu / 6,
+    #         1 / 8 + nu / 8,
+    #         -1 / 4 - nu / 12,
+    #         -1 / 8 + 3 * nu / 8,
+    #         -1 / 4 + nu / 12,
+    #         -1 / 8 - nu / 8,
+    #         nu / 6,
+    #         1 / 8 - 3 * nu / 8,
+    #     ]
+    # )
+    # ke = (
+    #     E
+    #     / (1 - nu**2)
+    #     * np.array(
+    #         [
+    #             [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
+    #             [k[1], k[0], k[7], k[6], k[5], k[4], k[3], k[2]],
+    #             [k[2], k[7], k[0], k[5], k[6], k[3], k[4], k[1]],
+    #             [k[3], k[6], k[5], k[0], k[7], k[2], k[1], k[4]],
+    #             [k[4], k[5], k[6], k[7], k[0], k[1], k[2], k[3]],
+    #             [k[5], k[4], k[3], k[2], k[1], k[0], k[7], k[6]],
+    #             [k[6], k[3], k[4], k[1], k[2], k[7], k[0], k[5]],
+    #             [k[7], k[2], k[1], k[4], k[3], k[6], k[5], k[0]],
+    #         ]
+    #     )
+    # )
+
+    # return T @ ke
 
 
 def young_modulus(x, E_0, E_min, p=3):
@@ -220,7 +251,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
+    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
 
     @jax.custom_vjp
     def compliance_loss_jax(x, problem):
@@ -248,7 +279,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(cfg.young, cfg.poisson)
+    ke = get_stiffness_matrix(cfg.young, cfg.poisson,
+                              scale_x=cfg.Nx/cfg.Lx,
+                              scale_y=cfg.Ny/cfg.Ly)
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
@@ -304,7 +337,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
+    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
 
     def compliance_loss_elementwise(x, problem):
         ce = compliance_fn(x, problem)

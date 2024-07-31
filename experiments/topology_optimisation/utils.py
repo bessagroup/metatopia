@@ -505,7 +505,9 @@ def run_meta_testing(
     worst_performer_idx = df["loss_improvement"].idxmin()
 
     median_performer_value = df["loss_improvement"].median()
-    median_performer_idx = (df["loss_improvement"] - median_performer_value).abs().idxmin()
+    median_performer_idx = (
+        (df["loss_improvement"] - median_performer_value).abs().idxmin()
+    )
 
     selected_indices = [
         best_performer_idx,
@@ -548,6 +550,9 @@ def run_meta_testing(
         index=False,
     )
 
+    mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
+    mtp.logger.info(f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}")
+
     # Common keywords
     common_kwds = {
         "tol": cfg_eval.convergence_tol,
@@ -566,9 +571,9 @@ def run_meta_testing(
     )
 
     (
-        (adapted_state_std, static),
-        (_, losses_meta),
-        (metrics_inner_std, metrics_outer_std),
+        (adapted_state_std_best, static),
+        (_, losses_std_best),
+        (metrics_inner_std_best, metrics_outer_std_best),
     ) = adapt_until_convergence(
         params=params_std_list[best_init_idx],
         static=static,
@@ -622,17 +627,17 @@ def run_meta_testing(
             adapted_state_meta.hyperparams,
         )
 
-        design_standard = multi_generate_design(
-            adapted_state_std.params,
+        design_standard_best = multi_generate_design(
+            adapted_state_std_best.params,
             static,
             selected_batch,
-            adapted_state_std.hyperparams,
+            adapted_state_std_best.hyperparams,
         )
 
         plot_test_designs(
-            design_standard,
+            design_standard_best,
             design_meta,
-            metrics_outer_std,
+            metrics_outer_std_best,
             metrics_outer_meta,
             selected_batch,
             labels=["Best", "Worst", "Typical"],

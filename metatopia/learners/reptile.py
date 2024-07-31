@@ -83,19 +83,17 @@ class Reptile(AbstractMetaLearner):
         )
 
     def outer_loss_value_and_grad(
-        self, params, static, train_batch, validation_batch, hyperparams, steps
+        self, params, static, train_batch, validation_batch, steps
     ):
         (
             (adapted_params, adapted_static),
             (_, outer_losses),
-            (_, outer_metrics),
-            adapted_hyperparams,
+            (_, outer_metrics)
         ) = self.adapt_and_evaluate(
             params,
             static,
             train_batch,
             train_batch,
-            hyperparams,
             steps,
         )
 
@@ -116,7 +114,6 @@ class Reptile(AbstractMetaLearner):
         state: _ReptileState,
         train_batch: Any,
         validation_batch: Any,
-        init_hyperparams: PyTree,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -127,7 +124,6 @@ class Reptile(AbstractMetaLearner):
             state.static,
             train_batch,
             validation_batch,
-            init_hyperparams,
             self.cfg.inner_steps,
         )
 

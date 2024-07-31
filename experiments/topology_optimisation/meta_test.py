@@ -14,7 +14,7 @@ import optax
 from jaxtyping import PyTree
 from omegaconf import DictConfig, OmegaConf
 
-from utils import (
+from common import (
     get_design_model,
     get_loss_functions,
     run_meta_testing,
@@ -139,7 +139,6 @@ def main(cfg_eval: DictConfig) -> None:
         cfg_eval=cfg_eval,
         cfg_train=cfg_train,
         coords=coords,
-        strain_energy_input=cfg_train.strain_energy_input,
         plot_results=True,
     )
 

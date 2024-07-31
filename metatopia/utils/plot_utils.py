@@ -7,6 +7,9 @@ import numpy as np
 import seaborn as sns
 from matplotlib.lines import Line2D
 from mpl_toolkits.axes_grid1 import make_axes_locatable
+from typing import Literal
+
+from pandas import DataFrame
 
 
 MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
@@ -91,7 +94,9 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss) - 1)
-    ax.set_ylim(0.0, 1.0)
+    y_upper_bound = min(1.0, 1.1 * max(meta_loss))
+
+    ax.set_ylim(0.0, y_upper_bound)
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
 
@@ -106,10 +111,96 @@ def plot_meta_losses(
 ###############################################################################
 
 
+def plot_performance_profiles(
+    results_df: DataFrame,
+    save_path=None,
+    save_name=None,
+):
+    # Plot performance profiles
+    fig, axs = plt.subplots(
+        figsize=LARGE_FIGURE,
+        nrows=1,
+        ncols=2,
+        subplot_kw=dict(box_aspect=1),
+    )
+    colors = sns.color_palette()
+
+    titles = ["Steps to convergence", "Final loss"]
+
+    for id, plotted_metric in enumerate(["steps", "loss"]):
+        # Extract unique solvers and problems
+        solvers = [
+            col
+            for col in results_df.columns
+            if col.startswith(f"{plotted_metric}")
+        ]
+
+        best_metrics = results_df[solvers].min(axis=1)
+        performance_ratios = results_df[solvers].div(best_metrics, axis=0)
+
+        # Calculate unique tau values
+        unique_taus = np.unique(performance_ratios.values)
+
+        # Calculate the fraction of problems solved within each tau
+        solver_taus = np.zeros((len(solvers), len(unique_taus)))
+
+        for i, tau in enumerate(unique_taus):
+            solver_taus[:, i] = (performance_ratios <= tau).mean(axis=0)
+
+        for i, (solver, color) in enumerate(zip(solvers, colors)):
+
+            is_std = "std" in solver
+            axs[id].step(
+                unique_taus,
+                solver_taus[i, :],
+                where="post",
+                color=color,
+                linewidth=1.5 if is_std else 2,
+                linestyle="--" if is_std else "-",
+                zorder=1 if is_std else 2,  # Meta should be on top
+            )
+            axs[id].set_title(titles[id], weight="bold")
+
+        axs[id].set_xlim(1, unique_taus.max())
+        axs[id].set_xlabel("Tolerance")
+        axs[id].set_ylabel("Fraction of meta-test problems")
+        axs[id].grid(True, zorder=0)
+
+    # Custom legend
+    handles = [
+        Line2D([0], [0], color="gray", lw=2, label="Meta"),
+        Line2D(
+            [0],
+            [0],
+            color="gray",
+            linestyle="--",
+            lw=1.5,
+            label="Regular",
+        ),
+    ]
+
+    # Create a color bar to indicate task numbers
+    fig.legend(
+        handles=handles,
+        loc="outside lower center",
+        ncol=2,
+        frameon=False,
+    )
+
+    plt.subplots_adjust(
+        hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+    )
+
+    if save_path and save_name:
+        save_figure(save_path, save_name)
+    else:
+        plt.show()
+
+
 def plot_compliance_comparison(
-    metrics_standard_list,  # multiple initialisations
+    metrics_standard,  # multiple initialisations
     metrics_meta,
-    adapted_state_std_list,
+    adapted_state_std,
     adapted_state_meta,
     labels=None,
     save_path=None,
@@ -120,8 +211,8 @@ def plot_compliance_comparison(
     fig, axs = plt.subplots(
         nrows=1,
         ncols=n_plots,
-        sharey=True,
         subplot_kw=dict(box_aspect=1),
+        sharey=True,
         squeeze=False,
         figsize=LARGE_FIGURE,
     )
@@ -136,12 +227,9 @@ def plot_compliance_comparison(
 
         iters_meta = np.arange(steps_meta[i] + 1)
 
-        # Meta should be on top
-
         ax.plot(
             iters_meta,
             metrics_meta.compliance[i][: steps_meta[i] + 1],
-            label=f"Meta {i}",
             linewidth=2,
             color=color,
             zorder=4,
@@ -155,34 +243,32 @@ def plot_compliance_comparison(
             zorder=5,
         )
 
-        for j, metrics_standard in enumerate(metrics_standard_list):
+        steps_standard = adapted_state_std.step
+        iters_standard = np.arange(steps_standard[i] + 1)
+        ax.plot(
+            iters_standard,
+            metrics_standard.compliance[i][: steps_standard[i] + 1],
+            linestyle="--",
+            linewidth=0.75,
+            color=color,
+            zorder=3,
+        )
 
-            steps_standard = adapted_state_std_list[j].step
-            iters_standard = np.arange(steps_standard[i] + 1)
-            ax.plot(
-                iters_standard,
-                metrics_standard.compliance[i][: steps_standard[i] + 1],
-                label=f"Standard {i}",
-                linestyle="--",
-                linewidth=0.75,
-                color=color,
-                zorder=3,
-            )
-
-            ax.scatter(
-                steps_standard[i],
-                metrics_standard.compliance[i][steps_standard[i]],
-                edgecolor=color,
-                color="white",
-                zorder=4,
-            )
+        ax.scatter(
+            steps_standard[i],
+            metrics_standard.compliance[i][steps_standard[i]],
+            edgecolor=color,
+            color="white",
+            zorder=4,
+        )
 
         ax.set_title(labels[i], weight="bold")
 
-        ax.grid(True)
+        ax.grid(True, zorder=0)
 
         # Formatting the axes
         ax.set_xlim(0, iters[-1])
+
         ax.set_yscale("log")
         ax.xaxis.set_major_formatter(plt.ScalarFormatter())
         ax.set_xlabel("Inner loop iteration")
@@ -202,7 +288,7 @@ def plot_compliance_comparison(
             color="gray",
             linestyle="--",
             lw=0.75,
-            label="Standard",
+            label="Regular",
         ),
     ]
 

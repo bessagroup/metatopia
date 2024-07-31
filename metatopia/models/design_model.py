@@ -23,14 +23,14 @@ class DesignModel(eqx.Module):
     def context_params(self):
         return self.base_model.context_params
 
-    def apply_filters(self, rho, sample, hyperparams):
+    def apply_filters(self, rho, sample):
         # Apply the filters in sequence
         return reduce(
-            lambda r, f: f(r, sample, hyperparams), self.filters, rho
+            lambda r, f: f(r, sample), self.filters, rho
         )
 
-    def __call__(self, input, sample, hyperparams=None):
+    def __call__(self, input, sample):
         rho = jax.vmap(self.base_model)(input)
         rho_boosted = rho * self.boost_factor
-        filtered = self.apply_filters(rho_boosted, sample, hyperparams)
+        filtered = self.apply_filters(rho_boosted, sample)
         return filtered.reshape(self.domain_shape)

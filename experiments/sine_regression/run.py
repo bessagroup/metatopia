@@ -116,7 +116,7 @@ def validate(
     params, static = eqx.partition(learned_model, learner.shared_filter)
     params_init, static_init = eqx.partition(init_model, learner.shared_filter)
 
-    (adapted_params, adapted_static), (_, losses_meta), (_, metrics_meta), adapted_hyperparams = (
+    (adapted_params, adapted_static), (_, losses_meta), (_, metrics_meta) = (
         learner.adapt_and_evaluate(
             params,
             static,

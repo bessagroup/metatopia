@@ -9,7 +9,7 @@ import optimistix as optx
 
 # This wrapper allows for dynamically configuring the filters
 def get_hoyer_filter():
-    def _hoyer_filter(design, sample, hyperparams):
+    def _hoyer_filter(design, sample):
         return hoyer_volume_enforcing_filter(design, sample["target_vf"])
 
     return _hoyer_filter
@@ -19,34 +19,10 @@ def get_cone_filter(
     domain_shape,
     r_min: float,
 ):
-    def _cone_filter(design, sample, hyperparams):
+    def _cone_filter(design, sample):
         return cone_filter(design, domain_shape, r_min)
 
     return _cone_filter
-
-
-def get_heaviside_filter():
-    def _heaviside_filter(design, sample, hyperparams):
-        return xu_heaviside_filter(design, hyperparams.beta, hyperparams.eta)
-
-    return _heaviside_filter
-
-
-def get_xu_volume_preserving_filter():
-    def _xu_volume_preserving_filter(design, sample, hyperparams):
-        return xu_volume_preserving_filter(
-            design, hyperparams.beta, sample["target_vf"]
-        )
-
-    return _xu_volume_preserving_filter
-
-
-def xu_heaviside_filter(design: jax.Array, beta: float, eta: float):
-    design = (jnp.tanh(beta * eta) + jnp.tanh(beta * (design - eta))) / (
-        jnp.tanh(beta * eta) + jnp.tanh(beta * (1 - eta))
-    )
-    return design
-
 
 def cone_filter(
     design: jax.Array, domain_shape: Tuple, r_min: float
@@ -104,34 +80,3 @@ def hoyer_volume_enforcing_filter(
 
     return transform_design(design, b.value)
 
-
-def xu_volume_preserving_filter(
-    design: jax.Array,
-    beta: float,
-    target_vf: float,
-) -> jax.Array:
-
-    lb, ub = 0, 1
-
-    def transform_design(design, eta):
-        # Sigmoidal transform
-        transformed = xu_heaviside_filter(design, beta, eta)
-        return transformed
-
-    def volume_violation_fn(y, args):
-        loss = transform_design(args, y).mean() - target_vf
-        return loss
-
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
-
-    sol = optx.root_find(
-        fn=volume_violation_fn,
-        solver=bisection,
-        y0=ub,
-        args=design,
-        options=dict(lower=lb, upper=ub),
-        max_steps=64,
-        throw=False,
-    )
-
-    return transform_design(design, sol.value)

@@ -20,4 +20,4 @@ conda activate jax
 SCRATCHDIR=$HOME/scratch
 
 cd $SCRATCHDIR/metatopia/experiments/topology_optimisation
-python meta_train.py +experiment=tuned_reptile
+python meta_test.py

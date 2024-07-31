@@ -1,18 +1,35 @@
 # @package _global_
 
 defaults:
-- _self_
 - top_opt: default
 - hydra: default
-- dataset: full
-- base_model: residual_siren
+- dataset: new
+- base_model: residual_siren_conditioned
 - meta_learner: reptile
+- _self_
 
 # Seed for random number generators
 seed: 0
 strain_energy_input: true
 
-# Whether to run the meta-test directly after the meta-training
-meta_test: true
+meta_learner:
+  inner_steps: 2
+  outer_steps: 5
+  inner_lr: 1e-4
+  outer_lr: 1e-6
+  batch_size: 5
+
+dataset:
+  meta_test_seed: 0
+
 meta_test_steps: ${meta_learner.inner_steps}
+meta_test_size: 10 # if None, use all files in the test dataset
 meta_test_batch_size: 10
+
+# Used for early stopping
+convergence_tol: 1e-5
+n_inits: 5
+
+# Hacky workaround to avoid loading the checkpoint when meta-testing
+# directly after meta-training
+load_checkpoint: 

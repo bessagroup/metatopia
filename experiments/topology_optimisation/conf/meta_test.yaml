@@ -13,4 +13,4 @@ meta_test_size: 5 # if None, use all files in the test dataset
 meta_test_batch_size: 3
 
 convergence_tol: 1e-5
-n_inits: 3
+n_inits: 1

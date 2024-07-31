@@ -490,13 +490,6 @@ def run_meta_testing(
     # Convert the results to a DataFrame and save
     df = pd.DataFrame(results)
 
-    # Now, we need a mechanism for choosing which designs to plot
-    # Ideally, we should show cases where the meta-learner has best performance
-    # worst performance and median performance
-
-    # Calculate difference between meta and best initialisation
-    # First, take the mean of all columns including "loss_std"
-
     # Find the best random initialisation
     loss_std_means = df[[f"loss_std_{i}" for i in range(n_inits)]].mean()
     best_init_key = loss_std_means.idxmin()
@@ -511,18 +504,8 @@ def run_meta_testing(
     best_performer_idx = df["loss_improvement"].idxmax()
     worst_performer_idx = df["loss_improvement"].idxmin()
 
-    median_index = len(df) // 2
-    median_performer_idx = (
-        df["loss_improvement"].nsmallest(median_index + 1).idxmax()
-    )
-    import time
-
-    t0 = time.time()
-
-    # Extract the best, worst, and median performing samples
-    best_performer = df.loc[best_performer_idx]
-    worst_performer = df.loc[worst_performer_idx]
-    median_performer = df.loc[median_performer_idx]
+    median_performer_value = df["loss_improvement"].median()
+    median_performer_idx = (df["loss_improvement"] - median_performer_value).abs().idxmin()
 
     selected_indices = [
         best_performer_idx,
@@ -552,11 +535,6 @@ def run_meta_testing(
 
     # Ensure the samples are in the correct order
     ordered_samples = [selected_samples[idx] for idx in selected_indices]
-
-    t1 = time.time()
-    elapsed = t1 - t0
-
-    print(f"Search for samples took {elapsed:.3f} seconds.")
 
     # Stack the selected samples
     selected_batch = mtp.utils.tree_stack(ordered_samples)
@@ -621,9 +599,9 @@ def run_meta_testing(
         save_path = Path(cfg_eval.load_checkpoint) / "figures"
         save_path.mkdir(parents=True, exist_ok=True)
 
-        # plot_meta_losses(
-        #     meta_losses, save_path=save_path, save_name="meta_losses"
-        # )
+        plot_meta_losses(
+            meta_losses, save_path=save_path, save_name="meta_losses"
+        )
 
         # Generate designs for plotting
         @partial(jax.vmap, in_axes=(0, None, 0, 0))

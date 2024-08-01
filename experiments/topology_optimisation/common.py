@@ -18,7 +18,6 @@ import metatopia as mtp
 import numpy as np
 import pandas as pd
 from jaxtyping import PyTree
-from metatopia.filters import get_cone_filter, get_hoyer_filter
 from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
@@ -78,6 +77,7 @@ def get_loss_functions(
     outer_loss = inner_loss
 
     return inner_loss, outer_loss
+
 
 ###############################################################################
 # Data iterators
@@ -478,7 +478,7 @@ def run_meta_testing(
     )
 
     # Save the results to csv
-    results_path = Path(save_path) / "results"
+    results_path = Path(save_path) / cfg_eval.dataset.name / "results"
     results_path.mkdir(parents=True, exist_ok=True)
 
     df.to_csv(
@@ -521,7 +521,7 @@ def run_meta_testing(
     # ###########################################################################
 
     if plot_results:
-        figure_path = Path(save_path) / "figures"
+        figure_path = Path(save_path) / cfg_eval.dataset.name / "figures"
         figure_path.mkdir(parents=True, exist_ok=True)
 
         plot_meta_losses(

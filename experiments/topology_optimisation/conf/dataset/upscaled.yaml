@@ -1,3 +1,4 @@
+name: upscaled
 # Used at metatraining
 train_path: data/new/train
 validation_path: data/new/train

@@ -10,22 +10,8 @@ def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
     H = Ly / Ny
     W = Lx / Nx
 
-    print("H, W", H, W)
-
     # Element stiffness matrix (scaled)
     E, nu = young, poisson
-    # k = np.array(
-    #     [
-    #         1 / 2 - nu / 6,
-    #         1 / 8 + nu / 8,
-    #         -1 / 4 - nu / 12,
-    #         -1 / 8 + 3 * nu / 8,
-    #         -1 / 4 + nu / 12,
-    #         -1 / 8 - nu / 8,
-    #         nu / 6,
-    #         1 / 8 - 3 * nu / 8,
-    #     ]
-    # )
 
     k = np.array(
         [
@@ -39,9 +25,10 @@ def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
             36 * H * W * (0.125 - 0.375 * nu),
         ]
     )
+
     return (
         E
-        / (36 * H * W * (1 - nu**2))
+        / (36 * W * H* (1 - nu**2))
         * np.array(
             [
                 [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],

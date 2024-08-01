@@ -1,8 +1,13 @@
 import glob
 import os
+from typing import NamedTuple
 
+import jax.numpy as jnp
+import jax
 import matplotlib.pyplot as plt
 import numpy as np
+
+jax.config.update("jax_enable_x64", True)
 
 
 def scale_matrix(matrix, factor):
@@ -21,8 +26,8 @@ def scale_matrix(matrix, factor):
     return scaled_matrix
 
 
-directory = "experiments/topology_optimisation/data/new/test"
-target_directory = "experiments/topology_optimisation/data/new/test_upscaled"
+# directory = "experiments/topology_optimisation/data/new/test"
+directory = "experiments/topology_optimisation/data/new/test_upscaled"
 
 
 def process_sample(input):
@@ -40,19 +45,111 @@ def process_sample(input):
 
 
 # Get a list of all .npy files in the dataset
-force_files = glob.glob(os.path.join(directory, "*forces.npy"))
-normal_files = glob.glob(os.path.join(directory, "*normals.npy"))
-vf_files = glob.glob(os.path.join(directory, "*target_vf.npy"))
+force_files = sorted(glob.glob(os.path.join(directory, "*forces.npy")))
+normal_files = sorted(glob.glob(os.path.join(directory, "*normals.npy")))
+vf_files = sorted(glob.glob(os.path.join(directory, "*target_vf.npy")))
+strain_energy_files = sorted(
+    glob.glob(os.path.join(directory, "*strain_energy.npy"))
+)
+compliance_files = sorted(
+    glob.glob(os.path.join(directory, "*reference_compliance.npy"))
+)
+
+np.random.seed(0)
+Nx, Ny = 128, 128
+Lx, Ly = 64, 64
 
 
-for i, file in enumerate(vf_files):
-    # Load the .npz file
-    input = np.load(file)
-    name = file.split("/")[-1]
-    # scaled_input = process_sample(input)
-    np.save(os.path.join(target_directory, name), input)
+class TopOptConfig(NamedTuple):
+    Nx: int
+    Ny: int
+    Lx: float
+    Ly: float
+    young: float
+    poisson: float
+    young_min: float
+    penalty: float
+    r_min: float
 
-    print(i)
+
+to_cfg = TopOptConfig(
+    Nx=Nx,
+    Ny=Ny,
+    Lx=Lx,
+    Ly=Ly,
+    young=1.0,
+    poisson=0.3,
+    young_min=1e-9,
+    penalty=3.0,
+    r_min=2.0,
+)
+
+import metatopia as mtp
+
+solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
+
+
+def process_strain_energy(ce):
+    # Clip negative zero values
+    if np.min(ce) < 0:
+        print("Negative value found")
+        print(np.min(ce))
+    offset = 1e-4
+    ce += offset
+
+    ce = np.log(ce)
+    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
+    return ce
+
+
+for i, (
+    forces_f,
+    normals_f,
+    target_vf_f,
+    ref_compliance_f,
+    strain_energy_f,
+) in enumerate(
+    zip(
+        force_files,
+        normal_files,
+        vf_files,
+        compliance_files,
+        strain_energy_files,
+    )
+):
+    # Load the .npy files
+    force = np.load(forces_f)
+    normal = np.load(normals_f)
+    target_vf = np.load(target_vf_f)
+    ref_compliance = np.load(ref_compliance_f)
+
+    problem = {
+        "forces": force,
+        "normals": normal,
+        "target_vf": target_vf,
+    }
+
+    ref_design = jnp.ones(shape=(Nx, Ny)) * target_vf
+    init_compliance, ce = solver(ref_design, problem)
+
+    ce = process_strain_energy(ce)
+
+    compliance_name = ref_compliance_f.split("/")[-1]
+    strain_energy_name = strain_energy_f.split("/")[-1]
+
+    print("Proceesing file: ", i)
+
+    np.save(os.path.join(directory, compliance_name), init_compliance)
+    np.save(os.path.join(directory, strain_energy_name), ce)
+
+    # print(ref_design)
+    # # Load the .npz file
+    # input = np.load(file)
+    # name = force_file.split("/")[-1]
+
+    # np.save(os.path.join(directory, name), input)
+
+    # print(i)
 
 
 plt.show()

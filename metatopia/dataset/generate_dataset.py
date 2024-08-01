@@ -165,10 +165,8 @@ def random_problem(
 # Configuration
 # ----------------------------------------------------------
 np.random.seed(0)
-Nx, Ny = 64, 64
-Lx, Ly = 1.0, 1.0
-data_path = "dataset_big"
-os.makedirs(data_path, exist_ok=True)
+Nx, Ny = 128, 128
+Lx, Ly = 64, 64
 
 
 class TopOptConfig(NamedTuple):
@@ -196,20 +194,49 @@ to_cfg = TopOptConfig(
 )
 
 directory = "experiments/topology_optimisation/data/new/test"
+directory = "experiments/topology_optimisation/data/new/test_upscaled"
+
+def process_strain_energy(ce):
+    # Clip negative zero values
+    offset = 1e-6
+    ce += offset
+
+    ce = np.log(ce)
+    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
+    return ce
 
 from metatopia.dataset import get_iterator_fn
 
 iterator_fn = get_iterator_fn(directory, seed=0)
+
 iterator = iterator_fn(batch_size=1)
+negative_counter = 0
 
-problem = next(iterator)
+for i in range(1_000):
+    print(i)
+    problem = next(iterator)
+    domain_shape = (Ny, Nx)
+    ref_design = jnp.ones(domain_shape) * problem["target_vf"]
 
-print("Reference compliance:", problem["reference_compliance"])
-domain_shape = (Ny, Nx)
-ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+    solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
+    init_compliance, ce = solver(ref_design, problem)
 
-solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
-init_compliance, init_ce = solver(ref_design, problem)
+    if (ce < 0).any():
+        negative_counter +=1
+    # # Any negative values?
+    # print("Negative values in compliance:", )
+    # # Print the negative values
+    # print("Negative values in compliance:", ce[ce < 0])
+
+print(f"Negative values in compliance: {negative_counter}")
+
+import matplotlib.pyplot as plt
+fig, axs = plt.subplots(1, 2, figsize=(10, 5))
+axs[0].imshow(process_strain_energy(ce).reshape(Ny, Nx))
+axs[0].set_title("Strain energy upscaled")
+axs[1].imshow(problem["strain_energy"].reshape(Ny//2, Nx//2))
+axs[1].set_title("Strain energy original")
+plt.show()
 
 print("Initial compliance:", init_compliance)
 
@@ -220,10 +247,7 @@ print("Initial compliance:", init_compliance)
 # data = np.load("experiments/topology_optimisation/data/new/test/problem_000000.npz")
 
 
-# def process_strain_energy(ce):
-#     ce = np.log(ce)
-#     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
-#     return ce
+
 
 
 # def generate_dataset():

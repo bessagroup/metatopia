@@ -11,11 +11,11 @@ import metatopia.learners as mtpl
 import metatopia.utils as mtpu
 import optax
 from common import (
-    get_design_model,
     get_loss_functions,
     get_meta_train_iterator_fns,
     run_meta_testing,
 )
+from metatopia.models import get_design_parameterisation
 from omegaconf import DictConfig
 
 
@@ -78,12 +78,16 @@ def main(cfg: DictConfig) -> None:
     key = jr.PRNGKey(cfg.seed)
     model_key, learner_key = jr.split(key)
 
-    # Set up the design model
-    model = get_design_model(cfg, domain_shape, key=model_key)
+    # Set up the design parameterisation
+    model = mtp.models.get_model_by_name(cfg.base_model.name)(
+        key=model_key, **cfg.base_model.hyperparameters
+    )
+
+    design_parameterisation = get_design_parameterisation(cfg)
 
     # Set up the optimisers and loss functions
     inner_loss, outer_loss = get_loss_functions(
-        solver, coords, strain_energy_input=cfg.strain_energy_input
+        solver, coords, design_parameterisation, cfg.strain_energy_input
     )
 
     inner_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)

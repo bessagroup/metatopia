@@ -416,6 +416,8 @@ def plot_test_designs(
 
         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+        
+        base_Nx, base_Ny = 64, 64
 
         ax.scatter(
             force_indices[:, 0],
@@ -427,6 +429,7 @@ def plot_test_designs(
             clip_on=False,
         )
 
+        # [NOTE] The scaling solution here is bit hacky
         ax.quiver(
             force_indices[:, 0],
             force_indices[:, 1],
@@ -434,9 +437,9 @@ def plot_test_designs(
             Fy,
             angles="xy",
             scale_units="xy",
+            scale=0.15 * (base_Nx / Nx),
             color=colors[1],
             linewidths=0,
-            scale=0.15,
             width=0.010,
             zorder=2,
             clip_on=False,

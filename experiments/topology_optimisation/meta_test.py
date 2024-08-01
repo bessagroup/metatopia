@@ -15,11 +15,12 @@ from jaxtyping import PyTree
 from omegaconf import DictConfig, OmegaConf
 
 from common import (
-    get_design_model,
     get_loss_functions,
     run_meta_testing,
     TopOptResult,
 )
+
+from metatopia.models import get_design_parameterisation
 
 
 jax.config.update("jax_enable_x64", True)
@@ -75,20 +76,24 @@ def main(cfg_eval: DictConfig) -> None:
     )
 
     # Set up the solver and define loss functions
-    domain_shape = (cfg_train.top_opt.Ny, cfg_train.top_opt.Nx)
+    domain_shape = (cfg_eval.top_opt.Ny, cfg_eval.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg_train.top_opt)
+
+    solver = mtp.solver.setup_solver_cvxopt(cfg_eval.top_opt)
 
     # Create a random key for use in the script
     key = jr.PRNGKey(cfg_train.seed)
     model_key, learner_key = jr.split(key)
 
     # Set up the design model
-    model = get_design_model(cfg_train, domain_shape, key=model_key)
+    model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
+        key=model_key, **cfg_train.base_model.hyperparameters
+    )
 
+    design_parameterisation = get_design_parameterisation(cfg_eval)
     # Set up the optimisers and loss functions
     inner_loss, outer_loss = get_loss_functions(
-        solver, coords, strain_energy_input=cfg_train.strain_energy_input
+        solver, coords, design_parameterisation, cfg_train.strain_energy_input
     )
 
     inner_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)

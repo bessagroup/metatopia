@@ -7,5 +7,3 @@ hyperparameters:
   num_resnet_blocks: 2
   num_layers_per_block: 2
   outermost_linear: true
-  concatenate_context: false
-  embedding_dim: 0

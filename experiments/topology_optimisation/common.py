@@ -16,10 +16,10 @@ import jax.random as jr
 import jax.tree as jt
 import metatopia as mtp
 import numpy as np
-import optimistix
 import pandas as pd
 from jaxtyping import PyTree
 from metatopia.filters import get_cone_filter, get_hoyer_filter
+from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
     plot_compliance_comparison,
@@ -27,7 +27,6 @@ from metatopia.utils import (
     plot_performance_profiles,
     plot_test_designs,
 )
-from optimistix._misc import cauchy_termination
 
 
 jax.config.update("jax_enable_x64", True)
@@ -51,11 +50,13 @@ class TopOptResult(eqx.Module):
 # Loss functions
 ###############################################################################
 def get_loss_functions(
-    solver: Any, coords: jax.Array, strain_energy_input: bool = False
+    solver: Any,
+    coords: jax.Array,
+    design_parameterisation: Callable,
+    strain_energy_input: bool,
 ) -> Tuple[Callable, Callable]:
 
     def inner_loss(params: PyTree, static: PyTree, sample: PyTree):
-        design_model = eqx.combine(params, static)
 
         if strain_energy_input:
             e = sample["strain_energy"].reshape(-1, 1)
@@ -63,9 +64,10 @@ def get_loss_functions(
         else:
             input = coords
 
-        rho = design_model(input, sample)
-        compliance = solver(rho, sample)
+        rho = design_parameterisation(input, sample, params, static)
 
+        # Solve FE for compliance
+        compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
         volume = jnp.mean(rho)
 
@@ -76,37 +78,6 @@ def get_loss_functions(
     outer_loss = inner_loss
 
     return inner_loss, outer_loss
-
-
-###############################################################################
-# Design model definition
-###############################################################################
-def get_design_model(
-    cfg_train,
-    domain_shape: Tuple[int, int],
-    *,
-    key: jr.PRNGKey,
-):
-
-    base_model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
-        key=key, **cfg_train.base_model.hyperparameters
-    )
-
-    # Which order would make the most sense?
-    filters = [
-        get_cone_filter(domain_shape, r_min=cfg_train.top_opt.r_min),
-        get_hoyer_filter(),
-    ]
-
-    design_model = mtp.models.DesignModel(
-        base_model=base_model,
-        domain_shape=domain_shape,
-        filters=filters,
-        boost_factor=10.0,
-    )
-
-    return design_model
-
 
 ###############################################################################
 # Data iterators
@@ -272,10 +243,8 @@ def initalise_standard_models(n_inits, cfg_train, learner):
     params_std_list = []
 
     for i in range(n_inits):
-        model_std = get_design_model(
-            cfg_train,
-            domain_shape=(cfg_train.top_opt.Ny, cfg_train.top_opt.Nx),
-            key=keys[i],
+        model_std = mtp.models.get_model_by_name(cfg_train.base_model.name)(
+            key=keys[i], **cfg_train.base_model.hyperparameters
         )
 
         params_std, _ = eqx.partition(model_std, learner.shared_filter)
@@ -285,9 +254,15 @@ def initalise_standard_models(n_inits, cfg_train, learner):
 
 
 def log_meta_testing_info(cfg_eval, cfg_train, meta_test_size):
-    msg = f"Meta-testing on {meta_test_size} tasks for {cfg_eval.meta_test_steps} inner steps."
+    msg = (
+        f"Meta-testing on {meta_test_size} tasks "
+        f"for {cfg_eval.meta_test_steps} inner steps."
+    )
     if cfg_train:
-        msg += f" Original training used {cfg_train.meta_learner.inner_steps} inner steps."
+        msg += (
+            f" Original training used {cfg_train.meta_learner.inner_steps}"
+            " inner steps."
+        )
     mtp.logger.info(msg)
 
 
@@ -553,17 +528,18 @@ def run_meta_testing(
             meta_losses, save_path=figure_path, save_name="meta_losses"
         )
 
+        design_parameterisation = get_design_parameterisation(cfg_eval)
+
         # Generate designs for plotting
         @partial(jax.vmap, in_axes=(0, None, 0))
         def multi_generate_design(params, static, sample):
-            model = eqx.combine(params, static)
             if cfg_train.strain_energy_input:
                 e = sample["strain_energy"].reshape(-1, 1)
                 input = jnp.concatenate([coords, e], axis=1)
             else:
                 input = coords
 
-            return model(input, sample)
+            return design_parameterisation(input, sample, params, static)
 
         design_meta = multi_generate_design(
             adapted_state_meta.params,

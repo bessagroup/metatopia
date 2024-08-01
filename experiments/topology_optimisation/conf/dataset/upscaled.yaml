@@ -1,0 +1,10 @@
+# Used at metatraining
+train_path: data/new/train
+validation_path: data/new/train
+
+# Only different test
+test_path: data/new/test_upscaled
+
+# Random seeds used  to shuffle the datasets
+meta_train_seed: 1
+meta_test_seed: 2

@@ -1,0 +1,8 @@
+name: siren # this name is used to select the base model
+hyperparameters:
+  in_features: 3
+  hidden_features: 256
+  hidden_layers: 4
+  out_features: 1
+  omega_0: 60.0
+  outermost_linear: true

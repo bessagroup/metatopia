@@ -5,29 +5,30 @@ import jax.numpy as jnp
 import numpy as np
 from omegaconf import DictConfig
 
-from functools import lru_cache
 
+def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
+    H = Ly / Ny
+    W = Lx / Nx
 
-def get_stiffness_matrix(young, poisson):
-    # Assumes unit width and unit height!!!!!!
-
-    # Element stiffness matrix
+    # Element stiffness matrix (scaled)
     E, nu = young, poisson
+
     k = np.array(
         [
-            1 / 2 - nu / 6,
-            1 / 8 + nu / 8,
-            -1 / 4 - nu / 12,
-            -1 / 8 + 3 * nu / 8,
-            -1 / 4 + nu / 12,
-            -1 / 8 - nu / 8,
-            nu / 6,
-            1 / 8 - 3 * nu / 8,
+            12 * H**2 - 6 * W**2 * nu + 6 * W**2,
+            4.5 * H * W * (1 + nu),
+            -12 * H**2 - 3 * W**2 * nu + 3 * W**2,
+            36 * H * W * (-0.125 + 0.375 * nu),
+            -6 * H**2 + 3 * W**2 * nu - 3 * W**2,
+            -4.5 * H * W * (1 + nu),
+            6 * H**2 + 6 * W**2 * nu - 6 * W**2,
+            36 * H * W * (0.125 - 0.375 * nu),
         ]
     )
+
     return (
         E
-        / (1 - nu**2)
+        / (36 * W * H* (1 - nu**2))
         * np.array(
             [
                 [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
@@ -156,7 +157,9 @@ def compliance(x_phys, u, ke):
 
 def setup_solver_cvxopt(cfg: DictConfig):
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(cfg.young, cfg.poisson)
+    ke = get_stiffness_matrix(
+        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
+    )
 
     def compliance_fn_cvxopt(x, normals, forces):
         x = np.asarray(x)
@@ -252,7 +255,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(cfg.young, cfg.poisson)
+    ke = get_stiffness_matrix(
+        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
+    )
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
@@ -279,7 +284,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     def compliance_fn(x, problem):
         def _compliance_fn_host(x, normals, forces, vf):
             try:
-                result = compliance_fn_elementwise(x, normals, forces, vf)
+                result = compliance_fn_elementwise(x, normals, forces)
             except ArithmeticError:
                 result = np.zeros_like(x)
                 print(

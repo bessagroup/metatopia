@@ -1,17 +1,6 @@
-# from .models import (
-#     DesignModel,
-#     get_simple_mlp_model,
-#     get_siren_model,
-#     get_siren_residual_model,
-#     HyperMLP,
-#     MLPContext,
-#     Siren,
-#     SirenResidual,
-# )
-
 from .context_mlp import ContextMLP
-from .design_model import DesignModel
 from .hypernet import get_hypernet_model, HyperMLP
+from .parameterisation import get_design_parameterisation
 from .siren import (
     get_siren_model,
     get_siren_residual_model,
@@ -25,7 +14,7 @@ __all__ = [
     "get_siren_model",
     "get_siren_residual_model",
     "get_hypernet_model",
-    "DesignModel",
+    "get_design_parameterisation",
     "ContextMLP",
     "Siren",
     "SirenResidual",

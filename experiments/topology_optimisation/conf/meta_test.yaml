@@ -1,16 +1,16 @@
 # @package _global_
 defaults:
-- dataset: new
+- dataset: upscaled
+- top_opt: ${dataset}
 - _self_
 
-load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/30-07_20-18
-
+load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/01-08_10-52
 dataset:
   meta_test_seed: 0
 
-meta_test_steps: 5
-meta_test_size: 5 # if None, use all files in the test dataset
-meta_test_batch_size: 3
+meta_test_steps: 1
+meta_test_size: 1 # if None, use all files in the test dataset
+meta_test_batch_size: 1
 
 convergence_tol: 1e-5
 n_inits: 1

@@ -9,27 +9,24 @@ from typing import Any, Callable, Dict, List, Tuple
 
 import equinox as eqx
 import equinox.internal as eqxi
+import hydra
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import jax.tree as jt
 import metatopia as mtp
 import numpy as np
-import optimistix
 import pandas as pd
 from jaxtyping import PyTree
-from metatopia.filters import (
-    get_cone_filter,
-    get_hoyer_filter,
-    get_xu_volume_preserving_filter,
-)
+from metatopia.filters import get_cone_filter, get_hoyer_filter
+from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
     plot_compliance_comparison,
     plot_meta_losses,
+    plot_performance_profiles,
     plot_test_designs,
 )
-from optimistix._misc import cauchy_termination
 
 
 jax.config.update("jax_enable_x64", True)
@@ -53,13 +50,13 @@ class TopOptResult(eqx.Module):
 # Loss functions
 ###############################################################################
 def get_loss_functions(
-    solver: Any, coords: jax.Array, strain_energy_input: bool = False
+    solver: Any,
+    coords: jax.Array,
+    design_parameterisation: Callable,
+    strain_energy_input: bool,
 ) -> Tuple[Callable, Callable]:
 
-    def inner_loss(
-        params: PyTree, static: PyTree, sample: PyTree, hyperparams
-    ):
-        design_model = eqx.combine(params, static)
+    def inner_loss(params: PyTree, static: PyTree, sample: PyTree):
 
         if strain_energy_input:
             e = sample["strain_energy"].reshape(-1, 1)
@@ -67,58 +64,20 @@ def get_loss_functions(
         else:
             input = coords
 
-        rho = design_model(input, sample, hyperparams)
-        compliance = solver(rho, sample)
+        rho = design_parameterisation(input, sample, params, static)
 
+        # Solve FE for compliance
+        compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
         volume = jnp.mean(rho)
 
         results = TopOptResult(compliance=compliance, volume=volume)
 
-        # Update the hyperparameters
-        new_beta = jnp.minimum(hyperparams.beta * 1.02, 75.0)
-        new_hyperparams = eqx.tree_at(lambda x: x.beta, hyperparams, new_beta)
-
-        ######
-        aux = (results, new_hyperparams)
-
-        return loss, aux
+        return loss, results
 
     outer_loss = inner_loss
 
     return inner_loss, outer_loss
-
-
-###############################################################################
-# Design model definition
-###############################################################################
-def get_design_model(
-    cfg_train,
-    domain_shape: Tuple[int, int],
-    *,
-    key: jr.PRNGKey,
-):
-
-    base_model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
-        key=key, **cfg_train.base_model.hyperparameters
-    )
-
-    # Which order would make the most sense?
-    filters = [
-        get_cone_filter(domain_shape, r_min=cfg_train.top_opt.r_min),
-        get_hoyer_filter(),
-        get_xu_volume_preserving_filter(),
-    ]
-
-    design_model = mtp.models.DesignModel(
-        base_model=base_model,
-        domain_shape=domain_shape,
-        filters=filters,
-        boost_factor=10.0,
-    )
-
-    return design_model
-
 
 ###############################################################################
 # Data iterators
@@ -157,14 +116,8 @@ class _OptState(eqx.Module):
     """
 
     params: PyTree
-    hyperparams: PyTree
     opt_state: PyTree
     step: int
-
-
-class Hyperparams(eqx.Module):
-    eta: jnp.ndarray
-    beta: jnp.ndarray
 
 
 @eqx.filter_jit
@@ -173,7 +126,6 @@ def adapt_until_convergence(
     params: PyTree,
     static: PyTree,
     batch: Any,
-    hyperparams: PyTree,
     steps: int,
     tol: float,
 ) -> Tuple[PyTree, jax.Array, PyTree]:
@@ -182,7 +134,6 @@ def adapt_until_convergence(
         params: PyTree,
         static: PyTree,
         sample: Any,
-        hyperparams: PyTree,
         max_steps: int,
     ):
         """
@@ -191,11 +142,9 @@ def adapt_until_convergence(
 
         def step(state: _OptState):
             """Single inner loop step"""
-            (loss, aux), grads = jax.value_and_grad(
+            (loss, metrics), grads = jax.value_and_grad(
                 learner.inner_loss_fn, has_aux=True
-            )(state.params, static, sample, state.hyperparams)
-
-            metrics, hyperparams = aux
+            )(state.params, static, sample)
 
             updates, opt_state = learner.inner_opt.update(
                 grads, state.opt_state
@@ -206,27 +155,18 @@ def adapt_until_convergence(
                 params=params,
                 opt_state=opt_state,
                 step=state.step + 1,
-                hyperparams=hyperparams,
             )
 
             return new_state, loss, metrics
 
-        def terminate_fn(loss, loss_prev, params, params_prev):
+        def terminate_fn(loss, loss_prev):
             """
             Termination condition. For now, just checks if the loss
             has stabilised.
             """
-            terminate = cauchy_termination(
-                atol=tol,
-                rtol=tol,
-                norm=optimistix.max_norm,
-                y=loss,
-                y_diff=(loss - loss_prev),
-                f=params,
-                f_diff=jt.map(jnp.subtract, params, params_prev),
-            )
-
-            return terminate
+            # Terminate if the loss has stabilised
+            scale = tol * (1 + jnp.abs(loss))
+            return jnp.abs(loss - loss_prev) / scale < 1.0
 
         def scan_fn(carry, _):
             state_prev, loss_prev, metrics, terminate = carry
@@ -241,16 +181,12 @@ def adapt_until_convergence(
             )
 
             # Check if we should terminate
-            terminate = terminate_fn(
-                loss, loss_prev, state.params, state_prev.params
-            )
+            terminate = terminate_fn(loss, loss_prev)
 
             return (state, loss, metrics, terminate), (loss, metrics)
 
         opt_state = learner.inner_opt.init(params)
-        init_state = _OptState(
-            params=params, opt_state=opt_state, step=0, hyperparams=hyperparams
-        )
+        init_state = _OptState(params=params, opt_state=opt_state, step=0)
 
         init_metrics = TopOptResult(compliance=0.0, volume=0.0)
 
@@ -261,14 +197,9 @@ def adapt_until_convergence(
             kind="lax",
         )
 
-        hyperparams = adapted_state.hyperparams
-
-        final_loss, final_aux = learner.inner_loss_fn(
-            adapted_state.params, static, sample, hyperparams
+        final_loss, final_metrics = learner.inner_loss_fn(
+            adapted_state.params, static, sample
         )
-
-        final_metrics, final_hyperparams = final_aux
-        # print(jax.debug.print("FINAL HYPERPARAMS {x}", x=final_hyperparams))
 
         # Calculate the final loss and metrics.
         inner_losses = append_final_results(inner_losses, final_loss)
@@ -288,9 +219,9 @@ def adapt_until_convergence(
         (inner_losses, outer_losses),
         (inner_metrics, outer_metrics),
     ) = eqx.filter_vmap(
-        _adapt_until_convergence, in_axes=(None, None, 0, None, None)
+        _adapt_until_convergence, in_axes=(None, None, 0, None)
     )(
-        params, static, batch, hyperparams, steps
+        params, static, batch, steps
     )
 
     return (
@@ -312,10 +243,8 @@ def initalise_standard_models(n_inits, cfg_train, learner):
     params_std_list = []
 
     for i in range(n_inits):
-        model_std = get_design_model(
-            cfg_train,
-            domain_shape=(cfg_train.top_opt.Ny, cfg_train.top_opt.Nx),
-            key=keys[i],
+        model_std = mtp.models.get_model_by_name(cfg_train.base_model.name)(
+            key=keys[i], **cfg_train.base_model.hyperparameters
         )
 
         params_std, _ = eqx.partition(model_std, learner.shared_filter)
@@ -325,9 +254,15 @@ def initalise_standard_models(n_inits, cfg_train, learner):
 
 
 def log_meta_testing_info(cfg_eval, cfg_train, meta_test_size):
-    msg = f"Meta-testing on {meta_test_size} tasks for {cfg_eval.meta_test_steps} inner steps."
+    msg = (
+        f"Meta-testing on {meta_test_size} tasks "
+        f"for {cfg_eval.meta_test_steps} inner steps."
+    )
     if cfg_train:
-        msg += f" Original training used {cfg_train.meta_learner.inner_steps} inner steps."
+        msg += (
+            f" Original training used {cfg_train.meta_learner.inner_steps}"
+            " inner steps."
+        )
     mtp.logger.info(msg)
 
 
@@ -420,10 +355,9 @@ def run_meta_testing(
     learned_model,
     meta_losses,
     cfg_eval,
+    cfg_train,
     coords: jax.Array,
     plot_results: bool = True,
-    strain_energy_input: bool = False,
-    cfg_train=None,
 ):
     """
     This function is used both to run meta-testing after training and
@@ -440,9 +374,6 @@ def run_meta_testing(
         cfg_eval.meta_test_size
         or len(meta_test_iterator) * meta_test_batch_size
     )
-
-    # Initial hyperparameters
-    init_hyperparams = Hyperparams(beta=jnp.array(1.0), eta=jnp.array(0.5))
 
     # Load the learned model
     params_meta, static = eqx.partition(learned_model, learner.shared_filter)
@@ -474,7 +405,6 @@ def run_meta_testing(
             "steps": cfg_eval.meta_test_steps,
             "learner": learner,
             "batch": meta_test_batch,
-            "hyperparams": init_hyperparams,
         }
 
         results = process_meta_test_batch(
@@ -496,17 +426,17 @@ def run_meta_testing(
     best_init_idx = int(best_init_key.split("_")[-1])
 
     # Add a column with improvement
-    df["loss_improvement"] = (
+    df["improvement"] = (
         100 * (df[best_init_key] - df["loss_meta"]) / df[best_init_key]
     )
 
     # Find indices of best, worst, and median performers
-    best_performer_idx = df["loss_improvement"].idxmax()
-    worst_performer_idx = df["loss_improvement"].idxmin()
+    best_performer_idx = df["improvement"].idxmax()
+    worst_performer_idx = df["improvement"].idxmin()
 
-    median_performer_value = df["loss_improvement"].median()
+    median_performer_value = df["improvement"].median()
     median_performer_idx = (
-        (df["loss_improvement"] - median_performer_value).abs().idxmin()
+        (df["improvement"] - median_performer_value).abs().idxmin()
     )
 
     selected_indices = [
@@ -541,9 +471,16 @@ def run_meta_testing(
     # Stack the selected samples
     selected_batch = mtp.utils.tree_stack(ordered_samples)
 
+    save_path = (
+        cfg_eval.load_checkpoint
+        if cfg_eval.load_checkpoint
+        else hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+    )
+
     # Save the results to csv
-    results_path = Path(cfg_eval.load_checkpoint) / "results"
+    results_path = Path(save_path) / "results"
     results_path.mkdir(parents=True, exist_ok=True)
+
     df.to_csv(
         results_path
         / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv",
@@ -551,7 +488,9 @@ def run_meta_testing(
     )
 
     mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
-    mtp.logger.info(f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}")
+    mtp.logger.info(
+        f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}"
+    )
 
     # Common keywords
     common_kwds = {
@@ -559,7 +498,6 @@ def run_meta_testing(
         "steps": cfg_eval.meta_test_steps,
         "learner": learner,
         "batch": selected_batch,
-        "hyperparams": init_hyperparams,
     }
 
     (
@@ -580,58 +518,39 @@ def run_meta_testing(
         **common_kwds,
     )
 
-    adapted_state_std_list = []
-    metrics_inner_std_list = []
-    metrics_outer_std_list = []
-
-    for idx in range(n_inits):
-        (
-            (adapted_state_std, static),
-            (_, losses_meta),
-            (metrics_inner_std, metrics_outer_std),
-        ) = adapt_until_convergence(
-            params=params_std_list[idx],
-            static=static,
-            **common_kwds,
-        )
-        adapted_state_std_list.append(adapted_state_std)
-        metrics_inner_std_list.append(metrics_inner_std)
-        metrics_outer_std_list.append(metrics_outer_std)
-
     # ###########################################################################
 
     if plot_results:
-        save_path = Path(cfg_eval.load_checkpoint) / "figures"
-        save_path.mkdir(parents=True, exist_ok=True)
+        figure_path = Path(save_path) / "figures"
+        figure_path.mkdir(parents=True, exist_ok=True)
 
         plot_meta_losses(
-            meta_losses, save_path=save_path, save_name="meta_losses"
+            meta_losses, save_path=figure_path, save_name="meta_losses"
         )
 
+        design_parameterisation = get_design_parameterisation(cfg_eval)
+
         # Generate designs for plotting
-        @partial(jax.vmap, in_axes=(0, None, 0, 0))
-        def multi_generate_design(params, static, sample, hyperparams):
-            model = eqx.combine(params, static)
-            if strain_energy_input:
+        @partial(jax.vmap, in_axes=(0, None, 0))
+        def multi_generate_design(params, static, sample):
+            if cfg_train.strain_energy_input:
                 e = sample["strain_energy"].reshape(-1, 1)
                 input = jnp.concatenate([coords, e], axis=1)
             else:
                 input = coords
 
-            return model(input, sample, hyperparams)
+            return design_parameterisation(input, sample, params, static)
 
         design_meta = multi_generate_design(
             adapted_state_meta.params,
             static,
             selected_batch,
-            adapted_state_meta.hyperparams,
         )
 
         design_standard_best = multi_generate_design(
             adapted_state_std_best.params,
             static,
             selected_batch,
-            adapted_state_std_best.hyperparams,
         )
 
         plot_test_designs(
@@ -641,18 +560,24 @@ def run_meta_testing(
             metrics_outer_meta,
             selected_batch,
             labels=["Best", "Worst", "Typical"],
-            save_path=save_path,
-            save_name=f"test_designs_{cfg_eval.meta_test_steps}_seed_{cfg_eval.dataset.meta_test_seed}",
+            save_path=figure_path,
+            save_name=f"test_designs_{cfg_eval.meta_test_steps}_steps",
         )
 
         plot_compliance_comparison(
-            metrics_inner_std_list,
+            metrics_inner_std_best,
             metrics_inner_meta,
-            adapted_state_std_list,
+            adapted_state_std_best,
             adapted_state_meta,
             labels=["Best", "Worst", "Typical"],
-            save_path=save_path,
-            save_name=f"adaptation_{cfg_eval.meta_test_steps}_seed_{cfg_eval.dataset.meta_test_seed}",
+            save_path=figure_path,
+            save_name=f"adaptation_{cfg_eval.meta_test_steps}_steps",
+        )
+
+        plot_performance_profiles(
+            df,
+            save_path=figure_path,
+            save_name=f"performance_profiles_{cfg_eval.meta_test_steps}_steps",
         )
 
     return None

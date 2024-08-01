@@ -59,7 +59,7 @@ class Siren(eqx.Module):
         outermost_linear: bool = False,
         omega_0: float = 30.0,
         concatenate_context: bool = False,
-        embedding_dim: int | None = None,
+        embedding_dim: int = 0,
         *,
         key: jr.PRNGKey
     ):

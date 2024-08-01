@@ -10,13 +10,13 @@ import metatopia as mtp
 import metatopia.learners as mtpl
 import metatopia.utils as mtpu
 import optax
-from omegaconf import DictConfig
-from utils import (
-    get_design_model,
+from common import (
     get_loss_functions,
     get_meta_train_iterator_fns,
     run_meta_testing,
 )
+from metatopia.models import get_design_parameterisation
+from omegaconf import DictConfig
 
 
 jax.config.update("jax_enable_x64", True)
@@ -25,7 +25,7 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Traning loop
 ###############################################################################
-def run_meta_training(learner, cfg, init_hyperparams=None):
+def run_meta_training(learner, cfg):
     train_iterator_fn, validation_iterator_fn = get_meta_train_iterator_fns(
         cfg
     )
@@ -35,7 +35,6 @@ def run_meta_training(learner, cfg, init_hyperparams=None):
         learner=learner,
         train_iterator_fn=train_iterator_fn,
         validation_iterator_fn=validation_iterator_fn,
-        init_hyperparams=init_hyperparams,
     )
 
     return learner, learned_model, metrics, meta_losses
@@ -66,14 +65,6 @@ def serialise(learner, init_model, learned_model, metrics, meta_losses):
 
 
 ###############################################################################
-# Simple container for Hyperparams
-###############################################################################
-class Hyperparams(eqx.Module):
-    eta: jnp.ndarray
-    beta: jnp.ndarray
-
-
-###############################################################################
 # Main
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="meta_train")
@@ -87,12 +78,16 @@ def main(cfg: DictConfig) -> None:
     key = jr.PRNGKey(cfg.seed)
     model_key, learner_key = jr.split(key)
 
-    # Set up the design model
-    model = get_design_model(cfg, domain_shape, key=model_key)
+    # Set up the design parameterisation
+    model = mtp.models.get_model_by_name(cfg.base_model.name)(
+        key=model_key, **cfg.base_model.hyperparameters
+    )
+
+    design_parameterisation = get_design_parameterisation(cfg)
 
     # Set up the optimisers and loss functions
     inner_loss, outer_loss = get_loss_functions(
-        solver, coords, strain_energy_input=cfg.strain_energy_input
+        solver, coords, design_parameterisation, cfg.strain_energy_input
     )
 
     inner_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)
@@ -123,15 +118,10 @@ def main(cfg: DictConfig) -> None:
 
     t0 = time.time()
 
-    init_hyperparams = Hyperparams(
-        eta=jnp.array(0.5),
-        beta=jnp.array(1.0),
+    learner, learned_model, metrics, meta_losses = run_meta_training(
+        learner, cfg
     )
 
-    learner, learned_model, metrics, meta_losses = run_meta_training(
-        learner, cfg, init_hyperparams
-    )
-    
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
@@ -144,6 +134,23 @@ def main(cfg: DictConfig) -> None:
         metrics=metrics,
         meta_losses=meta_losses,
     )
+
+    # Run the meta-testing
+    t0 = time.time()
+
+    run_meta_testing(
+        learner=learner,
+        learned_model=learned_model,
+        meta_losses=meta_losses,
+        cfg_eval=cfg,
+        cfg_train=cfg,
+        coords=coords,
+        plot_results=True,
+    )
+
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

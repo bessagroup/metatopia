@@ -66,7 +66,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         params: PyTree,
         static: PyTree,
         batch: Any,
-        hyperparams: PyTree,
         steps: int,
         first_order: bool = False,
         use_grad_checkpointing: bool = False,
@@ -80,7 +79,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             params: PyTree,
             static: PyTree,
             sample: Any,
-            hyperparams: PyTree,
             steps: int,
         ):
             """
@@ -88,12 +86,10 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             """
 
             def scan_fn(carry, _):
-                params, opt_state, hyperparams = carry
-                (loss, aux), grads = jax.value_and_grad(
+                params, opt_state = carry
+                (loss, metrics), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
-                )(params, static, sample, hyperparams)
-
-                metrics, hyperparams = aux
+                )(params, static, sample)
 
                 if first_order:
                     # Used for first-order MAML
@@ -102,36 +98,33 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
 
-                return (params, opt_state, hyperparams), (loss, metrics)
+                return (params, opt_state), (loss, metrics)
 
             opt_state = self.inner_opt.init(params)
 
-            (adapted_params, _, adapted_hyperparams), (
+            (adapted_params, _), (
                 inner_losses,
                 metrics,
             ) = eqxi.scan(
                 scan_fn,
-                (params, opt_state, hyperparams),
+                (params, opt_state),
                 jnp.arange(steps),
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
 
-            final_loss, final_aux = self.inner_loss_fn(
-                adapted_params, static, sample, adapted_hyperparams
-            )
-
-            final_metrics, _ = final_aux
+            final_loss, final_metrics = self.inner_loss_fn(
+                adapted_params, static, sample)
 
             # Calculate the final loss and metrics.
             inner_losses = append_final_results(inner_losses, final_loss)
             metrics = append_final_results(metrics, final_metrics)
 
-            return adapted_params, inner_losses, metrics, adapted_hyperparams
+            return adapted_params, inner_losses, metrics
 
         # vmap only over the batch dimension
-        adapted_params, inner_losses, metrics, adapted_hyperparams = (
-            eqx.filter_vmap(_adapt, in_axes=(None, None, 0, None, None))(
-                params, static, batch, hyperparams, steps
+        adapted_params, inner_losses, metrics = (
+            eqx.filter_vmap(_adapt, in_axes=(None, None, 0, None))(
+                params, static, batch, steps
             )
         )
 
@@ -139,7 +132,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             (adapted_params, static),
             inner_losses,
             metrics,
-            adapted_hyperparams,
         )
 
     def adapt_and_evaluate(
@@ -148,7 +140,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         static,
         adapt_batch,
         evaluate_batch,
-        hyperparams,
         steps,
     ):
         model = eqx.combine(params, static)
@@ -158,18 +149,16 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             (adapted_params, adapted_static),
             inner_losses,
             inner_metrics,
-            adapted_hyperparams,
-        ) = self.adapt(c_params, c_static, adapt_batch, hyperparams, steps)
+        ) = self.adapt(c_params, c_static, adapt_batch, steps)
 
         outer_losses, outer_metrics = eqx.filter_vmap(
-            self.outer_loss_fn, in_axes=(0, None, 0, 0)
-        )(adapted_params, adapted_static, evaluate_batch, adapted_hyperparams)
+            self.outer_loss_fn, in_axes=(0, None, 0)
+        )(adapted_params, adapted_static, evaluate_batch)
 
         return (
             (adapted_params, adapted_static),
             (inner_losses, outer_losses),
             (inner_metrics, outer_metrics),
-            adapted_hyperparams,
         )
 
     @abstractmethod
@@ -178,7 +167,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         state: AbstractMetaLearnerState,
         train_batch: Any,
         validation_batch: Any,
-        init_hyperparams: Callable,
     ):
         """
         Returns an updated meta learner state given the meta-batch.
@@ -189,8 +177,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 def learn(
     learner: AbstractMetaLearner,
     train_iterator_fn: Callable,
-    validation_iterator_fn: Callable,
-    init_hyperparams: Callable,
+    validation_iterator_fn: Callable
 ):
 
     batch_size = learner.cfg.batch_size
@@ -214,7 +201,7 @@ def learn(
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
         state, meta_loss, metrics = update(
-            state, train_batch, validation_batch, init_hyperparams
+            state, train_batch, validation_batch,
         )
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:

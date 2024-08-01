@@ -1,9 +1,9 @@
 # @package _global_
 
 defaults:
-- top_opt: default
 - hydra: default
-- dataset: new
+- dataset: default
+- top_opt: ${dataset}
 - base_model: residual_siren_conditioned
 - meta_learner: reptile
 - _self_

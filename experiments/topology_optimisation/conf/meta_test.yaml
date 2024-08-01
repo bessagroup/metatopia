@@ -1,10 +1,10 @@
 # @package _global_
 defaults:
 - dataset: upscaled
-- top_opt: upscaled
+- top_opt: ${dataset}
 - _self_
 
-load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/01-08_09-28
+load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/01-08_10-52
 dataset:
   meta_test_seed: 0
 

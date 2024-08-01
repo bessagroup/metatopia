@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-- dataset: upscaled
+- dataset: default
 - top_opt: ${dataset}
 - _self_
 

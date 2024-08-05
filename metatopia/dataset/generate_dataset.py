@@ -193,14 +193,10 @@ to_cfg = TopOptConfig(
     r_min=2.0,
 )
 
-directory = "experiments/topology_optimisation/data/new/test"
-directory = "experiments/topology_optimisation/data/new/test_upscaled"
+directory = "experiments/topology_optimisation/data/default/test"
+directory = "experiments/topology_optimisation/data/default/test_upscaled"
 
 def process_strain_energy(ce):
-    # Clip negative zero values
-    offset = 1e-6
-    ce += offset
-
     ce = np.log(ce)
     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
     return ce
@@ -212,30 +208,32 @@ iterator_fn = get_iterator_fn(directory, seed=0)
 iterator = iterator_fn(batch_size=1)
 negative_counter = 0
 
-for i in range(1_000):
-    print(i)
-    problem = next(iterator)
+for i, problem in enumerate(iterator):
     domain_shape = (Ny, Nx)
     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
 
     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
     init_compliance, ce = solver(ref_design, problem)
+    is_negative = ce.min() < 0.0 and abs(ce.min()) > 1e-6
+    if is_negative:
+        print(f"Negative compliance: {ce.min()} in sample {i}")
+        print(f"Volume fraction: {problem['target_vf']}")
+        negative_counter += 1
 
-    if (ce < 0).any():
-        negative_counter +=1
-    # # Any negative values?
-    # print("Negative values in compliance:", )
-    # # Print the negative values
-    # print("Negative values in compliance:", ce[ce < 0])
 
 print(f"Negative values in compliance: {negative_counter}")
 
 import matplotlib.pyplot as plt
+
+
 fig, axs = plt.subplots(1, 2, figsize=(10, 5))
-axs[0].imshow(process_strain_energy(ce).reshape(Ny, Nx))
+axs[0].imshow(ce.reshape(Ny, Nx))
 axs[0].set_title("Strain energy upscaled")
-axs[1].imshow(problem["strain_energy"].reshape(Ny//2, Nx//2))
+axs[0].scatter(np.where(ce < 0)[1], np.where(ce < 0)[0], c="r", s=10)
+axs[1].imshow(problem["strain_energy"].reshape(Ny, Nx))
 axs[1].set_title("Strain energy original")
+# Show where the negative values are
+
 plt.show()
 
 print("Initial compliance:", init_compliance)
@@ -359,4 +357,3 @@ print("Initial compliance:", init_compliance)
 
 # print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
 # print(f"Skipped {skipped_problems} problems.")
-

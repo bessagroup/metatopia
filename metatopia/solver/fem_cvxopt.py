@@ -101,7 +101,7 @@ def _get_dof_indices(freedofs, fixdofs, k_xlist, k_ylist):
 
 
 def displace_cvxopt(
-    x_phys, ke, forces, freedofs, fixdofs, *, penalty=3, E_min=1e-9, E_0=1
+    x_phys, ke, forces, freedofs, fixdofs, *, penalty=3, E_min=1e-9, E_0=1.0
 ):
     # Displaces the load x using finite element techniques. The spsolve here
     # occupies the majority of this entire simulation's runtime.
@@ -255,9 +255,8 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+    ke = get_stiffness_matrix(cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx,
+                              cfg.Ny)
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
@@ -277,11 +276,11 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             E_min=cfg.young_min,
             E_0=cfg.young,
         )
-
         ce = compliance(x, u, ke)
         return ce
 
     def compliance_fn(x, problem):
+
         def _compliance_fn_host(x, normals, forces, vf):
             try:
                 result = compliance_fn_elementwise(x, normals, forces)
@@ -294,8 +293,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             return result
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
-            jnp.broadcast_shapes(x.shape), x.dtype
-        )
+            jnp.broadcast_shapes(x.shape), x.dtype)
 
         return jax.pure_callback(
             _compliance_fn_host,
@@ -313,7 +311,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
+    simp = lambda x: E_min + x**(p) * (E_0 - E_min)
 
     def compliance_loss_elementwise(x, problem):
         ce = compliance_fn(x, problem)

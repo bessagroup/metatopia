@@ -11,7 +11,7 @@ import metatopia as mtp
 import nlopt
 import numpy as np
 import pandas as pd
-from common import get_design_parameterisation
+from common import get_design_parameterisation, get_meta_test_iterator
 from metatopia.dataset import get_iterator_fn
 from metatopia.filters import get_cone_filter
 from metatopia.utils import get_grid_coords
@@ -21,121 +21,12 @@ from omegaconf import DictConfig, OmegaConf
 jax.config.update("jax_enable_x64", True)
 
 
-MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
-
-FIGWIDTH_2 = 183 * MM
-FIGWIDTH_1 = 89 * MM
-
-SMALL_FIGURE = (FIGWIDTH_1, FIGWIDTH_1)
-
-
-def plot_test_design(design, problem):
-    fig, ax = plt.subplots(1, 1, figsize=SMALL_FIGURE)
-
-    design = design.squeeze()
-
-    Ny, Nx = design.shape
-    x = np.arange(Nx + 1)
-    y = np.arange(Ny + 1)
-
-    cmap = mpl.colormaps.get_cmap("Dark2")
-    colors = cmap.colors
-    im = ax.pcolormesh(
-        x,
-        y,
-        design,
-        antialiased=True,
-        vmin=0,
-        vmax=1,
-        zorder=0,
-        cmap="Greys",
-        edgecolors="None",
-    )
-
-    # Add forces using quiver
-    force = problem["forces"][0]
-    force_indices = np.argwhere(np.any(force != 0, axis=2))
-
-    Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
-    Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
-
-    base_Nx, base_Ny = 64, 64
-
-    ax.scatter(
-        force_indices[:, 0],
-        force_indices[:, 1],
-        linewidths=0,
-        color=colors[1],
-        label="Forces",
-        zorder=2,
-        clip_on=False,
-    )
-
-    # [NOTE] The scaling solution here is bit hacky
-    ax.quiver(
-        force_indices[:, 0],
-        force_indices[:, 1],
-        Fx,
-        Fy,
-        angles="xy",
-        scale_units="xy",
-        scale=0.2 * (base_Nx / Nx),
-        color=colors[1],
-        linewidths=0,
-        width=0.010,
-        zorder=2,
-        clip_on=False,
-    )
-
-    # Add supports as scatter points
-    support = problem["normals"][0]
-    x_support_indices = np.argwhere((support[:, :, 0] != 0))
-    y_support_indices = np.argwhere((support[:, :, 1] != 0))
-
-    ax.scatter(
-        x_support_indices[:, 0],
-        x_support_indices[:, 1],
-        marker=6,
-        s=30,
-        linewidths=0,
-        color=colors[0],
-        label="X supports",
-        zorder=2,
-        clip_on=False,
-    )
-
-    ax.scatter(
-        y_support_indices[:, 0],
-        y_support_indices[:, 1],
-        linewidths=0,
-        marker=5,
-        s=30,
-        color=colors[3],
-        label="Y supports",
-        zorder=2,
-        clip_on=False,
-    )
-
-    ax.set_aspect("equal")
-    ax.set_yticks([])
-    ax.set_xticks([])
-
-    ax.set_axisbelow(True)
-
-    for k, spine in ax.spines.items():
-        spine.set_zorder(0)
-
-    plt.show()
-
-
 @hydra.main(version_base=None, config_path="conf", config_name="meta_test")
 def main(cfg):
-    data_path = "experiments/topology_optimisation/data/default/test"
-
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
 
-    iterator_fn = get_iterator_fn(data_path, seed=0)
+    iterator_fn = get_meta_test_iterator(cfg)
     iterator = iterator_fn(batch_size=1)
 
     # Create a dictionary to store the results
@@ -147,6 +38,8 @@ def main(cfg):
     }
 
     for i, problem in enumerate(iterator):
+        mtp.logger.info(f"Processing problem {i}")
+
         # Set up the solver
         solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
@@ -168,8 +61,6 @@ def main(cfg):
             rho = design_parameterisation(x)
             # Solve FE for compliance
             compliance = solver(rho, problem)
-            # jax.debug.print("compliance: {x}", x=compliance)
-            # loss = compliance / problem["reference_compliance"].item()
             return compliance
 
         @jax.jit

@@ -505,3 +505,101 @@ def plot_test_designs(
         save_figure(save_path, save_name)
     else:
         plt.show()
+
+# def plot_test_design(design, problem):
+#     fig, ax = plt.subplots(1, 1, figsize=SMALL_FIGURE)
+
+#     design = design.squeeze()
+
+#     Ny, Nx = design.shape
+#     x = np.arange(Nx + 1)
+#     y = np.arange(Ny + 1)
+
+#     cmap = mpl.colormaps.get_cmap("Dark2")
+#     colors = cmap.colors
+#     im = ax.pcolormesh(
+#         x,
+#         y,
+#         design,
+#         antialiased=True,
+#         vmin=0,
+#         vmax=1,
+#         zorder=0,
+#         cmap="Greys",
+#         edgecolors="None",
+#     )
+
+#     # Add forces using quiver
+#     force = problem["forces"][0]
+#     force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+#     Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
+#     Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+
+#     base_Nx, base_Ny = 64, 64
+
+#     ax.scatter(
+#         force_indices[:, 0],
+#         force_indices[:, 1],
+#         linewidths=0,
+#         color=colors[1],
+#         label="Forces",
+#         zorder=2,
+#         clip_on=False,
+#     )
+
+#     # [NOTE] The scaling solution here is bit hacky
+#     ax.quiver(
+#         force_indices[:, 0],
+#         force_indices[:, 1],
+#         Fx,
+#         Fy,
+#         angles="xy",
+#         scale_units="xy",
+#         scale=0.2 * (base_Nx / Nx),
+#         color=colors[1],
+#         linewidths=0,
+#         width=0.010,
+#         zorder=2,
+#         clip_on=False,
+#     )
+
+#     # Add supports as scatter points
+#     support = problem["normals"][0]
+#     x_support_indices = np.argwhere((support[:, :, 0] != 0))
+#     y_support_indices = np.argwhere((support[:, :, 1] != 0))
+
+#     ax.scatter(
+#         x_support_indices[:, 0],
+#         x_support_indices[:, 1],
+#         marker=6,
+#         s=30,
+#         linewidths=0,
+#         color=colors[0],
+#         label="X supports",
+#         zorder=2,
+#         clip_on=False,
+#     )
+
+#     ax.scatter(
+#         y_support_indices[:, 0],
+#         y_support_indices[:, 1],
+#         linewidths=0,
+#         marker=5,
+#         s=30,
+#         color=colors[3],
+#         label="Y supports",
+#         zorder=2,
+#         clip_on=False,
+#     )
+
+#     ax.set_aspect("equal")
+#     ax.set_yticks([])
+#     ax.set_xticks([])
+
+#     ax.set_axisbelow(True)
+
+#     for k, spine in ax.spines.items():
+#         spine.set_zorder(0)
+
+#     plt.show()

@@ -228,6 +228,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
     p = cfg.penalty
 
     def simp(x): return E_min + x ** (p) * (E_0 - E_min)
+    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
 
     @jax.custom_vjp
     def compliance_loss_jax(x, problem):

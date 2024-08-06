@@ -21,7 +21,6 @@ from jaxtyping import PyTree
 from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
-    plot_compliance_comparison,
     plot_meta_losses,
     plot_performance_profiles,
     plot_test_designs,
@@ -392,44 +391,73 @@ def run_meta_testing(
 
     results = initialise_results_dict(n_inits)
 
-    # Iterate over the whole meta-test set
-    for batch_id in range(n_batches):
-        meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
-        mtp.logger.info(
-            f"Processing meta-test batch {batch_id + 1}/{n_batches}"
+    save_path = (
+        cfg_eval.load_checkpoint
+        if cfg_eval.load_checkpoint
+        else hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+    )
+
+    # Save the results to csv
+    results_path = Path(save_path) / cfg_eval.dataset.name / "results"
+    results_path.mkdir(parents=True, exist_ok=True)
+
+    if cfg_eval.read_results:
+        df = pd.read_csv(
+            results_path
+            / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv"
         )
 
-        # Common keywords
-        common_kwds = {
-            "tol": cfg_eval.convergence_tol,
-            "steps": cfg_eval.meta_test_steps,
-            "learner": learner,
-            "batch": meta_test_batch,
-        }
+        try:
+            mma_df = pd.read_csv(
+                results_path / f"mma_test_{cfg_eval.meta_test_steps}.csv"
+            )
+        except FileNotFoundError:
+            mtp.logger.info("No MMA results found.")
+            mma_df = None
 
-        results = process_meta_test_batch(
-            batch_id,
-            meta_test_batch_size,
-            params_meta,
-            params_std_list,
-            static,
-            results,
-            common_kwds,
-        )
+    else:
+        # STEP 1. Iterate over the whole meta-test set, adapt until convergence
+        # and note the results for each task - this only needs to be done once
 
-    # Convert the results to a DataFrame and save
-    df = pd.DataFrame(results)
+        # Iterate over the whole meta-test set
+        for batch_id in range(n_batches):
+            meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
+            mtp.logger.info(
+                f"Processing meta-test batch {batch_id + 1}/{n_batches}"
+            )
 
-    # Find the best random initialisation
+            # Common keywords
+            common_kwds = {
+                "tol": cfg_eval.convergence_tol,
+                "steps": cfg_eval.meta_test_steps,
+                "learner": learner,
+                "batch": meta_test_batch,
+            }
+
+            results = process_meta_test_batch(
+                batch_id,
+                meta_test_batch_size,
+                params_meta,
+                params_std_list,
+                static,
+                results,
+                common_kwds,
+            )
+
+        # Convert the results to a DataFrame and save
+        df = pd.DataFrame(results)
+
     loss_std_means = df[[f"loss_std_{i}" for i in range(n_inits)]].mean()
     best_init_key = loss_std_means.idxmin()
     best_init_idx = int(best_init_key.split("_")[-1])
 
-    # Add a column with improvement
-    df["improvement"] = (
-        100 * (df[best_init_key] - df["loss_meta"]) / df[best_init_key]
-    )
+    if not cfg_eval.read_results:
+        # Add a column with improvement
+        df["improvement"] = (
+            100 * (df[best_init_key] - df["loss_meta"]) / df[best_init_key]
+        )
 
+    # Post-processing of the results
     # Find indices of best, worst, and median performers
     best_performer_idx = df["improvement"].idxmax()
     worst_performer_idx = df["improvement"].idxmin()
@@ -446,18 +474,18 @@ def run_meta_testing(
     ]
 
     # Recreate the data loader
-    meta_test_iterator_new = meta_test_iterator_fn(
-        batch_size=meta_test_batch_size
-    )
+    meta_test_iterator_new = meta_test_iterator_fn(batch_size=1)
 
     selected_samples = {idx: None for idx in selected_indices}
     remaining_indices = set(selected_indices)
 
     for batch_id, batch in enumerate(meta_test_iterator_new):
+        # Choose by matching the sample target_vf
         for idx in list(remaining_indices):
             performer_row = df.loc[idx]
-            if batch_id == performer_row["batch_id"]:
-                sample = select_tree_index(batch, performer_row["sample_id"])
+
+            if jnp.isclose(batch["target_vf"], performer_row["target_vf"]):
+                sample = select_tree_index(batch, 0)
                 selected_samples[idx] = sample
                 remaining_indices.remove(idx)
             if not remaining_indices:
@@ -465,32 +493,34 @@ def run_meta_testing(
         if not remaining_indices:
             break
 
+    if mma_df is not None:
+        key = "target_vf"
+        df = pd.merge_asof(
+            df.sort_values(key),
+            mma_df.sort_values(key),
+            direction="nearest",
+            on=key,
+        )
+
     # Ensure the samples are in the correct order
     ordered_samples = [selected_samples[idx] for idx in selected_indices]
 
     # Stack the selected samples
     selected_batch = mtp.utils.tree_stack(ordered_samples)
 
-    save_path = (
-        cfg_eval.load_checkpoint
-        if cfg_eval.load_checkpoint
-        else hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
-    )
-
-    # Save the results to csv
-    results_path = Path(save_path) / cfg_eval.dataset.name / "results"
-    results_path.mkdir(parents=True, exist_ok=True)
-
-    df.to_csv(
-        results_path
-        / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv",
-        index=False,
-    )
+    if not cfg_eval.read_results:
+        df.to_csv(
+            results_path
+            / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv",
+            index=False,
+        )
 
     mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
     mtp.logger.info(
         f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}"
     )
+
+    mtp.logger.info("Post-processing the results.")
 
     # Common keywords
     common_kwds = {
@@ -554,25 +584,29 @@ def run_meta_testing(
         )
 
         plot_test_designs(
-            design_standard_best,
-            design_meta,
-            metrics_outer_std_best,
-            metrics_outer_meta,
-            selected_batch,
+            designs_standard=design_standard_best,
+            designs_meta=design_meta,
+            metrics_standard_inner=metrics_inner_std_best,
+            metrics_meta_inner=metrics_inner_meta,
+            metrics_standard_outer=metrics_outer_std_best,
+            metrics_meta_outer=metrics_outer_meta,
+            steps_standard=adapted_state_std_best.step,
+            steps_meta=adapted_state_meta.step,
+            test_batch=selected_batch,
             labels=["Best", "Worst", "Typical"],
             save_path=figure_path,
             save_name=f"test_designs_{cfg_eval.meta_test_steps}_steps",
         )
 
-        plot_compliance_comparison(
-            metrics_inner_std_best,
-            metrics_inner_meta,
-            adapted_state_std_best,
-            adapted_state_meta,
-            labels=["Best", "Worst", "Typical"],
-            save_path=figure_path,
-            save_name=f"adaptation_{cfg_eval.meta_test_steps}_steps",
-        )
+        # plot_compliance_comparison(
+        #     metrics_inner_std_best,
+        #     metrics_inner_meta,
+        #     adapted_state_std_best,
+        #     adapted_state_meta,
+        #     labels=["Best", "Worst", "Typical"],
+        #     save_path=figure_path,
+        #     save_name=f"adaptation_{cfg_eval.meta_test_steps}_steps",
+        # )
 
         plot_performance_profiles(
             df,

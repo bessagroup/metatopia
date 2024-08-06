@@ -4,13 +4,14 @@ defaults:
 - top_opt: ${dataset}
 - _self_
 
-load_checkpoint: /home/igork/projects/metatopia/runs/Reptile/01-08_10-52
+load_checkpoint: /home/igork/projects/metatopia/experiments/topology_optimisation/saved_runs/Reptile/conditioned/residual_siren/01-08_12-22
+read_results: True # if True, read saved results instead of running meta-testing
 dataset:
   meta_test_seed: 0
 
-meta_test_steps: 1
-meta_test_size: 1 # if None, use all files in the test dataset
+meta_test_steps: 200
+meta_test_size: # if None, use all files in the test dataset
 meta_test_batch_size: 1
 
 convergence_tol: 1e-5
-n_inits: 1
+n_inits: 5

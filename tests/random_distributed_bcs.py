@@ -117,7 +117,7 @@ cfg = Config(
 
 
 def main(cfg):
-    num_problems = 20
+    num_problems = 1
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
 
@@ -132,7 +132,7 @@ def main(cfg):
     }
 
     for i in range(num_problems):
-        mtp.logger.info(f"Processing problem {i}")
+        mtp.logger.info(f"Processing problem {i}/{num_problems}")
 
         random_vf = npr.uniform(low=0.2, high=0.5)
         problem = random_problem(
@@ -226,12 +226,14 @@ def main(cfg):
     # results_path = Path(save_path) / cfg.dataset.name / "results"
     # results_path.mkdir(parents=True, exist_ok=True)
 
-    results_path = os.makedirs('temp_results_mma', exist_ok=True)
+    print(df)
 
-    df.to_csv(
-        results_path / f"mma_test_{i}.csv",
-        index=False,
-    )
+    # results_path = os.makedirs('temp_results_mma', exist_ok=True)
+
+    # df.to_csv(
+    #     results_path / f"mma_test_{i}.csv",
+    #     index=False,
+    # )
 
 
 if __name__ == "__main__":

@@ -90,7 +90,7 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
 
     c1, c2 = coords[nodes]
     a = np.linspace(0, 1, 2 * Nx)
-    interpolated = c1*a[:, None] + (1.0 - a)[:, None] * c2
+    interpolated = c1 * a[:, None] + (1.0 - a)[:, None] * c2
     interp_coords = np.zeros_like(interpolated)
     for i, p in enumerate(interpolated):
         closest = find_closest_grid_coord(p, coords)
@@ -100,7 +100,8 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
 
     for c in interp_coords:
         nodes.append(
-            np.array([np.argwhere(np.all(coords == c, axis=1))[0][0]]))
+            np.array([np.argwhere(np.all(coords == c, axis=1))[0][0]])
+        )
 
     nodes = np.unique(np.array(nodes), axis=0)
     node_coords = coords[nodes]
@@ -299,50 +300,52 @@ to_cfg = TopOptConfig(
     r_min=2.0,
 )
 
-directory = "experiments/topology_optimisation/data/default/test"
-directory = "experiments/topology_optimisation/data/default/test_upscaled"
+
+# directory = "experiments/topology_optimisation/data/default/ood"
+
 
 def process_strain_energy(ce):
     ce = np.log(ce)
     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
     return ce
 
-from metatopia.dataset import get_iterator_fn
 
-iterator_fn = get_iterator_fn(directory, seed=0)
+# from metatopia.dataset import get_iterator_fn
 
-iterator = iterator_fn(batch_size=1)
-negative_counter = 0
+# iterator_fn = get_iterator_fn(directory, seed=0)
 
-for i, problem in enumerate(iterator):
-    domain_shape = (Ny, Nx)
-    ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+# iterator = iterator_fn(batch_size=1)
+# negative_counter = 0
 
-    solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
-    init_compliance, ce = solver(ref_design, problem)
-    is_negative = ce.min() < 0.0 and abs(ce.min()) > 1e-6
-    if is_negative:
-        print(f"Negative compliance: {ce.min()} in sample {i}")
-        print(f"Volume fraction: {problem['target_vf']}")
-        negative_counter += 1
+# for i, problem in enumerate(iterator):
+#     domain_shape = (Ny, Nx)
+#     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
 
-
-print(f"Negative values in compliance: {negative_counter}")
-
-import matplotlib.pyplot as plt
+#     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
+#     init_compliance, ce = solver(ref_design, problem)
+#     is_negative = ce.min() < 0.0 and abs(ce.min()) > 1e-6
+#     if is_negative:
+#         print(f"Negative compliance: {ce.min()} in sample {i}")
+#         print(f"Volume fraction: {problem['target_vf']}")
+#         negative_counter += 1
 
 
-fig, axs = plt.subplots(1, 2, figsize=(10, 5))
-axs[0].imshow(ce.reshape(Ny, Nx))
-axs[0].set_title("Strain energy upscaled")
-axs[0].scatter(np.where(ce < 0)[1], np.where(ce < 0)[0], c="r", s=10)
-axs[1].imshow(problem["strain_energy"].reshape(Ny, Nx))
-axs[1].set_title("Strain energy original")
-# Show where the negative values are
+# print(f"Negative values in compliance: {negative_counter}")
 
-plt.show()
+# import matplotlib.pyplot as plt
 
-print("Initial compliance:", init_compliance)
+
+# fig, axs = plt.subplots(1, 2, figsize=(10, 5))
+# axs[0].imshow(ce.reshape(Ny, Nx))
+# axs[0].set_title("Strain energy upscaled")
+# axs[0].scatter(np.where(ce < 0)[1], np.where(ce < 0)[0], c="r", s=10)
+# axs[1].imshow(problem["strain_energy"].reshape(Ny, Nx))
+# axs[1].set_title("Strain energy original")
+# # Show where the negative values are
+
+# plt.show()
+
+# print("Initial compliance:", init_compliance)
 
 
 # Load a sample from the test set, calculate the compliance and strain energy and compare with the reference values
@@ -351,115 +354,57 @@ print("Initial compliance:", init_compliance)
 # data = np.load("experiments/topology_optimisation/data/new/test/problem_000000.npz")
 
 
+def generate_dataset():
+    data_path = "dataset_ood"
+    vf_min = 0.1
+    vf_max = 0.5
+    n_problems = 1_000  # for the for loop
+    p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
+
+    solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
+    domain_shape = (Nx, Ny)
+
+    j = 0
+    skipped_problems = 0
+
+    t0 = time.time()
+
+    while j < n_problems:
+        random_vf = npr.uniform(low=vf_min, high=vf_max)
+
+        problem = random_problem(
+            Nx=Nx,
+            Ny=Ny,
+            target_vf=random_vf,
+            p_edge=p_edge,
+            prob_distributed_loads=0.1,
+            prob_distributed_supports=0.1,
+        )
+
+        ref_design = jnp.ones(domain_shape) * problem["target_vf"]
+        init_compliance, init_ce = solver(ref_design, problem)
+
+        if init_compliance > 0.0 and not np.isnan(init_compliance).any():
+            problem["reference_compliance"] = init_compliance
+            problem["strain_energy"] = process_strain_energy(init_ce)
+            data = problem
+
+            np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
+            j += 1
+
+            if j % 100 == 0:
+                print(f"Generated {j} problems.")
+        else:
+            print("Skipping problem.")
+            skipped_problems += 1
+
+    print("Dataset generation completed.")
+
+    t1 = time.time()
+
+    print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
+    print(f"Skipped {skipped_problems} problems.")
 
 
-
-# def generate_dataset():
-#     vf_min = 0.1
-#     vf_max = 0.5
-#     n_problems = 31_000  # for the for loop
-#     p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
-
-#     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
-#     domain_shape = (Nx, Ny)
-
-#     j = 0
-#     skipped_problems = 0
-
-#     t0 = time.time()
-
-#     while j < n_problems:
-#         random_vf = npr.uniform(low=vf_min, high=vf_max)
-
-#         problem = random_problem(
-#             Nx=Nx,
-#             Ny=Ny,
-#             target_vf=random_vf,
-#             p_edge=p_edge,
-#         )
-#         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-#         init_compliance, init_ce = solver(ref_design, problem)
-
-#         if init_compliance > 0.0 and not np.isnan(init_compliance).any():
-#             problem["reference_compliance"] = init_compliance
-#             problem["strain_energy"] = process_strain_energy(init_ce)
-#             data = problem
-
-#             np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
-#             j += 1
-
-#             if j % 100 == 0:
-#                 print(f"Generated {j} problems.")
-#         else:
-#             print("Skipping problem.")
-#             skipped_problems += 1
-
-#     print("Dataset generation completed.")
-
-#     t1 = time.time()
-
-# print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
-# print(f"Skipped {skipped_problems} problems.")
-
-# data_path = "experiments/topology_optimisation/data/new/train"
-
-# failing_problems = [
-#     "problem_003938",
-#     "problem_021900",
-#     "problem_005883",
-#     "problem_007821",
-#     "problem_008751",
-#     "problem_003879",
-#     "problem_016900",
-#     "problem_005380",
-#     "problem_007219",
-#     "problem_012007",
-#     "problem_027860",
-#     "problem_001163",
-#     "problem_004951",
-#     "problem_003278",
-#     "problem_015050",
-#     "problem_027657",
-#     "problem_000889",
-#     "problem_001421",
-#     "problem_002576",
-#     "problem_013504",
-#     "problem_021763",
-#     "problem_019192",
-#     "problem_012832",
-#     "problem_007157",
-#     "problem_022395",
-#     "problem_023066",
-#     "problem_010605",
-#     "problem_002477",
-#     "problem_001660",
-# ]
-
-# for problem_name in failing_problems:
-#     regenerated = False
-#     while not regenerated:
-#         random_vf = npr.uniform(low=vf_min, high=vf_max)
-#         problem = random_problem(
-#             Nx=Nx,
-#             Ny=Ny,
-#             target_vf=random_vf,
-#             p_edge=p_edge,
-#         )
-#         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-#         init_compliance, init_ce = solver(ref_design, problem)
-
-#         if init_compliance > 0.0:
-#             problem["reference_compliance"] = init_compliance
-#             problem["strain_energy"] = process_strain_energy(init_ce)
-#             data = problem
-
-#             np.savez(f"{data_path}/{problem_name}.npz", **data)
-#             regenerated = True
-
-# print("Regeneration completed.")
-
-
-# t1 = time.time()
-
-# print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
-# print(f"Skipped {skipped_problems} problems.")
+if __name__ == "__main__":
+    generate_dataset()

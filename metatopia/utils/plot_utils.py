@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 import jax.numpy as jnp
 import matplotlib as mpl
@@ -6,9 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 from matplotlib.lines import Line2D
-from mpl_toolkits.axes_grid1 import make_axes_locatable
-from typing import Literal
-
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from pandas import DataFrame
 
 
@@ -127,6 +126,7 @@ def plot_performance_profiles(
 
     titles = ["Steps to convergence", "Final loss"]
 
+    # [NOTE] This is a code repetition
     for id, plotted_metric in enumerate(["steps", "loss"]):
         # Extract unique solvers and problems
         solvers = [
@@ -150,32 +150,63 @@ def plot_performance_profiles(
         for i, (solver, color) in enumerate(zip(solvers, colors)):
 
             is_std = "std" in solver
+            is_mma = "mma" in solver
+            linewidth = 1
+            linestyle = "solid"
+            alpha = 0.5 if is_std else 1.0
+            zorder = 2 if is_std else 3 if is_mma else 4
+
+            color = colors[1] if is_std else colors[2] if is_mma else colors[0]
+
             axs[id].step(
                 unique_taus,
                 solver_taus[i, :],
                 where="post",
                 color=color,
-                linewidth=1.5 if is_std else 2,
-                linestyle="--" if is_std else "-",
-                zorder=1 if is_std else 2,  # Meta should be on top
+                alpha=alpha,
+                linewidth=linewidth,
+                linestyle=linestyle,
+                zorder=zorder,  # Meta should be on top
             )
             axs[id].set_title(titles[id], weight="bold")
 
-        axs[id].set_xlim(1, unique_taus.max())
+        if plotted_metric == "steps":
+            axs[id].set_xlim(1.0, 5.0)
+        elif plotted_metric == "loss":
+            axs[id].set_xlim(1.0, 1.5)
+
+        axs[id].tick_params(axis="both", which="minor")
+        axs[id].set_ylim(0.0, 1.0)
+        axs[id].set_yticks(np.arange(0, 1, step=0.1), minor=True)
         axs[id].set_xlabel("Tolerance")
         axs[id].set_ylabel("Fraction of meta-test problems")
-        axs[id].grid(True, zorder=0)
+        # axs[id].grid(True, zorder=0)
 
     # Custom legend
     handles = [
-        Line2D([0], [0], color="gray", lw=2, label="Meta"),
         Line2D(
             [0],
             [0],
-            color="gray",
-            linestyle="--",
-            lw=1.5,
-            label="Regular",
+            color=colors[0],
+            linestyle="solid",
+            lw=1,
+            label="SIREN (meta-learned initialisation)",
+        ),
+        Line2D(
+            [0],
+            [0],
+            color=colors[1],
+            linestyle="solid",
+            lw=1,
+            label="SIREN (random initialisations)",
+        ),
+        Line2D(
+            [0],
+            [0],
+            color=colors[2],
+            linestyle="solid",
+            lw=1,
+            label="MMA (no reparameterisation, uniform initialisation)",
         ),
     ]
 
@@ -183,7 +214,7 @@ def plot_performance_profiles(
     fig.legend(
         handles=handles,
         loc="outside lower center",
-        ncol=2,
+        ncol=3,
         frameon=False,
     )
 
@@ -197,113 +228,147 @@ def plot_performance_profiles(
         plt.show()
 
 
-def plot_compliance_comparison(
-    metrics_standard,  # multiple initialisations
-    metrics_meta,
-    adapted_state_std,
-    adapted_state_meta,
-    labels=None,
-    save_path=None,
-    save_name=None,
-):
-    n_plots = len(metrics_meta.compliance)
+# def plot_compliance_comparison(
+#     metrics_standard,  # multiple initialisations
+#     metrics_meta,
+#     adapted_state_std,
+#     adapted_state_meta,
+#     labels=None,
+#     save_path=None,
+#     save_name=None,
+# ):
+#     n_plots = len(metrics_meta.compliance)
 
-    fig, axs = plt.subplots(
-        nrows=1,
-        ncols=n_plots,
-        subplot_kw=dict(box_aspect=1),
-        sharey=True,
-        squeeze=False,
-        figsize=LARGE_FIGURE,
-    )
+#     fig, axs = plt.subplots(
+#         nrows=1,
+#         ncols=n_plots,
+#         subplot_kw=dict(box_aspect=1),
+#         sharey=True,
+#         squeeze=False,
+#         figsize=LARGE_FIGURE,
+#     )
 
-    iters = np.arange(len(metrics_meta.compliance[0]))
+#     iters = np.arange(len(metrics_meta.compliance[0]))
 
-    colors = sns.color_palette()
+#     colors = sns.color_palette()
 
-    steps_meta = adapted_state_meta.step
+#     steps_meta = adapted_state_meta.step
 
-    for i, (ax, color) in enumerate(zip(axs.flat, colors)):
+#     for i, (ax, color) in enumerate(zip(axs.flat, colors)):
 
-        iters_meta = np.arange(steps_meta[i] + 1)
+#         iters_meta = np.arange(steps_meta[i] + 1)
 
-        ax.plot(
-            iters_meta,
-            metrics_meta.compliance[i][: steps_meta[i] + 1],
-            linewidth=2,
-            color=color,
-            zorder=4,
-        )
+#         ax.plot(
+#             iters_meta,
+#             metrics_meta.compliance[i][: steps_meta[i] + 1],
+#             linewidth=2,
+#             color=color,
+#             zorder=4,
+#         )
 
-        # Mark convergence points
-        ax.scatter(
-            steps_meta[i],
-            metrics_meta.compliance[i][steps_meta[i]],
-            color=color,
-            zorder=5,
-        )
+#         # Mark convergence points
+#         ax.scatter(
+#             steps_meta[i],
+#             metrics_meta.compliance[i][steps_meta[i]],
+#             color=color,
+#             zorder=5,
+#         )
 
-        steps_standard = adapted_state_std.step
-        iters_standard = np.arange(steps_standard[i] + 1)
-        ax.plot(
-            iters_standard,
-            metrics_standard.compliance[i][: steps_standard[i] + 1],
-            linestyle="--",
-            linewidth=0.75,
-            color=color,
-            zorder=3,
-        )
+#         steps_standard = adapted_state_std.step
+#         iters_standard = np.arange(steps_standard[i] + 1)
+#         ax.plot(
+#             iters_standard,
+#             metrics_standard.compliance[i][: steps_standard[i] + 1],
+#             linestyle="--",
+#             linewidth=0.75,
+#             color=color,
+#             zorder=3,
+#         )
 
-        ax.scatter(
-            steps_standard[i],
-            metrics_standard.compliance[i][steps_standard[i]],
-            edgecolor=color,
-            color="white",
-            zorder=4,
-        )
+#         ax.scatter(
+#             steps_standard[i],
+#             metrics_standard.compliance[i][steps_standard[i]],
+#             edgecolor=color,
+#             color="white",
+#             zorder=4,
+#         )
 
-        ax.set_title(labels[i], weight="bold")
+#         ax.set_title(labels[i], weight="bold")
 
-        ax.grid(True, zorder=0)
+#         # ax.grid(True, zorder=0)
 
-        # Formatting the axes
-        ax.set_xlim(0, iters[-1])
+#         # Formatting the axes
+#         ax.set_xlim(0, iters[-1])
 
-        ax.set_yscale("log")
-        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
-        ax.set_xlabel("Inner loop iteration")
+#         ax.set_yscale("log")
+#         ax.xaxis.set_major_formatter(plt.ScalarFormatter())
+#         ax.set_xlabel("Inner loop iteration")
 
-    plt.subplots_adjust(
-        hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
-    )
+#         # Add an inset in the top right corner
+#         # Add inset
+#         axins = inset_axes(ax, width="30%", height="30%", loc="upper right")
+#         axins.plot(
+#             iters_meta,
+#             metrics_meta.compliance[i][: steps_meta[i] + 1],
+#             color=color,
+#         )
+#         axins.plot(
+#             iters_standard,
+#             metrics_standard.compliance[i][: steps_standard[i] + 1],
+#             linestyle="--",
+#             linewidth=0.75,
+#             color=color,
+#         )
+#         axins.set_xlim(0, 10)
+#         axins.set_ylim(
+#             0.9
+#             * min(
+#                 min(metrics_meta.compliance[i][:10]),
+#                 min(metrics_standard.compliance[i][:10]),
+#             ),
+#             1.1
+#             * max(
+#                 max(metrics_meta.compliance[i][:10]),
+#                 max(metrics_standard.compliance[i][:10]),
+#             ),
+#         )
+#         axins.set_yscale("log")
+#         axins.xaxis.set_major_formatter(plt.ScalarFormatter())
 
-    axs[0, 0].set_ylabel("Log compliance")
+#         # Set ticks to have smaller font size
+#         axins.tick_params(axis="both", labelsize=5)
 
-    # Custom legend
-    handles = [
-        Line2D([0], [0], color="gray", lw=2, label="Meta"),
-        Line2D(
-            [0],
-            [0],
-            color="gray",
-            linestyle="--",
-            lw=0.75,
-            label="Regular",
-        ),
-    ]
+#     plt.subplots_adjust(
+#         hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+#     )
 
-    # Create a color bar to indicate task numbers
-    fig.legend(
-        handles=handles,
-        loc="outside lower center",
-        ncol=2,
-        frameon=False,
-    )
+#     axs[0, 0].set_ylabel("Log compliance")
 
-    if save_path and save_name:
-        save_figure(save_path, save_name)
-    else:
-        plt.show()
+#     # Custom legend
+#     handles = [
+#         Line2D([0], [0], color="gray", lw=2, label="Meta"),
+#         Line2D(
+#             [0],
+#             [0],
+#             color="gray",
+#             linestyle="--",
+#             lw=0.75,
+#             label="Regular",
+#         ),
+#     ]
+
+#     # Create a color bar to indicate task numbers
+#     fig.legend(
+#         handles=handles,
+#         loc="outside lower center",
+#         ncol=2,
+#         frameon=False,
+#     )
+
+#     if save_path and save_name:
+#         save_figure(save_path, save_name)
+#     else:
+#         plt.show()
 
 
 ###############################################################################
@@ -312,8 +377,12 @@ def plot_compliance_comparison(
 def plot_test_designs(
     designs_standard,
     designs_meta,
-    metrics_standard,
-    metrics_meta,
+    metrics_standard_inner,
+    metrics_meta_inner,
+    metrics_standard_outer,
+    metrics_meta_outer,
+    steps_standard,
+    steps_meta,
     test_batch,
     labels=None,
     save_path=None,
@@ -332,26 +401,19 @@ def plot_test_designs(
             "Number of labels must match the number of plots in each row."
         )
 
-    # Extract and concatenate metrics
-    if metrics_standard is not None:
-        compliances_standard = metrics_standard.compliance
-        volumes_standard = metrics_standard.volume
+    compliances_standard = metrics_standard_outer.compliance
+    volumes_standard = metrics_standard_outer.volume
 
-    if metrics_meta is not None:
-        compliances_meta = metrics_meta.compliance
-        volumes_meta = metrics_meta.volume
+    compliances_meta = metrics_meta_outer.compliance
+    volumes_meta = metrics_meta_outer.volume
 
-    if metrics_standard is not None and metrics_meta is not None:
-        compliances = jnp.concatenate(
-            [compliances_standard[:n_plots], compliances_meta[:n_plots]],
-            axis=0,
-        )
-        volumes = jnp.concatenate(
-            [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
-        )
-    else:
-        compliances = jnp.zeros(2 * n_plots)
-        volumes = np.zeros(2 * n_plots)
+    compliances = jnp.concatenate(
+        [compliances_standard[:n_plots], compliances_meta[:n_plots]],
+        axis=0,
+    )
+    volumes = jnp.concatenate(
+        [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
+    )
 
     compliance_improvement = (
         100 * (compliances_standard - compliances_meta) / compliances_standard
@@ -371,13 +433,16 @@ def plot_test_designs(
     y = np.arange(Ny + 1)
 
     fig, axs = plt.subplots(
-        nrows=2,
+        nrows=3,
         ncols=n_plots,
-        figsize=LARGE_FIGURE,
+        figsize=(FIGWIDTH_2, FIGWIDTH_2),
         squeeze=False,
+        subplot_kw=dict(box_aspect=1),
     )
 
-    for i, ax in enumerate(axs.flat):
+    # First 2 rows
+
+    for i, ax in enumerate(axs.flat[: 2 * n_plots]):
         cmap = mpl.cm.get_cmap("Dark2")
         colors = cmap.colors
         im = ax.pcolormesh(
@@ -416,7 +481,7 @@ def plot_test_designs(
 
         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
-        
+
         base_Nx, base_Ny = 64, 64
 
         ax.scatter(
@@ -483,123 +548,115 @@ def plot_test_designs(
         for k, spine in ax.spines.items():
             spine.set_zorder(0)
 
-    handles, labels = ax.get_legend_handles_labels()
-    by_label = dict(zip(labels, handles))
+    axs[0, 0].set_ylabel("Regular", weight="bold")
+    axs[1, 0].set_ylabel("Meta", weight="bold")
+    axs[2, 0].set_ylabel("Compliance", weight="bold")
 
-    axs[0, 0].set_ylabel("Regular", weight="bold", labelpad=10)
-    axs[1, 0].set_ylabel("Meta", weight="bold", labelpad=10)
+    # Adjust y-label positions
+    for ax in axs[:, 0]:
+        ax.yaxis.set_label_coords(-0.2, 0.5)
 
+    # handles, labels = ax.get_legend_handles_labels()
+    # by_label = dict(zip(labels, handles))
+
+    # # Legend for the first two rows
+    # fig.legend(
+    #     by_label.values(),
+    #     by_label.keys(),
+    #     loc="outside center right",
+    #     ncol=1,
+    # )
+
+    # Third row
+
+    colors = sns.color_palette()
+    max_iters = np.arange(len(metrics_meta_inner.compliance[0]))
+
+    for i, ax in enumerate(axs.flat[2 * n_plots :]):
+        color = colors[i]
+
+        iters_meta = np.arange(steps_meta[i] + 1)
+        iters_standard = np.arange(steps_standard[i] + 1)
+
+        ax.plot(
+            iters_meta,
+            metrics_meta_inner.compliance[i][: steps_meta[i] + 1],
+            linewidth=2,
+            color=color,
+            zorder=4,
+        )
+
+        # Mark convergence points
+        ax.scatter(
+            steps_meta[i],
+            metrics_meta_inner.compliance[i][steps_meta[i]],
+            color=color,
+            zorder=5,
+        )
+
+        ax.plot(
+            iters_standard,
+            metrics_standard_inner.compliance[i][: steps_standard[i] + 1],
+            linestyle="--",
+            linewidth=0.75,
+            color=color,
+            zorder=3,
+        )
+
+        ax.scatter(
+            steps_standard[i],
+            metrics_standard_inner.compliance[i][steps_standard[i]],
+            edgecolor=color,
+            color="white",
+            zorder=4,
+        )
+
+        # Formatting the axes
+        ax.set_xlim(0, max_iters[-1])
+
+        ax.set_yscale("log")
+        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
+        ax.set_xlabel("Iteration")
+
+        # Add an inset in the top right corner
+        # Add inset
+        axins = inset_axes(ax, width="40%", height="40%", loc="upper right")
+        axins.plot(
+            iters_meta,
+            metrics_meta_inner.compliance[i][: steps_meta[i] + 1],
+            color=color,
+        )
+        axins.plot(
+            iters_standard,
+            metrics_standard_inner.compliance[i][: steps_standard[i] + 1],
+            linestyle="--",
+            linewidth=0.75,
+            color=color,
+        )
+        axins.set_xlim(0, 10)
+        axins.set_ylim(
+            0.9
+            * min(
+                min(metrics_meta_inner.compliance[i][:10]),
+                min(metrics_standard_inner.compliance[i][:10]),
+            ),
+            1.1
+            * max(
+                max(metrics_meta_inner.compliance[i][:10]),
+                max(metrics_standard_inner.compliance[i][:10]),
+            ),
+        )
+        axins.set_yscale("log")
+        axins.xaxis.set_major_formatter(plt.ScalarFormatter())
+
+        # Set ticks to have smaller font size
+        axins.tick_params(axis="both", labelsize=5)
+    
     plt.subplots_adjust(
         hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
-    )
-
-    fig.legend(
-        by_label.values(),
-        by_label.keys(),
-        loc="outside lower center",
-        ncol=4,
-        frameon=False,
     )
 
     if save_path and save_name:
         save_figure(save_path, save_name)
     else:
         plt.show()
-
-# def plot_test_design(design, problem):
-#     fig, ax = plt.subplots(1, 1, figsize=SMALL_FIGURE)
-
-#     design = design.squeeze()
-
-#     Ny, Nx = design.shape
-#     x = np.arange(Nx + 1)
-#     y = np.arange(Ny + 1)
-
-#     cmap = mpl.colormaps.get_cmap("Dark2")
-#     colors = cmap.colors
-#     im = ax.pcolormesh(
-#         x,
-#         y,
-#         design,
-#         antialiased=True,
-#         vmin=0,
-#         vmax=1,
-#         zorder=0,
-#         cmap="Greys",
-#         edgecolors="None",
-#     )
-
-#     # Add forces using quiver
-#     force = problem["forces"][0]
-#     force_indices = np.argwhere(np.any(force != 0, axis=2))
-
-#     Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
-#     Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
-
-#     base_Nx, base_Ny = 64, 64
-
-#     ax.scatter(
-#         force_indices[:, 0],
-#         force_indices[:, 1],
-#         linewidths=0,
-#         color=colors[1],
-#         label="Forces",
-#         zorder=2,
-#         clip_on=False,
-#     )
-
-#     # [NOTE] The scaling solution here is bit hacky
-#     ax.quiver(
-#         force_indices[:, 0],
-#         force_indices[:, 1],
-#         Fx,
-#         Fy,
-#         angles="xy",
-#         scale_units="xy",
-#         scale=0.2 * (base_Nx / Nx),
-#         color=colors[1],
-#         linewidths=0,
-#         width=0.010,
-#         zorder=2,
-#         clip_on=False,
-#     )
-
-#     # Add supports as scatter points
-#     support = problem["normals"][0]
-#     x_support_indices = np.argwhere((support[:, :, 0] != 0))
-#     y_support_indices = np.argwhere((support[:, :, 1] != 0))
-
-#     ax.scatter(
-#         x_support_indices[:, 0],
-#         x_support_indices[:, 1],
-#         marker=6,
-#         s=30,
-#         linewidths=0,
-#         color=colors[0],
-#         label="X supports",
-#         zorder=2,
-#         clip_on=False,
-#     )
-
-#     ax.scatter(
-#         y_support_indices[:, 0],
-#         y_support_indices[:, 1],
-#         linewidths=0,
-#         marker=5,
-#         s=30,
-#         color=colors[3],
-#         label="Y supports",
-#         zorder=2,
-#         clip_on=False,
-#     )
-
-#     ax.set_aspect("equal")
-#     ax.set_yticks([])
-#     ax.set_xticks([])
-
-#     ax.set_axisbelow(True)
-
-#     for k, spine in ax.spines.items():
-#         spine.set_zorder(0)
-
-#     plt.show()

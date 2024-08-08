@@ -21,6 +21,7 @@ from jaxtyping import PyTree
 from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
+    plot_design_gallery,
     plot_meta_losses,
     plot_performance_profiles,
     plot_test_designs,
@@ -414,8 +415,9 @@ def run_meta_testing(
         except FileNotFoundError:
             mtp.logger.info("No MMA results found.")
             mma_df = None
-
     else:
+        mma_df = None
+
         # STEP 1. Iterate over the whole meta-test set, adapt until convergence
         # and note the results for each task - this only needs to be done once
 
@@ -508,6 +510,9 @@ def run_meta_testing(
     # Stack the selected samples
     selected_batch = mtp.utils.tree_stack(ordered_samples)
 
+    # Get a random batch for "gallery" plots
+    random_batch = mtp.dataset.get_next(meta_test_iterator_fn(batch_size=16))
+
     if not cfg_eval.read_results:
         df.to_csv(
             results_path
@@ -548,6 +553,35 @@ def run_meta_testing(
         **common_kwds,
     )
 
+    plot_gallery = cfg_eval.plot_gallery
+
+    if plot_gallery:
+        mtp.logger.info("Creating design gallery.")
+        common_kwds = {
+            "tol": cfg_eval.convergence_tol,
+            "steps": cfg_eval.meta_test_steps,
+            "learner": learner,
+            "batch": random_batch,
+        }
+
+        (
+            (adapted_state_meta_random, static),
+            (_, _),
+            (_, _),
+        ) = adapt_until_convergence(
+            params=params_meta, static=static, **common_kwds
+        )
+
+        (
+            (adapted_state_std_random, static),
+            (_, _),
+            (_, _),
+        ) = adapt_until_convergence(
+            params=params_std_list[best_init_idx],
+            static=static,
+            **common_kwds,
+        )
+
     # ###########################################################################
 
     if plot_results:
@@ -583,6 +617,33 @@ def run_meta_testing(
             selected_batch,
         )
 
+        if plot_gallery:
+            designs_meta_random = multi_generate_design(
+                adapted_state_meta_random.params,
+                static,
+                random_batch,
+            )
+
+            designs_std_random = multi_generate_design(
+                adapted_state_std_random.params,
+                static,
+                random_batch,
+            )
+
+            plot_design_gallery(
+                designs=designs_meta_random,
+                test_batch=random_batch,
+                save_path=figure_path,
+                save_name=f"design_gallery_meta_{cfg_eval.meta_test_steps}_steps",
+            )
+
+            plot_design_gallery(
+                designs=designs_std_random,
+                test_batch=random_batch,
+                save_path=figure_path,
+                save_name=f"design_gallery_std_{cfg_eval.meta_test_steps}_steps",
+            )
+
         plot_test_designs(
             designs_standard=design_standard_best,
             designs_meta=design_meta,
@@ -597,16 +658,6 @@ def run_meta_testing(
             save_path=figure_path,
             save_name=f"test_designs_{cfg_eval.meta_test_steps}_steps",
         )
-
-        # plot_compliance_comparison(
-        #     metrics_inner_std_best,
-        #     metrics_inner_meta,
-        #     adapted_state_std_best,
-        #     adapted_state_meta,
-        #     labels=["Best", "Worst", "Typical"],
-        #     save_path=figure_path,
-        #     save_name=f"adaptation_{cfg_eval.meta_test_steps}_steps",
-        # )
 
         plot_performance_profiles(
             df,

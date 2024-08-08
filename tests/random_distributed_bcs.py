@@ -41,6 +41,8 @@ def plot_problem(x, problem):
 class TopOptConfig(NamedTuple):
     Nx: int
     Ny: int
+    Lx: float
+    Ly: float
     young: float
     poisson: float
     young_min: float
@@ -98,6 +100,8 @@ if check_inits:
 to_cfg = TopOptConfig(
     Nx=Nx,
     Ny=Ny,
+    Lx=64.0,
+    Ly=64.0,
     young=1.0,
     poisson=0.3,
     young_min=1e-9,
@@ -117,7 +121,7 @@ cfg = Config(
 
 
 def main(cfg):
-    num_problems = 1
+    num_problems = 20
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
 
@@ -140,9 +144,8 @@ def main(cfg):
             Ny=Ny,
             target_vf=np.array([random_vf]),
             p_edge=p_edge,
-            prob_distributed_loads=0.2,
-            prob_distributed_supports=0.2,
-        )
+            n_distributed_poisson = 1,
+            min_n_distributed = 1,         )
 
         # Set up the solver
         solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)

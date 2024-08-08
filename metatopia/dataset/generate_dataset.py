@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import numpy.random as npr
-
+from functools import partial
 import metatopia as mtp
 
 
@@ -61,10 +61,13 @@ def rbff(coords, point, r_scale):
     return rbf
 
 
-def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
+def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5, 
+                distributed_bcs_angles = [0, np.pi/2, np.pi]):
     shape = (Nx + 1, Ny + 1)
     n_max = shape[0] * shape[1]
     node_args = np.arange(n_max)
+
+    Nn = np.max(shape)
 
     if p_matrix is None:
         p_matrix = np.full(shape=shape, fill_value=p_edge)
@@ -75,9 +78,32 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
     coords = coords.T
     nodes = []
 
+    def angle_filter(node_coords):
+        pmat = np.zeros_like(p_matrix)
+        if distributed_bcs_angles is not None:
+            for angle in distributed_bcs_angles:
+                node_idx = (node_coords[0] +0.5) * np.array([Nx, Ny])
+                if angle < np.pi/4:
+                    dx = 1
+                    dy = np.tan(angle)
+                
+                else:
+                    dx = 1/np.tan(angle)
+                    dy = 1
+                for j in np.arange(-Nn, Nn):
+                    xi = np.round(j * dx) + node_idx[0] 
+                    yi = np.round(j * dy) + node_idx[1]
+                    if xi>=0 and xi<=Nx and yi>=0 and yi<=Ny:
+                        pmat[int(xi), int(yi)] = 1
+        else:
+            pmat = np.ones_like(p_matrix)
+
+        return pmat
+
+    p_line = p_matrix.copy()
     for _ in range(2):
-        p_matrix /= p_matrix.sum()
-        probs = p_matrix.ravel()
+        p_line /= p_line.sum()
+        probs = p_line.ravel()
         node_i = np.random.choice(node_args, size=1, replace=False, p=probs)
         nodes.append(node_i)
         R = 0.5 / np.sqrt(2)
@@ -87,6 +113,9 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
         )
         rbf = rbf.reshape(shape)
         p_matrix = p_matrix * (1 - rbf)
+        p_line = p_line * (1 - rbf)
+        pang = angle_filter(coords[node_i])
+        p_line = p_line * pang*100
 
     c1, c2 = coords[nodes]
     a = np.linspace(0, 1, 2 * Nx)
@@ -119,8 +148,9 @@ def random_problem(
     target_vf=0.5,
     r_scale=0.5,
     p_edge=100.0,
-    prob_distributed_loads=0.0,
-    prob_distributed_supports=0.0,
+    n_distributed_poisson = 2,
+    min_n_distributed = 1, 
+    distributed_bcs_angles = [0, np.pi/2, np.pi/4], 
 ):
     """
     Generates a random problem with a random mask, random supports and
@@ -138,6 +168,13 @@ def random_problem(
     r_scale: float, optional
         scale of the radial basis function, that controls how
         close the forces/supports can be to each other
+
+    min_n_distributed: int, optional
+        minimum number of distributed boundary conditions
+    n_distributed_poisson: int, optional
+        Poisson distribution parameter, tha is used to determine the number of 
+        distributed boundary conditions
+    
     """
 
     # iniitalize arrays for Normals(supports) and Forces
@@ -148,18 +185,40 @@ def random_problem(
     forces = np.zeros((Nx + 1, Ny + 1, 2))
     forces = forces.reshape(-1, 2)
 
-    # choices:
-    if np.random.rand(1) < 0.5:
-        # at least 1 support x, y, + at least 1 support x or y
+    sopt = np.random.rand(1) < 0.5
+
+    if sopt:
         n_xy_nodes = max(1, np.random.poisson(1))
         n_x_or_y_nodes = max(1, np.random.poisson(1))
+        n_supports  = n_xy_nodes + n_x_or_y_nodes
+    else:
+        nodes_dir1 = max(2, np.random.poisson(1))
+        nodes_dir2 = max(1, np.random.poisson(1))
+        n_supports = nodes_dir1 + nodes_dir2
+
+    n_load = max(1, np.random.poisson(2))
+    n_bcs = n_supports + n_load
+    n_line_bcs = min(max(min_n_distributed, np.random.poisson(n_distributed_poisson)), n_bcs)
+    is_distributed = np.random.choice(np.arange(n_bcs), n_line_bcs, replace=False)
+
+    #prob_distributed_supports = max_n_distributed/n_bcs 
+    #prob_distributed_loads = max_n_distributed/n_bcs
+
+    dist_p_counter = 0
+    # choices:
+    if sopt:
+        # at least 1 support x, y, + at least 1 support x or y
+        # n_xy_nodes = max(1, np.random.poisson(1))
+        # n_x_or_y_nodes = max(1, np.random.poisson(1))
 
         for nik in range(n_xy_nodes):
-            if np.random.rand(1) < prob_distributed_supports:
-                nodes_fn = random_line
+
+            if dist_p_counter in is_distributed:
+                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
             else:
                 nodes_fn = random_nodes
 
+            dist_p_counter += 1
             xy_node, p_matrix = nodes_fn(
                 1,
                 Ny,
@@ -172,11 +231,12 @@ def random_problem(
 
         for nikk in range(n_x_or_y_nodes):
 
-            if np.random.rand(1) < prob_distributed_supports:
-                nodes_fn = random_line
+            if dist_p_counter in is_distributed:
+                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
             else:
                 nodes_fn = random_nodes
-
+            
+            dist_p_counter += 1
             x_or_y_node, p_matrix = nodes_fn(
                 1,
                 Ny,
@@ -193,15 +253,15 @@ def random_problem(
     else:
         # at least 2 ux + uy or 2uy + ux
         dir1 = np.random.choice([0, 1])
-        nodes_dir1 = max(2, np.random.poisson(1))
-        nodes_dir2 = max(1, np.random.poisson(1))
+
 
         for nik in range(nodes_dir1):
-            if np.random.rand(1) < prob_distributed_supports:
-                nodes_fn = random_line
+            if dist_p_counter in is_distributed:
+                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
             else:
                 nodes_fn = random_nodes
-
+            
+            dist_p_counter += 1
             node_dir1, p_matrix = nodes_fn(
                 1,
                 Ny,
@@ -214,10 +274,11 @@ def random_problem(
 
         for nik in range(nodes_dir2):
 
-            if np.random.rand(1) < prob_distributed_supports:
-                nodes_fn = random_line
+            if dist_p_counter in is_distributed:
+                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
             else:
                 nodes_fn = random_nodes
+            dist_p_counter += 1
 
             node_dir2, p_matrix = nodes_fn(
                 1,
@@ -232,16 +293,16 @@ def random_problem(
 
     # Random loads:
 
-    n_load = max(1, np.random.poisson(2))
 
     for i in range(n_load):
         random_angle = npr.uniform(0, 2 * np.pi)
 
-        if np.random.rand(1) < prob_distributed_loads:
-            nodes_fn = random_line
+        if dist_p_counter in is_distributed:
+            nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
         else:
             nodes_fn = random_nodes
-
+    
+        dist_p_counter += 1
         load_nodes, p_matrix = nodes_fn(
             1,
             Ny,

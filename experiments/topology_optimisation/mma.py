@@ -31,9 +31,9 @@ def main(cfg):
 
     # Create a dictionary to store the results
     results = {
-        "steps_mma": [],
-        "compliance_mma": [],
-        "loss_mma": [],
+        "steps_mma_meta": [],
+        "compliance_mma_meta": [],
+        "loss_mma_meta": [],
         "target_vf": [],
     }
 
@@ -93,56 +93,63 @@ def main(cfg):
 
         opt.set_min_objective(objective)
         opt.add_inequality_constraint(constraint, 1e-8)
-        max_iterations = 200
+        max_iterations = cfg.meta_test_steps
         opt.set_maxeval(max_iterations + 1)
 
         # ###########################################################################
         # # Load a pre-trained model (optional)
         # ###########################################################################
-        # # Set up the design model
-        # cfg_train = OmegaConf.load(join(cfg.load_checkpoint, ".hydra/config.yaml"))
-        # # Create a random key for use in the script
-        # key = jr.PRNGKey(cfg_train.seed)
-        # model_key, learner_key = jr.split(key)
+        # Set up the design model
+        cfg_train = OmegaConf.load(
+            join(cfg.load_checkpoint, ".hydra/config.yaml")
+        )
+        # Create a random key for use in the script
+        key = jr.PRNGKey(cfg_train.seed)
+        model_key, learner_key = jr.split(key)
 
-        # generic_model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
-        #     key=model_key, **cfg_train.base_model.hyperparameters
-        # )
+        generic_model = mtp.models.get_model_by_name(
+            cfg_train.base_model.name
+        )(key=model_key, **cfg_train.base_model.hyperparameters)
 
-        # # Load the model parameters
-        # design_function = get_design_parameterisation(cfg_train)
+        # Load the model parameters
+        design_function = get_design_parameterisation(cfg_train)
 
-        # import equinox as eqx
+        import equinox as eqx
 
-        # learned_model = eqx.tree_deserialise_leaves(
-        #     f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
-        # )
+        learned_model = eqx.tree_deserialise_leaves(
+            f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
+        )
 
-        # # Use the learned model to predict the initialisation
-        # coords = get_grid_coords(domain_shape)
+        # Use the learned model to predict the initialisation
+        coords = get_grid_coords(domain_shape)
 
-        # if cfg_train.strain_energy_input:
-        #     e = problem["strain_energy"].reshape(-1, 1)
-        #     input = jnp.concatenate([coords, e], axis=1)
-        # else:
-        #     input = coords
+        if cfg_train.strain_energy_input:
+            e = problem["strain_energy"].reshape(-1, 1)
+            input = jnp.concatenate([coords, e], axis=1)
+        else:
+            input = coords
 
-        # params, static = eqx.partition(learned_model, eqx.is_array)
+        params, static = eqx.partition(learned_model, eqx.is_array)
 
-        # x0 = jax.vmap(design_function, in_axes=(None, 0, None, None))(input, problem, params, static)
+        x0 = jax.vmap(design_function, in_axes=(None, 0, None, None))(
+            input, problem, params, static
+        )
 
-        # x0 = x0.squeeze().flatten()
+        x0 = x0.squeeze().flatten()
 
         # Optimise the design
         x = opt.optimize(x0)
 
         # Store the results
-        results["steps_mma"].append(opt.get_numevals() - 1)
-        results["compliance_mma"].append(opt.last_optimum_value())
-        results["loss_mma"].append(
+        results["steps_mma_meta"].append(opt.get_numevals() - 1)
+        results["compliance_mma_meta"].append(opt.last_optimum_value())
+        results["loss_mma_meta"].append(
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )
         results["target_vf"].append(problem["target_vf"].item())
+
+        if i > 3:
+            break
 
     # Convert the results to a DataFrame
     df = pd.DataFrame(results)
@@ -154,7 +161,7 @@ def main(cfg):
     results_path.mkdir(parents=True, exist_ok=True)
 
     df.to_csv(
-        results_path / f"mma_test_{cfg.meta_test_steps}.csv",
+        results_path / f"mma_meta_test_{cfg.meta_test_steps}.csv",
         index=False,
     )
 

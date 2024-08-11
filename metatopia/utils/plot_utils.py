@@ -4,6 +4,7 @@ from typing import Literal
 import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import matplotlib.ticker as ticker
 import numpy as np
 import seaborn as sns
 from matplotlib.lines import Line2D
@@ -252,152 +253,6 @@ def plot_performance_profiles(
         plt.show()
 
 
-# def plot_compliance_comparison(
-#     metrics_standard,  # multiple initialisations
-#     metrics_meta,
-#     adapted_state_std,
-#     adapted_state_meta,
-#     labels=None,
-#     save_path=None,
-#     save_name=None,
-# ):
-#     n_plots = len(metrics_meta.compliance)
-
-#     fig, axs = plt.subplots(
-#         nrows=1,
-#         ncols=n_plots,
-#         subplot_kw=dict(box_aspect=1),
-#         sharey=True,
-#         squeeze=False,
-#         figsize=LARGE_FIGURE,
-#     )
-
-#     iters = np.arange(len(metrics_meta.compliance[0]))
-
-#     colors = sns.color_palette()
-
-#     steps_meta = adapted_state_meta.step
-
-#     for i, (ax, color) in enumerate(zip(axs.flat, colors)):
-
-#         iters_meta = np.arange(steps_meta[i] + 1)
-
-#         ax.plot(
-#             iters_meta,
-#             metrics_meta.compliance[i][: steps_meta[i] + 1],
-#             linewidth=2,
-#             color=color,
-#             zorder=4,
-#         )
-
-#         # Mark convergence points
-#         ax.scatter(
-#             steps_meta[i],
-#             metrics_meta.compliance[i][steps_meta[i]],
-#             color=color,
-#             zorder=5,
-#         )
-
-#         steps_standard = adapted_state_std.step
-#         iters_standard = np.arange(steps_standard[i] + 1)
-#         ax.plot(
-#             iters_standard,
-#             metrics_standard.compliance[i][: steps_standard[i] + 1],
-#             linestyle="--",
-#             linewidth=0.75,
-#             color=color,
-#             zorder=3,
-#         )
-
-#         ax.scatter(
-#             steps_standard[i],
-#             metrics_standard.compliance[i][steps_standard[i]],
-#             edgecolor=color,
-#             color="white",
-#             zorder=4,
-#         )
-
-#         ax.set_title(labels[i], weight="bold")
-
-#         # ax.grid(True, zorder=0)
-
-#         # Formatting the axes
-#         ax.set_xlim(0, iters[-1])
-
-#         ax.set_yscale("log")
-#         ax.xaxis.set_major_formatter(plt.ScalarFormatter())
-#         ax.set_xlabel("Inner loop iteration")
-
-#         # Add an inset in the top right corner
-#         # Add inset
-#         axins = inset_axes(ax, width="30%", height="30%", loc="upper right")
-#         axins.plot(
-#             iters_meta,
-#             metrics_meta.compliance[i][: steps_meta[i] + 1],
-#             color=color,
-#         )
-#         axins.plot(
-#             iters_standard,
-#             metrics_standard.compliance[i][: steps_standard[i] + 1],
-#             linestyle="--",
-#             linewidth=0.75,
-#             color=color,
-#         )
-#         axins.set_xlim(0, 10)
-#         axins.set_ylim(
-#             0.9
-#             * min(
-#                 min(metrics_meta.compliance[i][:10]),
-#                 min(metrics_standard.compliance[i][:10]),
-#             ),
-#             1.1
-#             * max(
-#                 max(metrics_meta.compliance[i][:10]),
-#                 max(metrics_standard.compliance[i][:10]),
-#             ),
-#         )
-#         axins.set_yscale("log")
-#         axins.xaxis.set_major_formatter(plt.ScalarFormatter())
-
-#         # Set ticks to have smaller font size
-#         axins.tick_params(axis="both", labelsize=5)
-
-#     plt.subplots_adjust(
-#         hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
-#     )
-
-#     axs[0, 0].set_ylabel("Log compliance")
-
-#     # Custom legend
-#     handles = [
-#         Line2D([0], [0], color="gray", lw=2, label="Meta"),
-#         Line2D(
-#             [0],
-#             [0],
-#             color="gray",
-#             linestyle="--",
-#             lw=0.75,
-#             label="Regular",
-#         ),
-#     ]
-
-#     # Create a color bar to indicate task numbers
-#     fig.legend(
-#         handles=handles,
-#         loc="outside lower center",
-#         ncol=2,
-#         frameon=False,
-#     )
-
-#     if save_path and save_name:
-#         save_figure(save_path, save_name)
-#     else:
-#         plt.show()
-
-
-###############################################################################
-
-
 def plot_test_designs(
     designs_standard,
     designs_meta,
@@ -515,6 +370,7 @@ def plot_test_designs(
             color=colors[1],
             label="Forces",
             zorder=2,
+            alpha=0.5,
             clip_on=False,
         )
 
@@ -528,6 +384,7 @@ def plot_test_designs(
             scale_units="xy",
             scale=0.15 * (base_Nx / Nx),
             color=colors[1],
+            alpha=0.5,
             linewidths=0,
             width=0.010,
             zorder=2,
@@ -627,10 +484,11 @@ def plot_test_designs(
 
         # Formatting the axes
         ax.set_xlim(0, max_iters[-1])
+        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
+        ax.yaxis.set_minor_formatter(ticker.NullFormatter())
+        ax.set_xlabel("Iteration")
 
         ax.set_yscale("log")
-        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
-        ax.set_xlabel("Iteration")
 
         # Add an inset in the top right corner
         # Add inset
@@ -661,6 +519,7 @@ def plot_test_designs(
             ),
         )
         axins.set_yscale("log")
+        axins.yaxis.set_minor_formatter(ticker.NullFormatter())
         axins.xaxis.set_major_formatter(plt.ScalarFormatter())
 
         # Set ticks to have smaller font size

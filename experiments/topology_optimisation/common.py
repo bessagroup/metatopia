@@ -403,6 +403,7 @@ def run_meta_testing(
     results_path.mkdir(parents=True, exist_ok=True)
 
     if cfg_eval.read_results:
+        # Read the results from the csv
         df = pd.read_csv(
             results_path
             / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv"
@@ -416,12 +417,12 @@ def run_meta_testing(
             mma_meta_df = pd.read_csv(
                 results_path / f"mma_meta_test_{cfg_eval.meta_test_steps}.csv"
             )
-
+        
         except FileNotFoundError:
-            mtp.logger.info("No MMA results found.")
             mma_df = None
+            mma_meta_df = None
     else:
-        mma_df = None
+        # Alternatively, run the meta-testing
 
         # STEP 1. Iterate over the whole meta-test set, adapt until convergence
         # and note the results for each task - this only needs to be done once
@@ -500,23 +501,25 @@ def run_meta_testing(
         if not remaining_indices:
             break
 
-    if mma_df is not None:
-        key = "target_vf"
-        df = pd.merge_asof(
-            df.sort_values(key),
-            mma_df.sort_values(key),
-            direction="nearest",
-            on=key,
-        )
+    # if mma results are available, merge them with the meta-test results
+    if cfg_eval.read_results:
+        if mma_df is not None:
+            key = "target_vf"
+            df = pd.merge_asof(
+                df.sort_values(key),
+                mma_df.sort_values(key),
+                direction="nearest",
+                on=key,
+            )
 
-    if mma_meta_df is not None:
-        key = "target_vf"
-        df = pd.merge_asof(
-            df.sort_values(key),
-            mma_meta_df.sort_values(key),
-            direction="nearest",
-            on=key,
-        )
+        if mma_meta_df is not None:
+            key = "target_vf"
+            df = pd.merge_asof(
+                df.sort_values(key),
+                mma_meta_df.sort_values(key),
+                direction="nearest",
+                on=key,
+            )
 
     # Ensure the samples are in the correct order
     ordered_samples = [selected_samples[idx] for idx in selected_indices]

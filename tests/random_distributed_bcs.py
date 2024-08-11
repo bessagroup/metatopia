@@ -41,6 +41,8 @@ def plot_problem(x, problem):
 class TopOptConfig(NamedTuple):
     Nx: int
     Ny: int
+    Lx: float
+    Ly: float
     young: float
     poisson: float
     young_min: float
@@ -98,6 +100,8 @@ if check_inits:
 to_cfg = TopOptConfig(
     Nx=Nx,
     Ny=Ny,
+    Lx=64.0,
+    Ly=64.0,
     young=1.0,
     poisson=0.3,
     young_min=1e-9,
@@ -115,9 +119,35 @@ cfg = Config(
     top_opt=to_cfg,
     load_checkpoint='temp_results_mma')
 
+def check_for_overlaps(cfg):
+    num_problems = 1000
+    domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
+    for i in range(num_problems):
+        mtp.logger.info(f"Processing problem {i}/{num_problems}")
+        max_iterations = 0
+        # if i==31:
+        #     print('tahts the one')
+        
+
+        random_vf = npr.uniform(low=0.2, high=0.5)
+        problem = random_problem(
+            Nx=Nx,
+            Ny=Ny,
+            target_vf=np.array([random_vf]),
+            p_edge=p_edge,
+            n_distributed_poisson = 1,
+            min_n_distributed = 1,         )
+        nb = np.any(problem['normals']>0, axis = 2)
+        fb = np.any(problem['forces']>0, axis = 2)
+        overlaps = np.logical_and(fb, nb).any()
+
+        assert np.logical_not(overlaps), "Overlapping forces and supports"
+    return True
+
+
 
 def main(cfg):
-    num_problems = 1
+    num_problems = 20
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
 
@@ -133,6 +163,7 @@ def main(cfg):
 
     for i in range(num_problems):
         mtp.logger.info(f"Processing problem {i}/{num_problems}")
+        max_iterations = 10
 
         random_vf = npr.uniform(low=0.2, high=0.5)
         problem = random_problem(
@@ -140,9 +171,8 @@ def main(cfg):
             Ny=Ny,
             target_vf=np.array([random_vf]),
             p_edge=p_edge,
-            prob_distributed_loads=0.2,
-            prob_distributed_supports=0.2,
-        )
+            n_distributed_poisson = 1,
+            min_n_distributed = 1,         )
 
         # Set up the solver
         solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
@@ -150,6 +180,12 @@ def main(cfg):
         init_compliance, init_ce = solver_ce(ref_design, problem)
 
         problem["reference_compliance"] = init_compliance
+
+        nb = np.any(problem['normals']>0, axis = 2)
+        fb = np.any(problem['forces']>0, axis = 2)
+        overlaps = np.logical_and(fb, nb).any()
+
+        assert np.logical_not(overlaps), "Overlapping forces and supports"
 
         def design_parameterisation(x):
             rho = x.reshape(domain_shape)
@@ -201,7 +237,6 @@ def main(cfg):
 
         opt.set_min_objective(objective)
         opt.add_inequality_constraint(constraint, 1e-8)
-        max_iterations = 50
         opt.set_maxeval(max_iterations + 1)
 
         # ###########################################################################
@@ -218,6 +253,8 @@ def main(cfg):
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )
         results["target_vf"].append(problem["target_vf"].item())
+
+
 
     # Convert the results to a DataFrame
     df = pd.DataFrame(results)
@@ -237,4 +274,5 @@ def main(cfg):
 
 
 if __name__ == "__main__":
+    #check_for_overlaps(cfg)
     main(cfg)

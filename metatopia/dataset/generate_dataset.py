@@ -1,12 +1,13 @@
 import os
 import time
+from functools import partial
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import numpy.random as npr
-from functools import partial
+
 import metatopia as mtp
 
 
@@ -61,8 +62,15 @@ def rbff(coords, point, r_scale):
     return rbf
 
 
-def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5, 
-                distributed_bcs_angles = [0, np.pi/2, np.pi]):
+def random_line(
+    n,
+    Ny,
+    Nx,
+    p_edge=10.0,
+    p_matrix=None,
+    r_scale=0.5,
+    distributed_bcs_angles=[0, np.pi / 2, np.pi],
+):
     shape = (Nx + 1, Ny + 1)
     n_max = shape[0] * shape[1]
     node_args = np.arange(n_max)
@@ -82,21 +90,23 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5,
         pmat = np.zeros_like(p_matrix)
         if distributed_bcs_angles is not None:
             for angle in distributed_bcs_angles:
-                node_idx = (node_coords[0] +0.5) * np.array([Nx, Ny])
-                if angle < np.pi/4:
+                node_idx = (node_coords[0] + 0.5) * np.array([Nx, Ny])
+                if angle < np.pi / 4:
                     dx = 1
                     dy = np.tan(angle)
-                
+
                 else:
-                    dx = 1/np.tan(angle)
+                    dx = 1 / np.tan(angle)
                     dy = 1
                 for j in np.arange(-Nn, Nn):
                     carry_prob = 1.0
-                    xi = np.round(j * dx) + node_idx[0] 
+                    xi = np.round(j * dx) + node_idx[0]
                     yi = np.round(j * dy) + node_idx[1]
-                    if xi>=0 and xi<=Nx and yi>=0 and yi<=Ny:
+                    if xi >= 0 and xi <= Nx and yi >= 0 and yi <= Ny:
                         # added to avoid intersections
-                        carry_prob = np.minimum(carry_prob, p_matrix[int(xi), int(yi)])
+                        carry_prob = np.minimum(
+                            carry_prob, p_matrix[int(xi), int(yi)]
+                        )
                         pmat[int(xi), int(yi)] = np.minimum(1, carry_prob)
         else:
             pmat = np.ones_like(p_matrix)
@@ -118,7 +128,7 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5,
         p_matrix = p_matrix * (1 - rbf)
         p_line = p_line * (1 - rbf)
         pang = angle_filter(coords[node_i])
-        p_line = p_line * pang*100
+        p_line = p_line * pang * 100
 
     c1, c2 = coords[nodes]
     a = np.linspace(0, 1, 2 * Nx)
@@ -151,9 +161,9 @@ def random_problem(
     target_vf=0.5,
     r_scale=0.5,
     p_edge=100.0,
-    n_distributed_poisson = 2,
-    min_n_distributed = 1, 
-    distributed_bcs_angles = [0, np.pi/2, np.pi/4], 
+    n_distributed_poisson=2,
+    min_n_distributed=1,
+    distributed_bcs_angles=[0, np.pi / 2, np.pi / 4],
 ):
     """
     Generates a random problem with a random mask, random supports and
@@ -175,9 +185,9 @@ def random_problem(
     min_n_distributed: int, optional
         minimum number of distributed boundary conditions
     n_distributed_poisson: int, optional
-        Poisson distribution parameter, tha is used to determine the number of 
+        Poisson distribution parameter, tha is used to determine the number of
         distributed boundary conditions
-    
+
     """
 
     # iniitalize arrays for Normals(supports) and Forces
@@ -193,7 +203,7 @@ def random_problem(
     if sopt:
         n_xy_nodes = max(1, np.random.poisson(1))
         n_x_or_y_nodes = max(1, np.random.poisson(1))
-        n_supports  = n_xy_nodes + n_x_or_y_nodes
+        n_supports = n_xy_nodes + n_x_or_y_nodes
     else:
         nodes_dir1 = max(2, np.random.poisson(1))
         nodes_dir2 = max(1, np.random.poisson(1))
@@ -201,11 +211,15 @@ def random_problem(
 
     n_load = max(1, np.random.poisson(2))
     n_bcs = n_supports + n_load
-    n_line_bcs = min(max(min_n_distributed, np.random.poisson(n_distributed_poisson)), n_bcs)
-    is_distributed = np.random.choice(np.arange(n_bcs), n_line_bcs, replace=False)
+    n_line_bcs = min(
+        max(min_n_distributed, np.random.poisson(n_distributed_poisson)), n_bcs
+    )
+    is_distributed = np.random.choice(
+        np.arange(n_bcs), n_line_bcs, replace=False
+    )
 
-    #prob_distributed_supports = max_n_distributed/n_bcs 
-    #prob_distributed_loads = max_n_distributed/n_bcs
+    # prob_distributed_supports = max_n_distributed/n_bcs
+    # prob_distributed_loads = max_n_distributed/n_bcs
     p_matrix = np.ones((Nx + 1, Ny + 1)) * p_edge
     p_matrix[1:-1, 1:-1] = 1.0
 
@@ -219,7 +233,9 @@ def random_problem(
         for nik in range(n_xy_nodes):
 
             if dist_p_counter in is_distributed:
-                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
+                nodes_fn = partial(
+                    random_line, distributed_bcs_angles=distributed_bcs_angles
+                )
             else:
                 nodes_fn = random_nodes
 
@@ -238,10 +254,12 @@ def random_problem(
         for nikk in range(n_x_or_y_nodes):
 
             if dist_p_counter in is_distributed:
-                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
+                nodes_fn = partial(
+                    random_line, distributed_bcs_angles=distributed_bcs_angles
+                )
             else:
                 nodes_fn = random_nodes
-            
+
             dist_p_counter += 1
             x_or_y_node, p_matrix = nodes_fn(
                 1,
@@ -260,13 +278,14 @@ def random_problem(
         # at least 2 ux + uy or 2uy + ux
         dir1 = np.random.choice([0, 1])
 
-
         for nik in range(nodes_dir1):
             if dist_p_counter in is_distributed:
-                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
+                nodes_fn = partial(
+                    random_line, distributed_bcs_angles=distributed_bcs_angles
+                )
             else:
                 nodes_fn = random_nodes
-            
+
             dist_p_counter += 1
             node_dir1, p_matrix = nodes_fn(
                 1,
@@ -282,7 +301,9 @@ def random_problem(
         for nik in range(nodes_dir2):
 
             if dist_p_counter in is_distributed:
-                nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
+                nodes_fn = partial(
+                    random_line, distributed_bcs_angles=distributed_bcs_angles
+                )
             else:
                 nodes_fn = random_nodes
             dist_p_counter += 1
@@ -300,15 +321,16 @@ def random_problem(
 
     # Random loads:
 
-
     for i in range(n_load):
         random_angle = npr.uniform(0, 2 * np.pi)
 
         if dist_p_counter in is_distributed:
-            nodes_fn = partial(random_line, distributed_bcs_angles=distributed_bcs_angles)
+            nodes_fn = partial(
+                random_line, distributed_bcs_angles=distributed_bcs_angles
+            )
         else:
             nodes_fn = random_nodes
-    
+
         dist_p_counter += 1
         load_nodes, p_matrix = nodes_fn(
             1,
@@ -328,18 +350,24 @@ def random_problem(
     # # create 5 subplots to visualize mask, forces and supports
     strain_energy = None
 
-    nb = np.any(normals>0, axis = 2)
-    fb = np.any(forces>0, axis = 2)
+    nb = np.any(normals > 0, axis=2)
+    fb = np.any(forces > 0, axis=2)
     overlaps = np.logical_and(fb, nb).any()
 
     if overlaps:
-        return random_problem(Nx, Ny, 
-                              target_vf, r_scale, p_edge, 
-                              n_distributed_poisson,
-                              min_n_distributed, distributed_bcs_angles)
+        return random_problem(
+            Nx,
+            Ny,
+            target_vf,
+            r_scale,
+            p_edge,
+            n_distributed_poisson,
+            min_n_distributed,
+            distributed_bcs_angles,
+        )
     else:
         return {
-             "normals": normals,
+            "normals": normals,
             "forces": forces,
             "target_vf": target_vf,
             "strain_energy": strain_energy,
@@ -386,50 +414,6 @@ def process_strain_energy(ce):
     ce = np.log(ce)
     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
     return ce
-
-
-# from metatopia.dataset import get_iterator_fn
-
-# iterator_fn = get_iterator_fn(directory, seed=0)
-
-# iterator = iterator_fn(batch_size=1)
-# negative_counter = 0
-
-# for i, problem in enumerate(iterator):
-#     domain_shape = (Ny, Nx)
-#     ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-
-#     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
-#     init_compliance, ce = solver(ref_design, problem)
-#     is_negative = ce.min() < 0.0 and abs(ce.min()) > 1e-6
-#     if is_negative:
-#         print(f"Negative compliance: {ce.min()} in sample {i}")
-#         print(f"Volume fraction: {problem['target_vf']}")
-#         negative_counter += 1
-
-
-# print(f"Negative values in compliance: {negative_counter}")
-
-# import matplotlib.pyplot as plt
-
-
-# fig, axs = plt.subplots(1, 2, figsize=(10, 5))
-# axs[0].imshow(ce.reshape(Ny, Nx))
-# axs[0].set_title("Strain energy upscaled")
-# axs[0].scatter(np.where(ce < 0)[1], np.where(ce < 0)[0], c="r", s=10)
-# axs[1].imshow(problem["strain_energy"].reshape(Ny, Nx))
-# axs[1].set_title("Strain energy original")
-# # Show where the negative values are
-
-# plt.show()
-
-# print("Initial compliance:", init_compliance)
-
-
-# Load a sample from the test set, calculate the compliance and strain energy and compare with the reference values
-
-# Load the sample
-# data = np.load("experiments/topology_optimisation/data/new/test/problem_000000.npz")
 
 
 def generate_dataset():

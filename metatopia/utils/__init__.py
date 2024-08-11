@@ -1,5 +1,6 @@
 from .misc import get_grid_coords
 from .plot_utils import (
+    plot_design_gallery,
     plot_meta_losses,
     plot_performance_profiles,
     plot_test_designs,

@@ -91,10 +91,13 @@ def random_line(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5,
                     dx = 1/np.tan(angle)
                     dy = 1
                 for j in np.arange(-Nn, Nn):
+                    carry_prob = 1.0
                     xi = np.round(j * dx) + node_idx[0] 
                     yi = np.round(j * dy) + node_idx[1]
                     if xi>=0 and xi<=Nx and yi>=0 and yi<=Ny:
-                        pmat[int(xi), int(yi)] = 1
+                        # added to avoid intersections
+                        carry_prob = np.minimum(carry_prob, p_matrix[int(xi), int(yi)])
+                        pmat[int(xi), int(yi)] = np.minimum(1, carry_prob)
         else:
             pmat = np.ones_like(p_matrix)
 
@@ -203,6 +206,8 @@ def random_problem(
 
     #prob_distributed_supports = max_n_distributed/n_bcs 
     #prob_distributed_loads = max_n_distributed/n_bcs
+    p_matrix = np.ones((Nx + 1, Ny + 1)) * p_edge
+    p_matrix[1:-1, 1:-1] = 1.0
 
     dist_p_counter = 0
     # choices:
@@ -223,6 +228,7 @@ def random_problem(
                 1,
                 Ny,
                 Nx,
+                p_matrix=p_matrix,
                 p_edge=p_edge,
                 r_scale=r_scale,
             )
@@ -266,6 +272,7 @@ def random_problem(
                 1,
                 Ny,
                 Nx,
+                p_matrix=p_matrix,
                 p_edge=p_edge,
                 r_scale=r_scale,
             )
@@ -321,12 +328,22 @@ def random_problem(
     # # create 5 subplots to visualize mask, forces and supports
     strain_energy = None
 
-    return {
-        "normals": normals,
-        "forces": forces,
-        "target_vf": target_vf,
-        "strain_energy": strain_energy,
-    }
+    nb = np.any(normals>0, axis = 2)
+    fb = np.any(forces>0, axis = 2)
+    overlaps = np.logical_and(fb, nb).any()
+
+    if overlaps:
+        return random_problem(Nx, Ny, 
+                              target_vf, r_scale, p_edge, 
+                              n_distributed_poisson,
+                              min_n_distributed, distributed_bcs_angles)
+    else:
+        return {
+             "normals": normals,
+            "forces": forces,
+            "target_vf": target_vf,
+            "strain_energy": strain_energy,
+        }
 
 
 # ----------------------------------------------------------

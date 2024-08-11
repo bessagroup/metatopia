@@ -582,19 +582,7 @@ def plot_test_designs(
     for ax in axs[:, 0]:
         ax.yaxis.set_label_coords(-0.2, 0.5)
 
-    # handles, labels = ax.get_legend_handles_labels()
-    # by_label = dict(zip(labels, handles))
-
-    # # Legend for the first two rows
-    # fig.legend(
-    #     by_label.values(),
-    #     by_label.keys(),
-    #     loc="outside center right",
-    #     ncol=1,
-    # )
-
     # Third row
-
     colors = sns.color_palette()
     max_iters = np.arange(len(metrics_meta_inner.compliance[0]))
 
@@ -686,3 +674,282 @@ def plot_test_designs(
         save_figure(save_path, save_name)
     else:
         plt.show()
+
+
+def plot_design_gallery(
+    designs,
+    test_batch,
+    save_path=None,
+    save_name=None,
+):
+    # Define the number of rows and columns
+    nrows, ncols = 4, 4
+    total_plots = nrows * ncols
+
+    # Extend designs to fill the grid if there are fewer than total_plots designs
+    if len(designs) < total_plots:
+        blank_design = np.zeros_like(designs[0])
+        designs = np.concatenate(
+            [
+                designs,
+                np.tile(blank_design, (total_plots - len(designs), 1, 1)),
+            ]
+        )
+
+    # Concatenate forces and supports
+    forces = jnp.concatenate([test_batch["forces"][: len(designs)]], axis=0)
+    normals = jnp.concatenate([test_batch["normals"][: len(designs)]], axis=0)
+
+    _, Ny, Nx = designs.shape
+    x = np.arange(Nx + 1)
+    y = np.arange(Ny + 1)
+
+    fig, axs = plt.subplots(
+        nrows=nrows,
+        ncols=ncols,
+        figsize=(12, 12),
+        squeeze=False,
+        subplot_kw=dict(box_aspect=1),
+    )
+
+    # Plot designs
+    for i, ax in enumerate(axs.flat):
+        cmap = mpl.cm.get_cmap("Dark2")
+        colors = cmap.colors
+        im = ax.pcolormesh(
+            x,
+            y,
+            designs[i],
+            antialiased=True,
+            vmin=0,
+            vmax=1,
+            zorder=0,
+            cmap="Greys",
+            edgecolors="None",
+        )
+
+        # Add forces using quiver
+        force = forces[i]
+        force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+        Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
+        Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+
+        base_Nx, base_Ny = 64, 64
+
+        ax.scatter(
+            force_indices[:, 0],
+            force_indices[:, 1],
+            linewidths=0,
+            color=colors[1],
+            label="Forces",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.quiver(
+            force_indices[:, 0],
+            force_indices[:, 1],
+            Fx,
+            Fy,
+            angles="xy",
+            scale_units="xy",
+            scale=0.15 * (base_Nx / Nx),
+            color=colors[1],
+            linewidths=0,
+            width=0.010,
+            zorder=2,
+            clip_on=False,
+        )
+
+        # Add supports as scatter points
+        support = normals[i]
+        x_support_indices = np.argwhere((support[:, :, 0] != 0))
+        y_support_indices = np.argwhere((support[:, :, 1] != 0))
+
+        ax.scatter(
+            x_support_indices[:, 0],
+            x_support_indices[:, 1],
+            marker=6,
+            s=30,
+            linewidths=0,
+            color=colors[0],
+            label="X supports",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.scatter(
+            y_support_indices[:, 0],
+            y_support_indices[:, 1],
+            linewidths=0,
+            marker=5,
+            s=30,
+            color=colors[3],
+            label="Y supports",
+            zorder=2,
+            clip_on=False,
+        )
+
+        ax.set_aspect("equal")
+        ax.set_yticks([])
+        ax.set_xticks([])
+
+        ax.set_axisbelow(True)
+
+        for k, spine in ax.spines.items():
+            spine.set_zorder(0)
+
+    if save_path and save_name:
+        save_figure(save_path, save_name)
+    else:
+        plt.show()
+
+
+# def plot_design_gallery(
+#     designs_standard,
+#     designs_meta,
+#     test_batch,
+#     labels=None,
+#     save_path=None,
+#     save_name=None,
+# ):
+#     # Determine the number of plots from the input designs
+#     n_plots = len(designs_standard)
+
+#     # Default labels if none are provided
+#     if labels is None:
+#         labels = [f"Task {i+1}" for i in range(n_plots)]
+
+#     # Ensure labels are provided for both rows
+#     if len(labels) < n_plots:
+#         raise ValueError(
+#             "Number of labels must match the number of plots in each row."
+#         )
+
+#     # Concatenate designs
+#     designs = jnp.concatenate(
+#         [designs_standard[:n_plots], designs_meta[:n_plots]], axis=0
+#     )
+
+#     # Concatenate forces and supports
+#     forces = jnp.concatenate([test_batch["forces"][:n_plots]] * 2, axis=0)
+#     normals = jnp.concatenate([test_batch["normals"][:n_plots]] * 2, axis=0)
+
+#     _, Ny, Nx = designs.shape
+#     x = np.arange(Nx + 1)
+#     y = np.arange(Ny + 1)
+
+#     fig, axs = plt.subplots(
+#         nrows=2,
+#         ncols=n_plots,
+#         figsize=(10, 5),
+#         squeeze=False,
+#         subplot_kw=dict(box_aspect=1),
+#     )
+
+#     # Plot designs
+
+#     for i, ax in enumerate(axs.flat):
+#         cmap = mpl.cm.get_cmap("Dark2")
+#         colors = cmap.colors
+#         im = ax.pcolormesh(
+#             x,
+#             y,
+#             designs[i],
+#             antialiased=True,
+#             vmin=0,
+#             vmax=1,
+#             zorder=0,
+#             cmap="Greys",
+#             edgecolors="None",
+#         )
+
+#         # Set title
+#         ax.set_title(
+#             r"$\bf{" + labels[i % n_plots] + r"}$",
+#             pad=10,
+#             fontsize=7,
+#         )
+
+#         # Add forces using quiver
+#         force = forces[i]
+#         force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+#         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
+#         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+
+#         base_Nx, base_Ny = 64, 64
+
+#         ax.scatter(
+#             force_indices[:, 0],
+#             force_indices[:, 1],
+#             linewidths=0,
+#             color=colors[1],
+#             label="Forces",
+#             zorder=2,
+#             clip_on=False,
+#         )
+
+#         # [NOTE] The scaling solution here is bit hacky
+#         ax.quiver(
+#             force_indices[:, 0],
+#             force_indices[:, 1],
+#             Fx,
+#             Fy,
+#             angles="xy",
+#             scale_units="xy",
+#             scale=0.15 * (base_Nx / Nx),
+#             color=colors[1],
+#             linewidths=0,
+#             width=0.010,
+#             zorder=2,
+#             clip_on=False,
+#         )
+
+#         # Add supports as scatter points
+#         support = normals[i]
+#         x_support_indices = np.argwhere((support[:, :, 0] != 0))
+#         y_support_indices = np.argwhere((support[:, :, 1] != 0))
+
+#         ax.scatter(
+#             x_support_indices[:, 0],
+#             x_support_indices[:, 1],
+#             marker=6,
+#             s=30,
+#             linewidths=0,
+#             color=colors[0],
+#             label="X supports",
+#             zorder=2,
+#             clip_on=False,
+#         )
+
+#         ax.scatter(
+#             y_support_indices[:, 0],
+#             y_support_indices[:, 1],
+#             linewidths=0,
+#             marker=5,
+#             s=30,
+#             color=colors[3],
+#             label="Y supports",
+#             zorder=2,
+#             clip_on=False,
+#         )
+
+#         ax.set_aspect("equal")
+#         ax.set_yticks([])
+#         ax.set_xticks([])
+
+#         ax.set_axisbelow(True)
+
+#         for k, spine in ax.spines.items():
+#             spine.set_zorder(0)
+
+#     plt.subplots_adjust(
+#         hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+#     )
+
+#     if save_path and save_name:
+#         save_figure(save_path, save_name)
+#     else:
+#         plt.show()

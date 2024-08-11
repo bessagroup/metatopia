@@ -411,11 +411,19 @@ def run_meta_testing(
             mma_df = pd.read_csv(
                 results_path / f"mma_test_{cfg_eval.meta_test_steps}.csv"
             )
+
+            mma_meta_df = pd.read_csv(
+                results_path / f"mma_meta_test_{cfg_eval.meta_test_steps}.csv"
+            )
+
         except FileNotFoundError:
             mtp.logger.info("No MMA results found.")
             mma_df = None
+            mma_meta_df = None
 
     else:
+        mma_df = None
+        mma_meta_df = None
         # STEP 1. Iterate over the whole meta-test set, adapt until convergence
         # and note the results for each task - this only needs to be done once
 
@@ -498,6 +506,15 @@ def run_meta_testing(
         df = pd.merge_asof(
             df.sort_values(key),
             mma_df.sort_values(key),
+            direction="nearest",
+            on=key,
+        )
+
+    if mma_meta_df is not None:
+        key = "target_vf"
+        df = pd.merge_asof(
+            df.sort_values(key),
+            mma_meta_df.sort_values(key),
             direction="nearest",
             on=key,
         )

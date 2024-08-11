@@ -148,15 +148,31 @@ def plot_performance_profiles(
             solver_taus[:, i] = (performance_ratios <= tau).mean(axis=0)
 
         for i, (solver, color) in enumerate(zip(solvers, colors)):
+            is_std_best = "std_3" in solver
+            is_std = "std" in solver and not is_std_best
 
-            is_std = "std" in solver
-            is_mma = "mma" in solver
-            linewidth = 1
+            is_mma_meta = "mma_meta" in solver
+            is_mma = "mma" in solver and not is_mma_meta
+
+            linewidth = 0.5 if is_std else 1.5
             linestyle = "solid"
             alpha = 0.5 if is_std else 1.0
-            zorder = 2 if is_std else 3 if is_mma else 4
 
-            color = colors[1] if is_std else colors[2] if is_mma else colors[0]
+            zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
+
+            color = (
+                colors[1]
+                if is_std_best
+                else (
+                    "gray"
+                    if is_std
+                    else (
+                        colors[2]
+                        if is_mma
+                        else colors[3] if is_mma_meta else colors[0]
+                    )
+                )
+            )
 
             axs[id].step(
                 unique_taus,
@@ -189,24 +205,32 @@ def plot_performance_profiles(
             [0],
             color=colors[0],
             linestyle="solid",
-            lw=1,
-            label="SIREN (meta-learned initialisation)",
+            lw=1.5,
+            label="SIREN (meta)",
         ),
         Line2D(
             [0],
             [0],
             color=colors[1],
             linestyle="solid",
-            lw=1,
-            label="SIREN (random initialisations)",
+            lw=1.5,
+            label="SIREN (regular)",
         ),
         Line2D(
             [0],
             [0],
             color=colors[2],
             linestyle="solid",
-            lw=1,
-            label="MMA (no reparameterisation, uniform initialisation)",
+            lw=1.5,
+            label="MMA (regular)",
+        ),
+        Line2D(
+            [0],
+            [0],
+            color=colors[3],
+            linestyle="solid",
+            lw=1.5,
+            label="MMA (meta-learned init from SIREN)",
         ),
     ]
 
@@ -214,7 +238,7 @@ def plot_performance_profiles(
     fig.legend(
         handles=handles,
         loc="outside lower center",
-        ncol=3,
+        ncol=4,
         frameon=False,
     )
 
@@ -519,7 +543,8 @@ def plot_test_designs(
             x_support_indices[:, 0],
             x_support_indices[:, 1],
             marker=6,
-            s=30,
+            s=50,
+            alpha=0.5,
             linewidths=0,
             color=colors[0],
             label="X supports",
@@ -532,7 +557,8 @@ def plot_test_designs(
             y_support_indices[:, 1],
             linewidths=0,
             marker=5,
-            s=30,
+            alpha=0.5,
+            s=50,
             color=colors[3],
             label="Y supports",
             zorder=2,
@@ -651,7 +677,7 @@ def plot_test_designs(
 
         # Set ticks to have smaller font size
         axins.tick_params(axis="both", labelsize=5)
-    
+
     plt.subplots_adjust(
         hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
     )

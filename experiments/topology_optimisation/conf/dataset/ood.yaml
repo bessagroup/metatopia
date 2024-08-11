@@ -1,4 +1,4 @@
-name: default
+name: ood
 # Used at metatraining
 train_path: data/default/train
 validation_path: data/default/train

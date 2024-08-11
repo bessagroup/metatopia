@@ -333,7 +333,7 @@ def random_problem(
 # Configuration
 # ----------------------------------------------------------
 np.random.seed(0)
-Nx, Ny = 128, 128
+Nx, Ny = 64, 64
 Lx, Ly = 64, 64
 
 
@@ -438,8 +438,6 @@ def generate_dataset():
             Ny=Ny,
             target_vf=random_vf,
             p_edge=p_edge,
-            prob_distributed_loads=0.1,
-            prob_distributed_supports=0.1,
         )
 
         ref_design = jnp.ones(domain_shape) * problem["target_vf"]

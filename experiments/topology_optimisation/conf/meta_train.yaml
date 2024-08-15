@@ -27,8 +27,8 @@ dataset:
   meta_test_seed: 0
 
 meta_test_steps: ${meta_learner.inner_steps}
-meta_test_size: 1 # if None, use all files in the test dataset
-meta_test_batch_size: 1
+meta_test_size: # if None, use all files in the test dataset
+meta_test_batch_size: 50
 
 read_results: False
 plot_gallery: False

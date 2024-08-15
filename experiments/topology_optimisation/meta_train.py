@@ -145,7 +145,7 @@ def main(cfg: DictConfig) -> None:
         cfg_eval=cfg,
         cfg_train=cfg,
         coords=coords,
-        plot_results=True,
+        plot_results=cfg.plot_results,
     )
 
     t1 = time.time()

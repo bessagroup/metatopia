@@ -49,6 +49,16 @@ def get_filter_set_by_name(
 
         return context_filter, shared_filter
 
+    def _finetune_filters(model):
+        context_filter = jt.map(eqx.is_array, model.output_layer)
+        context_filter = eqx.tree_at(
+            lambda tree: tree.output_layer, base_filter, context_filter
+        )
+
+        shared_filter = learnable_filter
+
+        return context_filter, shared_filter
+
     def _CAVIA_filters(model):
         if model.context_params is None:
             raise ValueError(
@@ -83,6 +93,7 @@ def get_filter_set_by_name(
         "vanilla": _vanilla_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
+        "finetune": _finetune_filters,
         "hypernet": _hypernet_filters,
     }
 

@@ -1,9 +1,9 @@
 name: ood
-# Used at metatraining
+
 train_path: data/default/train
 validation_path: data/default/train
 
-# Used at metatesting (holdout)
+# Only different test
 test_path: data/default/ood
 
 # Random seeds used to shuffle the datasets

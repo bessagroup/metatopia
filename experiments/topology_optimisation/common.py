@@ -417,10 +417,11 @@ def run_meta_testing(
             mma_meta_df = pd.read_csv(
                 results_path / f"mma_meta_test_{cfg_eval.meta_test_steps}.csv"
             )
-        
+
         except FileNotFoundError:
             mma_df = None
             mma_meta_df = None
+
     else:
         # Alternatively, run the meta-testing
 
@@ -678,6 +679,7 @@ def run_meta_testing(
 
         plot_performance_profiles(
             df,
+            solver_names=["meta", "mma", f"{best_init_idx}"],
             save_path=figure_path,
             save_name=f"performance_profiles_{cfg_eval.meta_test_steps}_steps",
         )

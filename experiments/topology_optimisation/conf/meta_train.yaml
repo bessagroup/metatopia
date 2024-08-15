@@ -2,8 +2,8 @@
 
 defaults:
 - hydra: default
-- dataset: default
-- top_opt: ${dataset}
+- dataset: tune_hparams
+- top_opt: default
 - base_model: residual_siren_conditioned
 - meta_learner: reptile
 - _self_
@@ -12,19 +12,27 @@ defaults:
 seed: 0
 strain_energy_input: true
 
+base_model:
+  hyperparameters:
+    omega_0: 30.0
+
 meta_learner:
-  inner_steps: 2
-  outer_steps: 5
+  inner_steps: 10
+  outer_steps: 6_000
   inner_lr: 1e-4
-  outer_lr: 1e-6
+  outer_lr: 1e-5
   batch_size: 5
 
 dataset:
   meta_test_seed: 0
 
 meta_test_steps: ${meta_learner.inner_steps}
-meta_test_size: 10 # if None, use all files in the test dataset
-meta_test_batch_size: 10
+meta_test_size: 1 # if None, use all files in the test dataset
+meta_test_batch_size: 1
+
+read_results: False
+plot_gallery: False
+plot_results: False
 
 # Used for early stopping
 convergence_tol: 1e-5
@@ -33,3 +41,10 @@ n_inits: 5
 # Hacky workaround to avoid loading the checkpoint when meta-testing
 # directly after meta-training
 load_checkpoint: 
+
+hydra:
+  sweeper:
+    params:
+      base_model.hyperparameters.omega_0: 30.0, 60.0, 90.0
+      meta_learner.inner_lr: 1e-4, 1e-5
+      meta_learner.outer_lr: 1e-5, 1e-6

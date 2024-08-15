@@ -113,6 +113,8 @@ def plot_meta_losses(
 
 def plot_performance_profiles(
     results_df: DataFrame,
+    solver_names: list[str],
+    plotted_metrics: list[str] = ["steps", "loss"],
     save_path=None,
     save_name=None,
 ):
@@ -128,57 +130,54 @@ def plot_performance_profiles(
     titles = ["Steps to convergence", "Final loss"]
 
     # [NOTE] This is a code repetition
-    for id, plotted_metric in enumerate(["steps", "loss"]):
+    for id, plotted_metric in enumerate(plotted_metrics):
         # Extract unique solvers and problems
         solvers = [
             col
             for col in results_df.columns
             if col.startswith(f"{plotted_metric}")
+            and any(name in col for name in solver_names)
         ]
 
         best_metrics = results_df[solvers].min(axis=1)
         performance_ratios = results_df[solvers].div(best_metrics, axis=0)
 
         # Calculate unique tau values
-        unique_taus = np.unique(performance_ratios.values)
+        unique_taus = np.sort(np.unique(performance_ratios.values))
 
         # Calculate the fraction of problems solved within each tau
         solver_taus = np.zeros((len(solvers), len(unique_taus)))
 
         for i, tau in enumerate(unique_taus):
-            solver_taus[:, i] = (performance_ratios <= tau).mean(axis=0)
+            fraction_solved = (performance_ratios <= tau).mean(axis=0)
+            solver_taus[:, i] = fraction_solved
 
         for i, (solver, color) in enumerate(zip(solvers, colors)):
-            is_std_best = "std_3" in solver
-            is_std = "std" in solver and not is_std_best
+            is_std = "std" in solver
 
             is_mma_meta = "mma_meta" in solver
             is_mma = "mma" in solver and not is_mma_meta
 
-            linewidth = 0.5 if is_std else 1.5
+            linewidth = 1.5
             linestyle = "solid"
-            alpha = 0.5 if is_std else 1.0
+            alpha = 1.0
 
             zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
 
             color = (
                 colors[1]
-                if is_std_best
-                else (
-                    "gray"
-                    if is_std
+                if is_std
                     else (
                         colors[2]
                         if is_mma
                         else colors[3] if is_mma_meta else colors[0]
                     )
-                )
             )
 
             axs[id].step(
                 unique_taus,
                 solver_taus[i, :],
-                where="post",
+                where="pre",
                 color=color,
                 alpha=alpha,
                 linewidth=linewidth,

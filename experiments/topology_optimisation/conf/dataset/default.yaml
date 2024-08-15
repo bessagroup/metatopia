@@ -3,7 +3,6 @@ name: default
 train_path: data/default/train
 validation_path: data/default/train
 
-# Used at metatesting (holdout)
 test_path: data/default/test
 
 # Random seeds used to shuffle the datasets

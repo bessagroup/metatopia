@@ -39,5 +39,5 @@ def process_files(directory, remove_npz=False):
 
 
 if __name__ == "__main__":
-    directory = "dataset_ood"
+    directory = "validation_dataset"
     process_files(directory, remove_npz=True)

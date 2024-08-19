@@ -19,6 +19,7 @@ def get_iterator_fn(data_dir: Path, seed: int):
             "target_vf",
             "reference_compliance",
             "strain_energy",
+            "id",
         ],
         reader_name="forces",
         auto_reset=False,
@@ -48,12 +49,15 @@ def get_iterator_fn(data_dir: Path, seed: int):
             **common_kwd
         )
 
+        id = fn.readers.numpy(file_filter="*id.npy", name="id", **common_kwd)
+
         return (
             forces.gpu(),
             normals.gpu(),
             target_vf.gpu(),
             reference_compliance.gpu(),
             strain_energy.gpu(),
+            id.gpu(),
         )
 
     return iterator_fn

@@ -35,6 +35,7 @@ def load_model(
     generic_learner: PyTree,
     generic_metrics: PyTree,
     load_checkpoint: str,
+    init_checkpoint: str,
 ):
 
     if not os.path.isdir(load_checkpoint):
@@ -52,7 +53,7 @@ def load_model(
     )
 
     init_model = eqx.tree_deserialise_leaves(
-        f"{load_checkpoint}/init_model.eqx", generic_model
+        f"{init_checkpoint}/init_model.eqx", generic_model
     )
 
     metrics = eqx.tree_deserialise_leaves(
@@ -73,6 +74,15 @@ def main(cfg_eval: DictConfig) -> None:
     # Load the original config file for a re-run
     cfg_train = OmegaConf.load(
         join(cfg_eval.load_checkpoint, ".hydra/config.yaml")
+    )
+
+    if cfg_eval.init_checkpoint is None:
+        init_checkpoint = cfg_eval.load_checkpoint
+    else:
+        init_checkpoint = cfg_eval.init_checkpoint
+
+    cfg_init = OmegaConf.load(
+        join(init_checkpoint, ".hydra/config.yaml")
     )
 
     # Set up the solver and define loss functions
@@ -131,7 +141,11 @@ def main(cfg_eval: DictConfig) -> None:
     mtp.logger.info("Loading a checkpoint.")
 
     learner, init_model, learned_model, metrics, meta_losses = load_model(
-        model, learner, generic_metrics, cfg_eval.load_checkpoint
+        model,
+        learner,
+        generic_metrics,
+        cfg_eval.load_checkpoint,
+        init_checkpoint,
     )
 
     # Run the meta-testing
@@ -143,6 +157,7 @@ def main(cfg_eval: DictConfig) -> None:
         meta_losses=meta_losses,
         cfg_eval=cfg_eval,
         cfg_train=cfg_train,
+        cfg_init=cfg_init,
         coords=coords,
         plot_results=cfg_eval.plot_results,
     )

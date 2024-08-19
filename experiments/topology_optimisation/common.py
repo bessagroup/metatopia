@@ -281,8 +281,7 @@ def initialise_results_dict(n_inits):
         "loss_meta": [],
         "compliance_meta": [],
         "target_vf": [],
-        "batch_id": [],
-        "sample_id": [],
+        "id": [],
     }
 
     for i in range(n_inits):
@@ -294,8 +293,7 @@ def initialise_results_dict(n_inits):
 
 
 def process_meta_test_batch(
-    batch_id: int,
-    meta_test_batch_size: int,
+    batch: PyTree,
     params_meta: PyTree,
     params_std_list: List[PyTree],
     static: PyTree,
@@ -309,7 +307,7 @@ def process_meta_test_batch(
         (_, losses_meta),
         (metrics_inner_meta, metrics_outer_meta),
     ) = adapt_until_convergence(
-        params=params_meta, static=static, **common_kwds
+        params=params_meta, static=static, batch=batch, **common_kwds
     )
 
     # Accumulate results in the dictionary
@@ -329,6 +327,7 @@ def process_meta_test_batch(
         ) = adapt_until_convergence(
             params=params_std,
             static=static,
+            batch=batch,
             **common_kwds,
         )
 
@@ -338,8 +337,7 @@ def process_meta_test_batch(
             results, f"compliance_std_{idx}", metrics_std_outer.compliance
         )
 
-    flatten_and_extend(results, "sample_id", np.arange(meta_test_batch_size))
-    flatten_and_extend(results, "batch_id", [batch_id] * meta_test_batch_size)
+    flatten_and_extend(results, "id", batch["id"])
     flatten_and_extend(results, "target_vf", metrics_outer_meta.volume)
 
     return results
@@ -357,6 +355,7 @@ def run_meta_testing(
     cfg_eval,
     cfg_train,
     coords: jax.Array,
+    cfg_init=None,  # used when tested init is different from the learned model
     plot_results: bool = True,
 ):
     """
@@ -378,10 +377,12 @@ def run_meta_testing(
     # Load the learned model
     params_meta, static = eqx.partition(learned_model, learner.shared_filter)
 
+    # Create n_inits randomly initialised standard models
     n_inits = cfg_eval.n_inits
 
-    # Create n_inits randomly initialised standard models
-    params_std_list = initalise_standard_models(n_inits, cfg_train, learner)
+    params_std_list = initalise_standard_models(
+        n_inits, cfg_init if cfg_init else cfg_train, learner
+    )
 
     log_meta_testing_info(cfg_eval, cfg_train, meta_test_size)
 
@@ -440,12 +441,10 @@ def run_meta_testing(
                 "tol": cfg_eval.convergence_tol,
                 "steps": cfg_eval.meta_test_steps,
                 "learner": learner,
-                "batch": meta_test_batch,
             }
 
             results = process_meta_test_batch(
-                batch_id,
-                meta_test_batch_size,
+                meta_test_batch,
                 params_meta,
                 params_std_list,
                 static,
@@ -459,6 +458,13 @@ def run_meta_testing(
     loss_std_means = df[[f"loss_std_{i}" for i in range(n_inits)]].mean()
     best_init_key = loss_std_means.idxmin()
     best_init_idx = int(best_init_key.split("_")[-1])
+
+    mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
+    mtp.logger.info(
+        f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}"
+    )
+
+    mtp.logger.info("Post-processing the results.")
 
     if not cfg_eval.read_results:
         # Add a column with improvement
@@ -488,12 +494,12 @@ def run_meta_testing(
     selected_samples = {idx: None for idx in selected_indices}
     remaining_indices = set(selected_indices)
 
-    for batch_id, batch in enumerate(meta_test_iterator_new):
+    for batch in meta_test_iterator_new:
         # Choose by matching the sample target_vf
         for idx in list(remaining_indices):
             performer_row = df.loc[idx]
 
-            if jnp.isclose(batch["target_vf"], performer_row["target_vf"]):
+            if jnp.isclose(batch["id"], performer_row["id"]):
                 sample = select_tree_index(batch, 0)
                 selected_samples[idx] = sample
                 remaining_indices.remove(idx)
@@ -505,7 +511,7 @@ def run_meta_testing(
     # if mma results are available, merge them with the meta-test results
     if cfg_eval.read_results:
         if mma_df is not None:
-            key = "target_vf"
+            key = "id"
             df = pd.merge_asof(
                 df.sort_values(key),
                 mma_df.sort_values(key),
@@ -514,7 +520,7 @@ def run_meta_testing(
             )
 
         if mma_meta_df is not None:
-            key = "target_vf"
+            key = "id"
             df = pd.merge_asof(
                 df.sort_values(key),
                 mma_meta_df.sort_values(key),
@@ -537,13 +543,6 @@ def run_meta_testing(
             / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv",
             index=False,
         )
-
-    mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
-    mtp.logger.info(
-        f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}"
-    )
-
-    mtp.logger.info("Post-processing the results.")
 
     # Common keywords
     common_kwds = {

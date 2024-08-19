@@ -1,4 +1,4 @@
-name: default
+name: tune_hparams
 # Used at metatraining
 train_path: data/default/train
 validation_path: data/default/train

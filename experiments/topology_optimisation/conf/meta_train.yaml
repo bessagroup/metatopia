@@ -2,7 +2,7 @@
 
 defaults:
 - hydra: default
-- dataset: tune_hparams
+- dataset: default
 - top_opt: default
 - base_model: residual_siren_conditioned
 - meta_learner: reptile
@@ -27,7 +27,7 @@ dataset:
   meta_test_seed: 0
 
 meta_test_steps: ${meta_learner.inner_steps}
-meta_test_size: # if None, use all files in the test dataset
+meta_test_size:  # if None, use all files in the test dataset
 meta_test_batch_size: 50
 
 read_results: False

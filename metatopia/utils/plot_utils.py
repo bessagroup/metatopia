@@ -15,10 +15,12 @@ from pandas import DataFrame
 MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
 
 FIGWIDTH_2 = 180 * MM
-FIGWIDTH_1 = 88 * MM
+FIGWIDTH_1 = 90 * MM
+FIGWIDTH_3 = 60 * MM
 
 SMALL_FIGURE = (FIGWIDTH_1, FIGWIDTH_1)
 LARGE_FIGURE = (FIGWIDTH_2, (10.0 / 16.0) * FIGWIDTH_2)
+TINY_FIGURE = (FIGWIDTH_3, FIGWIDTH_3)
 
 DPI = 300
 
@@ -48,9 +50,9 @@ sns.set_palette(palette)
 
 
 def save_figure(save_path, save_name):
-    eps_path = os.path.join(save_path, f"{save_name}.eps")
-    plt.savefig(eps_path, dpi=DPI, format="eps")
-    
+    pdf_path = os.path.join(save_path, f"{save_name}.pdf")
+    plt.savefig(pdf_path, dpi=DPI, format="pdf", transparent=True)
+
     png_path = os.path.join(save_path, f"{save_name}.png")
     plt.savefig(png_path, dpi=DPI)
 
@@ -116,88 +118,87 @@ def plot_meta_losses(
 def plot_performance_profiles(
     results_df: DataFrame,
     solver_names: list[str],
-    plotted_metrics: list[str] = ["steps", "loss"],
+    plotted_metric: Literal["steps", "loss"] = "steps",
     save_path=None,
     save_name=None,
 ):
     # Plot performance profiles
-    fig, axs = plt.subplots(
-        figsize=LARGE_FIGURE,
+    fig, ax = plt.subplots(
+        figsize=TINY_FIGURE,
         nrows=1,
-        ncols=2,
+        ncols=1,
         subplot_kw=dict(box_aspect=1),
+        layout="constrained",
     )
     colors = sns.color_palette()
 
     titles = ["Steps to convergence", "Final loss"]
 
-    # [NOTE] This is a code repetition
-    for id, plotted_metric in enumerate(plotted_metrics):
-        # Extract unique solvers and problems
-        solvers = [
-            col
-            for col in results_df.columns
-            if col.startswith(f"{plotted_metric}")
-            and any(name in col for name in solver_names)
-        ]
+    # Extract unique solvers and problems
+    solvers = [
+        col
+        for col in results_df.columns
+        if col.startswith(f"{plotted_metric}")
+        and any(name in col for name in solver_names)
+    ]
 
-        best_metrics = results_df[solvers].min(axis=1)
-        performance_ratios = results_df[solvers].div(best_metrics, axis=0)
+    best_metrics = results_df[solvers].min(axis=1)
+    performance_ratios = results_df[solvers].div(best_metrics, axis=0)
 
-        # Calculate unique tau values
-        unique_taus = np.sort(np.unique(performance_ratios.values))
+    # Calculate unique tau values
+    unique_taus = np.sort(np.unique(performance_ratios.values))
 
-        # Calculate the fraction of problems solved within each tau
-        solver_taus = np.zeros((len(solvers), len(unique_taus)))
+    # Calculate the fraction of problems solved within each tau
+    solver_taus = np.zeros((len(solvers), len(unique_taus)))
 
-        for i, tau in enumerate(unique_taus):
-            fraction_solved = (performance_ratios <= tau).mean(axis=0)
-            solver_taus[:, i] = fraction_solved
+    for i, tau in enumerate(unique_taus):
+        fraction_solved = (performance_ratios <= tau).mean(axis=0)
+        solver_taus[:, i] = fraction_solved
 
-        for i, (solver, color) in enumerate(zip(solvers, colors)):
-            is_std = "std" in solver
+    for i, (solver, color) in enumerate(zip(solvers, colors)):
+        is_std = "std" in solver
 
-            is_mma_meta = "mma_meta" in solver
-            is_mma = "mma" in solver and not is_mma_meta
+        is_mma_meta = "mma_meta" in solver
+        is_mma = "mma" in solver and not is_mma_meta
 
-            linewidth = 1.5
-            linestyle = "solid"
-            alpha = 1.0
+        linewidth = 1.5
+        linestyle = "dashed" if is_std else "solid"
+        alpha = 1.0
 
-            zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
+        zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
 
-            color = (
-                colors[1]
-                if is_std
-                else (
-                    colors[2]
-                    if is_mma
-                    else colors[3] if is_mma_meta else colors[0]
-                )
+        color = (
+            colors[1]
+            if is_std
+            else (
+                colors[2]
+                if is_mma
+                else colors[3] if is_mma_meta else colors[1]
             )
+        )
 
-            axs[id].step(
-                unique_taus,
-                solver_taus[i, :],
-                where="pre",
-                color=color,
-                alpha=alpha,
-                linewidth=linewidth,
-                linestyle=linestyle,
-                zorder=zorder,  # Meta should be on top
-            )
-            axs[id].set_title(titles[id], weight="bold")
+        ax.step(
+            unique_taus,
+            solver_taus[i, :],
+            where="pre",
+            color=color,
+            alpha=alpha,
+            linewidth=linewidth,
+            linestyle=linestyle,
+            zorder=zorder,  # Meta should be on top
+        )
+        # axs[id].set_title(titles[id], weight="bold")
 
         if plotted_metric == "steps":
-            axs[id].set_xlim(1.0, 5.0)
+            ax.set_xlim(1.0, 5.0)
         elif plotted_metric == "loss":
-            axs[id].set_xlim(1.0, 1.5)
+            ax.set_xlim(1.0, 1.5)
 
-        axs[id].tick_params(axis="both", which="minor")
-        axs[id].set_ylim(0.0, 1.0)
-        axs[id].set_yticks(np.arange(0, 1, step=0.1), minor=True)
-        axs[id].set_xlabel("Tolerance")
-        axs[id].set_ylabel("Fraction of meta-test problems")
+        ax.tick_params(axis="both", which="minor")
+        ax.set_ylim(0.0, 1.0)
+        ax.set_yticks(np.arange(0, 1, step=0.1), minor=True)
+        ax.set_xlabel("Tolerance")
+        ax.set_ylabel("Fraction of meta-test problems")
         # axs[id].grid(True, zorder=0)
 
     # Custom legend
@@ -236,17 +237,16 @@ def plot_performance_profiles(
         ),
     ]
 
-    # Create a color bar to indicate task numbers
-    fig.legend(
-        handles=handles,
-        loc="outside lower center",
-        ncol=4,
-        frameon=False,
-    )
+    # fig.legend(
+    #     handles=handles,
+    #     loc="outside lower center",
+    #     ncol=4,
+    #     frameon=False,
+    # )
 
-    plt.subplots_adjust(
-        hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
-    )
+    # plt.subplots_adjust(
+    #     hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
+    # )
 
     if save_path and save_name:
         save_figure(save_path, save_name)
@@ -307,6 +307,9 @@ def plot_test_designs(
     # Concatenate forces and supports
     forces = jnp.concatenate([test_batch["forces"][:n_plots]] * 2, axis=0)
     normals = jnp.concatenate([test_batch["normals"][:n_plots]] * 2, axis=0)
+    strain_energies = jnp.concatenate(
+        [test_batch["strain_energy"][:n_plots]] * 2, axis=0
+    )
 
     _, Ny, Nx = designs.shape
     x = np.arange(Nx + 1)
@@ -333,7 +336,7 @@ def plot_test_designs(
             vmin=0,
             vmax=1,
             zorder=0,
-            cmap="Greys",
+            cmap="Grays",
             edgecolors="None",
             rasterized=True,
         )

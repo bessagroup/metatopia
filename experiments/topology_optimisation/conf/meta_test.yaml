@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-- dataset: tune_hparams
+- dataset: default
 - top_opt: default
 - _self_
 
@@ -11,14 +11,14 @@ init_checkpoint:
 
 read_results: False # if True, read saved results instead of running meta-testing
 plot_gallery: False # if True, plot the gallery of random results
-plot_results: False
+plot_results: True
 
 dataset:
   meta_test_seed: 0
 
-meta_test_steps: 10
-meta_test_size: #if None, use all files in the test dataset
-meta_test_batch_size: 50
+meta_test_steps: 20
+meta_test_size: 5 #if None, use all files in the test dataset
+meta_test_batch_size: 5
 
 convergence_tol: 1e-5
-n_inits: 5
+n_inits: 1

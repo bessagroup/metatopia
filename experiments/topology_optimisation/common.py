@@ -679,8 +679,17 @@ def run_meta_testing(
         plot_performance_profiles(
             df,
             solver_names=["meta", "mma", f"{best_init_idx}"],
+            plotted_metric="loss",
             save_path=figure_path,
-            save_name=f"performance_profiles_{cfg_eval.meta_test_steps}_steps",
+            save_name=f"loss_perfprof_{cfg_eval.meta_test_steps}_test_steps",
+        )
+
+        plot_performance_profiles(
+            df,
+            solver_names=["meta", "mma", f"{best_init_idx}"],
+            plotted_metric="steps",
+            save_path=figure_path,
+            save_name=f"steps_perfprof_{cfg_eval.meta_test_steps}_test_steps",
         )
 
     return None

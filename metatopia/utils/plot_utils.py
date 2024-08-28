@@ -162,7 +162,7 @@ def plot_performance_profiles(
         is_mma = "mma" in solver and not is_mma_meta
 
         linewidth = 1.5
-        linestyle = "dashed" if is_std else "solid"
+        linestyle = "solid"
         alpha = 1.0
 
         zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
@@ -173,7 +173,7 @@ def plot_performance_profiles(
             else (
                 colors[2]
                 if is_mma
-                else colors[3] if is_mma_meta else colors[1]
+                else colors[3] if is_mma_meta else colors[0]
             )
         )
 
@@ -191,7 +191,7 @@ def plot_performance_profiles(
 
         if plotted_metric == "steps":
             ax.set_xlim(1.0, 5.0)
-        elif plotted_metric == "loss":
+        elif plotted_metric == "loss" or plotted_metric == "bw_loss":
             ax.set_xlim(1.0, 1.5)
 
         ax.tick_params(axis="both", which="minor")
@@ -375,7 +375,6 @@ def plot_test_designs(
             color=colors[1],
             label="Forces",
             zorder=2,
-            alpha=0.5,
             clip_on=False,
         )
 
@@ -389,7 +388,6 @@ def plot_test_designs(
             scale_units="xy",
             scale=0.15 * (base_Nx / Nx),
             color=colors[1],
-            alpha=0.5,
             linewidths=0,
             width=0.010,
             zorder=2,
@@ -406,7 +404,6 @@ def plot_test_designs(
             x_support_indices[:, 1],
             marker=6,
             s=50,
-            alpha=0.5,
             linewidths=0,
             color=colors[0],
             label="X supports",
@@ -419,7 +416,6 @@ def plot_test_designs(
             y_support_indices[:, 1],
             linewidths=0,
             marker=5,
-            alpha=0.5,
             s=50,
             color=colors[3],
             label="Y supports",

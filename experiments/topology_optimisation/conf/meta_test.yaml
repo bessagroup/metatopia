@@ -4,8 +4,8 @@ defaults:
 - top_opt: default
 - _self_
 
-load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/conditioned/residual_siren/01-08_12-22
-init_checkpoint: 
+load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/updated/21-08_14-25/1
+init_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/updated/19-08_15-02/0
 
 # /mnt/beegfs/scratch/igor.kuszczak/metatopia/experiments/topology_optimisation/runs/Reptile/01-08_12-22
 
@@ -16,9 +16,10 @@ plot_results: True
 dataset:
   meta_test_seed: 0
 
-meta_test_steps: 20
-meta_test_size: 5 #if None, use all files in the test dataset
-meta_test_batch_size: 5
+meta_test_steps: 10
+meta_test_steps_min: 10
+meta_test_size: 3 #if None, use all files in the test dataset
+meta_test_batch_size: 3
 
-convergence_tol: 1e-5
+convergence_tol: 1e-6
 n_inits: 1

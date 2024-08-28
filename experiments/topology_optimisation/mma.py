@@ -19,7 +19,7 @@ from omegaconf import OmegaConf
 jax.config.update("jax_enable_x64", True)
 
 ########################################################################
-use_meta_init = True
+use_meta_init = False
 ########################################################################
 
 
@@ -41,17 +41,7 @@ def main(cfg):
         "target_vf": [],
     }
 
-    failing_problem = 118
-
     for i, problem in enumerate(iterator):
-
-        if i != failing_problem:
-            continue
-
-        
-        print("Any nans in strain energy?", jnp.any(jnp.isnan(problem["strain_energy"])))
-        mtp.logger.info(f"Processing problem {i}")
-
         # Set up the solver
         solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
@@ -90,16 +80,19 @@ def main(cfg):
 
         # Optimisation setup
         # Default initial guess
-        x0 = (np.ones(shape=(cfg.top_opt.Nx * cfg.top_opt.Ny, )) *
-              problem["target_vf"].item())
+        x0 = (
+            np.ones(shape=(cfg.top_opt.Nx * cfg.top_opt.Ny,))
+            * problem["target_vf"].item()
+        )
         x0 = x0.astype(np.float64)
 
         opt = nlopt.opt(nlopt.LD_MMA, x0.size)
         opt.set_lower_bounds(0.0)
         opt.set_upper_bounds(1.0)
 
-        opt.set_ftol_abs(1e-5)
-        opt.set_ftol_rel(1e-5)
+        tol = cfg.convergence_tol
+        opt.set_ftol_abs(tol)
+        opt.set_ftol_rel(tol)
 
         opt.set_min_objective(objective)
         opt.add_inequality_constraint(constraint, 1e-8)
@@ -114,20 +107,22 @@ def main(cfg):
 
             # Set up the design model
             cfg_train = OmegaConf.load(
-                join(cfg.load_checkpoint, ".hydra/config.yaml"))
+                join(cfg.load_checkpoint, ".hydra/config.yaml")
+            )
             # Create a random key for use in the script
             key = jr.PRNGKey(cfg_train.seed)
             model_key, learner_key = jr.split(key)
 
             generic_model = mtp.models.get_model_by_name(
-                cfg_train.base_model.name)(
-                    key=model_key, **cfg_train.base_model.hyperparameters)
+                cfg_train.base_model.name
+            )(key=model_key, **cfg_train.base_model.hyperparameters)
 
             # Load the model parameters
             design_function = get_design_parameterisation(cfg_train)
 
             learned_model = eqx.tree_deserialise_leaves(
-                f"{cfg.load_checkpoint}/learned_model.eqx", generic_model)
+                f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
+            )
 
             # Use the learned model to predict the initialisation
             coords = get_grid_coords(domain_shape)
@@ -140,9 +135,9 @@ def main(cfg):
 
             params, static = eqx.partition(learned_model, eqx.is_array)
 
-            x0 = jax.vmap(design_function,
-                          in_axes=(None, 0, None, None))(input, problem,
-                                                         params, static)
+            x0 = jax.vmap(design_function, in_axes=(None, 0, None, None))(
+                input, problem, params, static
+            )
 
             x0 = x0.squeeze().flatten()
 
@@ -152,8 +147,9 @@ def main(cfg):
         # Store the results
         results[f"steps_mma{suffix}"].append(opt.get_numevals() - 1)
         results[f"compliance_mma{suffix}"].append(opt.last_optimum_value())
-        results[F"loss_mma{suffix}"].append(
-            opt.last_optimum_value() / problem["reference_compliance"].item())
+        results[f"loss_mma{suffix}"].append(
+            opt.last_optimum_value() / problem["reference_compliance"].item()
+        )
         results["target_vf"].append(problem["target_vf"].item())
 
     # Convert the results to a DataFrame

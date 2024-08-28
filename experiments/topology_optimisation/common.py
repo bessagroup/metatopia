@@ -48,15 +48,51 @@ class TopOptResult(eqx.Module):
 ###############################################################################
 # Loss functions
 ###############################################################################
+
+
+def _threshold_design(rho: jax.Array, target_vf: float) -> jax.Array:
+    k = jnp.floor(np.size(rho) * target_vf).astype(int)
+
+    rho_f = rho.flatten()
+    _, indices = jax.lax.top_k(rho_f, k)
+    rho_t = jnp.zeros_like(rho_f)
+    rho_t = rho_t.at[indices].set(1.0)
+    rho_t = rho_t.reshape(rho.shape)
+    return rho_t
+
+
+def threshold_design(rho, problem):
+    def _threshold_fn_host(rho, target_vf):
+        rho = _threshold_design(rho, target_vf)
+
+        return rho.astype(rho.dtype)
+
+    result_shape_dtypes = jax.ShapeDtypeStruct(
+        jnp.broadcast_shapes(rho.shape), rho.dtype
+    )
+
+    return jax.pure_callback(
+        _threshold_fn_host,
+        result_shape_dtypes,
+        rho,
+        problem["target_vf"],
+        vectorized=False,
+    )
+
+
 def get_loss_functions(
     solver: Any,
     coords: jax.Array,
     design_parameterisation: Callable,
     strain_energy_input: bool,
+    threshold: bool = False,
 ) -> Tuple[Callable, Callable]:
 
-    def inner_loss(params: PyTree, static: PyTree, sample: PyTree):
+    ####################################################################
 
+    def _inner_loss(
+        params: PyTree, static: PyTree, sample: PyTree, threshold: bool
+    ):
         if strain_energy_input:
             e = sample["strain_energy"].reshape(-1, 1)
             input = jnp.concatenate([coords, e], axis=1)
@@ -64,16 +100,20 @@ def get_loss_functions(
             input = coords
 
         rho = design_parameterisation(input, sample, params, static)
-
         # Solve FE for compliance
+
+        if threshold:
+            rho = threshold_design(rho, sample)
+
         compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
-        volume = jnp.mean(rho)
 
+        volume = jnp.mean(rho)
         results = TopOptResult(compliance=compliance, volume=volume)
 
         return loss, results
 
+    inner_loss = partial(_inner_loss, threshold=threshold)
     outer_loss = inner_loss
 
     return inner_loss, outer_loss
@@ -120,20 +160,22 @@ class _OptState(eqx.Module):
     step: int
 
 
-@eqx.filter_jit
 def adapt_until_convergence(
     learner,
     params: PyTree,
     static: PyTree,
     batch: Any,
     steps: int,
+    min_steps: int,
     tol: float,
+    threshold_loss_fn: Callable,
 ) -> Tuple[PyTree, jax.Array, PyTree]:
 
     def _adapt_until_convergence(
         params: PyTree,
         static: PyTree,
         sample: Any,
+        min_steps: int,
         max_steps: int,
     ):
         """
@@ -159,14 +201,17 @@ def adapt_until_convergence(
 
             return new_state, loss, metrics
 
-        def terminate_fn(loss, loss_prev):
+        def terminate_fn(loss, loss_prev, current_step, min_steps):
             """
             Termination condition. For now, just checks if the loss
             has stabilised.
             """
-            # Terminate if the loss has stabilised
+            # Terminate if the loss has stabilised, or reached sufficient steps
             scale = tol * (1 + jnp.abs(loss))
-            return jnp.abs(loss - loss_prev) / scale < 1.0
+            stagnated = jnp.abs(loss - loss_prev) / scale < 1.0
+            enough_steps = current_step > min_steps
+
+            return jnp.logical_and(stagnated, enough_steps)
 
         def scan_fn(carry, _):
             state_prev, loss_prev, metrics, terminate = carry
@@ -181,7 +226,7 @@ def adapt_until_convergence(
             )
 
             # Check if we should terminate
-            terminate = terminate_fn(loss, loss_prev)
+            terminate = terminate_fn(loss, loss_prev, state.step, min_steps)
 
             return (state, loss, metrics, terminate), (loss, metrics)
 
@@ -201,6 +246,11 @@ def adapt_until_convergence(
             adapted_state.params, static, sample
         )
 
+        # Loss for a thresholded design
+        final_loss_bw, _ = threshold_loss_fn(
+            adapted_state.params, static, sample
+        )
+
         # Calculate the final loss and metrics.
         inner_losses = append_final_results(inner_losses, final_loss)
         inner_metrics = append_final_results(metrics, final_metrics)
@@ -210,47 +260,65 @@ def adapt_until_convergence(
 
         return (
             adapted_state,
-            (inner_losses, final_loss),
+            (inner_losses, final_loss, final_loss_bw),
             (inner_metrics, final_metrics),
         )
 
     (
         adapted_state,
-        (inner_losses, outer_losses),
+        (inner_losses, outer_losses, losses_bw),
         (inner_metrics, outer_metrics),
     ) = eqx.filter_vmap(
-        _adapt_until_convergence, in_axes=(None, None, 0, None)
+        _adapt_until_convergence, in_axes=(None, None, 0, None, None)
     )(
-        params, static, batch, steps
+        params, static, batch, min_steps, steps
     )
 
     return (
         (adapted_state, static),
-        (inner_losses, outer_losses),
+        (inner_losses, outer_losses, losses_bw),
         (inner_metrics, outer_metrics),
     )
+
+
+def initialise_results_dict(n_inits):
+    results = {
+        "steps_meta": [],
+        "loss_meta": [],
+        "bw_loss_meta": [],
+        "compliance_meta": [],
+        "target_vf": [],
+        "id": [],
+    }
+
+    for i in range(n_inits):
+        results[f"steps_std_{i}"] = []
+        results[f"loss_std_{i}"] = []
+        results[f"bw_loss_std_{i}"] = []
+        results[f"compliance_std_{i}"] = []
+
+    return results
 
 
 def flatten_and_extend(results_dict, key, values):
     results_dict[key].extend(np.array(values).flatten())
 
 
-def initalise_standard_models(n_inits, cfg_train, learner):
+def initalise_standard_models(n_inits, cfg_init, learner):
     """
     Returns a dictionary of random model initialisations
     """
     keys = jr.split(jr.PRNGKey(5), n_inits)
-    params_std_list = []
+    models = []
 
     for i in range(n_inits):
-        model_std = mtp.models.get_model_by_name(cfg_train.base_model.name)(
-            key=keys[i], **cfg_train.base_model.hyperparameters
+        model_std = mtp.models.get_model_by_name(cfg_init.base_model.name)(
+            key=keys[i], **cfg_init.base_model.hyperparameters
         )
 
-        params_std, _ = eqx.partition(model_std, learner.shared_filter)
-        params_std_list.append(params_std)
+        models.append(model_std)
 
-    return params_std_list
+    return models
 
 
 def log_meta_testing_info(cfg_eval, cfg_train, meta_test_size):
@@ -275,64 +343,61 @@ def warn_if_not_divisible(meta_test_size, meta_test_batch_size):
         )
 
 
-def initialise_results_dict(n_inits):
-    results = {
-        "steps_meta": [],
-        "loss_meta": [],
-        "compliance_meta": [],
-        "target_vf": [],
-        "id": [],
-    }
-
-    for i in range(n_inits):
-        results[f"steps_std_{i}"] = []
-        results[f"loss_std_{i}"] = []
-        results[f"compliance_std_{i}"] = []
-
-    return results
-
-
 def process_meta_test_batch(
     batch: PyTree,
-    params_meta: PyTree,
-    params_std_list: List[PyTree],
-    static: PyTree,
+    model_meta: PyTree,
+    models_std: List[PyTree],
     results: Dict[str, List],
-    common_kwds,
+    learner: PyTree,
+    cfg_eval: Any,
+    threshold_loss_fn: Callable,
 ):
+    # Common keywords
+    common_kwds = {
+        "learner": learner,
+        "tol": cfg_eval.convergence_tol,
+        "steps": cfg_eval.meta_test_steps,
+        "min_steps": cfg_eval.meta_test_steps_min,
+        "threshold_loss_fn": threshold_loss_fn,
+    }
+
+    params_meta, static_meta = eqx.partition(model_meta, learner.shared_filter)
 
     # Adaptation for meta-learned model
     (
-        (adapted_state_meta, static),
-        (_, losses_meta),
+        (adapted_state_meta, static_meta),
+        (_, losses_meta, losses_meta_bw),
         (metrics_inner_meta, metrics_outer_meta),
     ) = adapt_until_convergence(
-        params=params_meta, static=static, batch=batch, **common_kwds
+        params=params_meta, static=static_meta, batch=batch, **common_kwds
     )
 
     # Accumulate results in the dictionary
     flatten_and_extend(results, "steps_meta", adapted_state_meta.step)
     flatten_and_extend(results, "loss_meta", losses_meta)
+    flatten_and_extend(results, "bw_loss_meta", losses_meta_bw)
     flatten_and_extend(
         results, "compliance_meta", metrics_outer_meta.compliance
     )
 
     # Adaptation for standard models (multiple initialisations)
 
-    for idx, params_std in enumerate(params_std_list):
+    for idx, model in enumerate(models_std):
+        params_std, static_std = eqx.partition(model, learner.shared_filter)
         (
             (adapted_state_std, _),
-            (_, losses_std),
+            (_, losses_std, losses_std_bw),
             (metrics_std_inner, metrics_std_outer),
         ) = adapt_until_convergence(
             params=params_std,
-            static=static,
+            static=static_std,
             batch=batch,
             **common_kwds,
         )
 
         flatten_and_extend(results, f"steps_std_{idx}", adapted_state_std.step)
         flatten_and_extend(results, f"loss_std_{idx}", losses_std)
+        flatten_and_extend(results, f"bw_loss_std_{idx}", losses_std_bw)
         flatten_and_extend(
             results, f"compliance_std_{idx}", metrics_std_outer.compliance
         )
@@ -356,6 +421,7 @@ def run_meta_testing(
     cfg_train,
     coords: jax.Array,
     cfg_init=None,  # used when tested init is different from the learned model
+    threshold_loss_fn: Callable = None,
     plot_results: bool = True,
 ):
     """
@@ -365,7 +431,10 @@ def run_meta_testing(
     OOM errors.
     """
 
+    # Step 0. Set up a test iterator
     meta_test_batch_size = cfg_eval.meta_test_batch_size
+    n_inits = cfg_eval.n_inits
+
     meta_test_iterator_fn = get_meta_test_iterator(cfg_eval)
     meta_test_iterator = meta_test_iterator_fn(batch_size=meta_test_batch_size)
 
@@ -373,25 +442,19 @@ def run_meta_testing(
         cfg_eval.meta_test_size
         or len(meta_test_iterator) * meta_test_batch_size
     )
+    n_batches = max(meta_test_size // meta_test_batch_size, 1)
 
-    # Load the learned model
-    params_meta, static = eqx.partition(learned_model, learner.shared_filter)
-
-    # Create n_inits randomly initialised standard models
-    n_inits = cfg_eval.n_inits
-
-    params_std_list = initalise_standard_models(
-        n_inits, cfg_init if cfg_init else cfg_train, learner
+    # Step 1. Initialise the standard models
+    standard_models = initalise_standard_models(
+        cfg_eval.n_inits, cfg_init if cfg_init else cfg_train, learner
     )
 
     log_meta_testing_info(cfg_eval, cfg_train, meta_test_size)
-
-    # Perform meta-testing in a sequential manner
-    n_batches = max(meta_test_size // meta_test_batch_size, 1)
-
     warn_if_not_divisible(meta_test_size, meta_test_batch_size)
 
     results = initialise_results_dict(n_inits)
+
+    ###########################################################################
 
     save_path = (
         cfg_eval.load_checkpoint
@@ -424,32 +487,30 @@ def run_meta_testing(
             mma_meta_df = None
 
     else:
-        # Alternatively, run the meta-testing
-
-        # STEP 1. Iterate over the whole meta-test set, adapt until convergence
-        # and note the results for each task - this only needs to be done once
-
         # Iterate over the whole meta-test set
         for batch_id in range(n_batches):
-            meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
             mtp.logger.info(
                 f"Processing meta-test batch {batch_id + 1}/{n_batches}"
             )
+
+            meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
 
             # Common keywords
             common_kwds = {
                 "tol": cfg_eval.convergence_tol,
                 "steps": cfg_eval.meta_test_steps,
                 "learner": learner,
+                "min_steps": cfg_train.meta_learner.inner_steps,
             }
 
             results = process_meta_test_batch(
-                meta_test_batch,
-                params_meta,
-                params_std_list,
-                static,
-                results,
-                common_kwds,
+                learner=learner,
+                model_meta=learned_model,
+                models_std=standard_models,
+                batch=meta_test_batch,
+                results=results,
+                cfg_eval=cfg_eval,
+                threshold_loss_fn=threshold_loss_fn,
             )
 
         # Convert the results to a DataFrame and save
@@ -462,6 +523,14 @@ def run_meta_testing(
     mtp.logger.info(f"Test loss (meta): {df['loss_meta'].mean():.4f}")
     mtp.logger.info(
         f"Test loss (standard, best of {n_inits}): {df[best_init_key].mean():.4f}"
+    )
+
+    mtp.logger.info(
+        f"Test loss (meta, thresholded): {df['bw_loss_meta'].mean():.4f}"
+    )
+
+    mtp.logger.info(
+        f"Test loss (standard, thresholded): {df[f'bw_loss_std_{best_init_idx}'].mean():.4f}"
     )
 
     mtp.logger.info("Post-processing the results.")
@@ -528,6 +597,8 @@ def run_meta_testing(
                 on=key,
             )
 
+    _partition = partial(eqx.partition, filter_spec=learner.shared_filter)
+
     # Ensure the samples are in the correct order
     ordered_samples = [selected_samples[idx] for idx in selected_indices]
 
@@ -550,23 +621,34 @@ def run_meta_testing(
         "steps": cfg_eval.meta_test_steps,
         "learner": learner,
         "batch": selected_batch,
+        "min_steps": cfg_train.meta_learner.inner_steps,
+        "threshold_loss_fn": threshold_loss_fn,
     }
 
+    # Partition the models
+    params_meta, static_meta = _partition(learned_model)
+
+    best_std_model = standard_models[best_init_idx]
+    params_best_std, static_best_std = eqx.partition(
+        best_std_model, learner.shared_filter
+    )
+
+    # Perform adaptation for the best and worst performers
     (
         (adapted_state_meta, static),
-        (_, losses_meta),
+        (_, losses_meta, _),
         (metrics_inner_meta, metrics_outer_meta),
     ) = adapt_until_convergence(
-        params=params_meta, static=static, **common_kwds
+        params=params_meta, static=static_meta, **common_kwds
     )
 
     (
         (adapted_state_std_best, static),
-        (_, losses_std_best),
+        (_, losses_std_best, _),
         (metrics_inner_std_best, metrics_outer_std_best),
     ) = adapt_until_convergence(
-        params=params_std_list[best_init_idx],
-        static=static,
+        params=params_best_std,
+        static=static_best_std,
         **common_kwds,
     )
 
@@ -579,6 +661,7 @@ def run_meta_testing(
             "steps": cfg_eval.meta_test_steps,
             "learner": learner,
             "batch": random_batch,
+            "threshold_loss_fn": threshold_loss_fn,
         }
 
         (
@@ -586,7 +669,7 @@ def run_meta_testing(
             (_, _),
             (_, _),
         ) = adapt_until_convergence(
-            params=params_meta, static=static, **common_kwds
+            params=params_meta, static=static_meta, **common_kwds
         )
 
         (
@@ -594,8 +677,8 @@ def run_meta_testing(
             (_, _),
             (_, _),
         ) = adapt_until_convergence(
-            params=params_std_list[best_init_idx],
-            static=static,
+            params=params_best_std,
+            static=static_best_std,
             **common_kwds,
         )
 
@@ -624,26 +707,26 @@ def run_meta_testing(
 
         design_meta = multi_generate_design(
             adapted_state_meta.params,
-            static,
+            static_meta,
             selected_batch,
         )
 
         design_standard_best = multi_generate_design(
             adapted_state_std_best.params,
-            static,
+            static_best_std,
             selected_batch,
         )
 
         if plot_gallery:
             designs_meta_random = multi_generate_design(
                 adapted_state_meta_random.params,
-                static,
+                static_meta,
                 random_batch,
             )
 
             designs_std_random = multi_generate_design(
                 adapted_state_std_random.params,
-                static,
+                static_best_std,
                 random_batch,
             )
 
@@ -690,6 +773,14 @@ def run_meta_testing(
             plotted_metric="steps",
             save_path=figure_path,
             save_name=f"steps_perfprof_{cfg_eval.meta_test_steps}_test_steps",
+        )
+
+        plot_performance_profiles(
+            df,
+            solver_names=["meta", "mma", f"{best_init_idx}"],
+            plotted_metric="steps",
+            save_path=figure_path,
+            save_name=f"thresholded_loss_perfprof_{cfg_eval.meta_test_steps}_test_steps",
         )
 
     return None

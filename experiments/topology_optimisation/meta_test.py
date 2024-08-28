@@ -35,7 +35,6 @@ def load_model(
     generic_learner: PyTree,
     generic_metrics: PyTree,
     load_checkpoint: str,
-    init_checkpoint: str,
 ):
 
     if not os.path.isdir(load_checkpoint):
@@ -52,18 +51,10 @@ def load_model(
         f"{load_checkpoint}/learned_model.eqx", generic_model
     )
 
-    init_model = eqx.tree_deserialise_leaves(
-        f"{init_checkpoint}/init_model.eqx", generic_model
-    )
-
-    metrics = eqx.tree_deserialise_leaves(
-        f"{load_checkpoint}/train_metrics.eqx", generic_metrics
-    )
-
     with open(f"{load_checkpoint}/meta_losses.npy", "rb") as f:
         meta_losses = jnp.load(f)
 
-    return learner, init_model, learned_model, metrics, meta_losses
+    return learner, learned_model, meta_losses
 
 
 ###############################################################################
@@ -81,9 +72,7 @@ def main(cfg_eval: DictConfig) -> None:
     else:
         init_checkpoint = cfg_eval.init_checkpoint
 
-    cfg_init = OmegaConf.load(
-        join(init_checkpoint, ".hydra/config.yaml")
-    )
+    cfg_init = OmegaConf.load(join(init_checkpoint, ".hydra/config.yaml"))
 
     # Set up the solver and define loss functions
     domain_shape = (cfg_eval.top_opt.Ny, cfg_eval.top_opt.Nx)
@@ -104,6 +93,14 @@ def main(cfg_eval: DictConfig) -> None:
     # Set up the optimisers and loss functions
     inner_loss, outer_loss = get_loss_functions(
         solver, coords, design_parameterisation, cfg_train.strain_energy_input
+    )
+
+    inner_loss_thresholded, _ = get_loss_functions(
+        solver,
+        coords,
+        design_parameterisation,
+        cfg_train.strain_energy_input,
+        threshold=True,
     )
 
     inner_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
@@ -140,12 +137,11 @@ def main(cfg_eval: DictConfig) -> None:
 
     mtp.logger.info("Loading a checkpoint.")
 
-    learner, init_model, learned_model, metrics, meta_losses = load_model(
+    learner, learned_model, meta_losses = load_model(
         model,
         learner,
         generic_metrics,
         cfg_eval.load_checkpoint,
-        init_checkpoint,
     )
 
     # Run the meta-testing
@@ -160,6 +156,7 @@ def main(cfg_eval: DictConfig) -> None:
         cfg_init=cfg_init,
         coords=coords,
         plot_results=cfg_eval.plot_results,
+        threshold_loss_fn=inner_loss_thresholded,
     )
 
     t1 = time.time()

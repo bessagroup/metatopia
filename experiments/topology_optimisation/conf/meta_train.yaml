@@ -14,21 +14,22 @@ strain_energy_input: true
 
 base_model:
   hyperparameters:
-    omega_0: 30.0
+    omega_0: 90.0
 
 meta_learner:
   inner_steps: 10
   outer_steps: 6_000
   inner_lr: 1e-4
-  outer_lr: 1e-5
+  outer_lr: 1e-6
   batch_size: 5
 
 dataset:
   meta_test_seed: 0
 
 meta_test_steps: ${meta_learner.inner_steps}
-meta_test_size:  # if None, use all files in the test dataset
-meta_test_batch_size: 50
+meta_test_steps_min: ${meta_learner.inner_steps}
+meta_test_size: # if None, use all files in the test dataset
+meta_test_batch_size: 100
 
 read_results: False
 plot_gallery: False

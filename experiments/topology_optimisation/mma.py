@@ -39,6 +39,7 @@ def main(cfg):
         f"compliance_mma{suffix}": [],
         f"loss_mma{suffix}": [],
         "target_vf": [],
+        "id": [],
     }
 
     for i, problem in enumerate(iterator):
@@ -151,6 +152,7 @@ def main(cfg):
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )
         results["target_vf"].append(problem["target_vf"].item())
+        results["target_vf"].append(problem["id"].item())
 
     # Convert the results to a DataFrame
     df = pd.DataFrame(results)

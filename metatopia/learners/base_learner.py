@@ -113,7 +113,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             )
 
             final_loss, final_metrics = self.inner_loss_fn(
-                adapted_params, static, sample)
+                adapted_params, static, sample
+            )
 
             # Calculate the final loss and metrics.
             inner_losses = append_final_results(inner_losses, final_loss)
@@ -122,11 +123,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             return adapted_params, inner_losses, metrics
 
         # vmap only over the batch dimension
-        adapted_params, inner_losses, metrics = (
-            eqx.filter_vmap(_adapt, in_axes=(None, None, 0, None))(
-                params, static, batch, steps
-            )
-        )
+        adapted_params, inner_losses, metrics = eqx.filter_vmap(
+            _adapt, in_axes=(None, None, 0, None)
+        )(params, static, batch, steps)
 
         return (
             (adapted_params, static),
@@ -177,7 +176,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 def learn(
     learner: AbstractMetaLearner,
     train_iterator_fn: Callable,
-    validation_iterator_fn: Callable
+    validation_iterator_fn: Callable,
+    log_every_n: int = None,
 ):
 
     batch_size = learner.cfg.batch_size
@@ -193,15 +193,18 @@ def learn(
     train_iterator = train_iterator_fn(batch_size=batch_size)
     validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
-    log_every_n = max(1, outer_steps // 10)
-    log_every_n = 100
+    # Default value
+    if not log_every_n:
+        log_every_n = max(1, outer_steps // 10)
 
     for step in range(outer_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
         validation_batch = mtp.dataset.get_next(validation_iterator)
 
         state, meta_loss, metrics = update(
-            state, train_batch, validation_batch,
+            state,
+            train_batch,
+            validation_batch,
         )
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:

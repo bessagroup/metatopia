@@ -45,11 +45,6 @@ class Siren(eqx.Module):
     layers: List
     omega_0: float
 
-    # Concatenated context (optional)
-    concatenate_context: bool
-    embedding_dim: int
-    context_params: jax.Array
-
     def __init__(
         self,
         in_features: int,
@@ -58,33 +53,26 @@ class Siren(eqx.Module):
         out_features: int,
         outermost_linear: bool = False,
         omega_0: float = 30.0,
-        concatenate_context: bool = False,
-        embedding_dim: int = 0,
         *,
         key: jr.PRNGKey
     ):
 
         self.omega_0 = omega_0
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        self.context_params = jnp.zeros(shape=(embedding_dim,))
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
 
         # First layer
         keys = jr.split(key, hidden_layers + 2)
+
         self.layers = []
-        self.layers.append(
-            SineLayer(
+
+        input_layer = SineLayer(
                 in_features,
                 hidden_features,
                 is_first=True,
                 omega_0=omega_0,
                 key=keys[0],
             )
-        )
+        
+        self.layers.append(input_layer)
 
         # Hidden layers
         for i in range(hidden_layers):
@@ -99,20 +87,19 @@ class Siren(eqx.Module):
             )
 
         if outermost_linear:
-            final_linear = eqx.nn.Linear(
+            final_layer = eqx.nn.Linear(
                 hidden_features, out_features, key=keys[-1]
             )
-            self.layers.append(final_linear)
         else:
-            self.layers.append(
-                SineLayer(
-                    hidden_features,
-                    out_features,
-                    is_first=False,
-                    omega_0=omega_0,
-                    key=keys[-1],
-                )
+            final_layer = SineLayer(
+                hidden_features,
+                out_features,
+                is_first=False,
+                omega_0=omega_0,
+                key=keys[-1],
             )
+
+        self.layers.append(final_layer)
 
     def __call__(self, x):
         if self.concatenate_context and self.embedding_dim is not None:

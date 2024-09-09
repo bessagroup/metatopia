@@ -1,4 +1,4 @@
-from typing import Callable, Tuple
+from typing import Callable, Tuple, Literal
 
 import equinox as eqx
 import jax.tree as jt
@@ -23,7 +23,7 @@ def get_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filter_set_by_name(
-    name: str, model: eqx.Module
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune"], model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
     Helper function to create context and shared filters for common
@@ -76,31 +76,16 @@ def get_filter_set_by_name(
 
         return context_filter, shared_filter
 
-    def _hypernet_filters(model):
-        hyper_filter = jt.map(eqx.is_array, model.hyper_net)
-        context_filter = jt.map(eqx.is_array, model.context_params)
-
-        shared_filter = eqx.tree_at(
-            lambda tree: tree.hyper_net, base_filter, hyper_filter
-        )
-        context_filter = eqx.tree_at(
-            lambda tree: tree.context_params, base_filter, context_filter
-        )
-
-        return context_filter, shared_filter
-
     filters = {
         "vanilla": _vanilla_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
         "finetune": _finetune_filters,
-        "hypernet": _hypernet_filters,
     }
 
     if name not in filters.keys():
         raise ValueError(
-            f"Unknown filter set: {name}. "
-            f"Available names are: {filters.keys()}"
+            f"Unknown filter set: {name}. " f"Available names are: {filters}"
         )
 
     return filters[name](model)

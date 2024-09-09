@@ -122,9 +122,7 @@ def validate(
             static,
             meta_test_batch,
             meta_test_batch,
-            
             experiment_cfg.meta_test_steps,
-            
         )
     )
 
@@ -158,8 +156,17 @@ def validate(
 
     if plot_results:
         plot_meta_losses(meta_losses)
+        algo_name = (
+            f"{experiment_cfg.base_learner} {experiment_cfg.filter_set}"
+        )
         plot_sinusoids(
-            X, Ys, Ys0, meta_test_batch, n_plots=4, algo_name=learner.name
+            X,
+            Ys,
+            Ys0,
+            meta_test_batch,
+            n_plots=2,
+            algo_name=algo_name,
+            n_steps=experiment_cfg.meta_test_steps,
         )
     return None
 
@@ -174,7 +181,7 @@ def main(cfg: DictConfig) -> None:
     experiment_cfg = cfg.experiment
 
     learner_name = experiment_cfg.base_learner
-    context_name = experiment_cfg.context_learner
+    filter_set = experiment_cfg.filter_set
 
     # Define the model
     model = mtp.models.ContextMLP(
@@ -182,24 +189,10 @@ def main(cfg: DictConfig) -> None:
         hidden_features=40,
         hidden_layers=2,
         out_features=1,
-        concatenate_context=(context_name == "CAVIA"),
+        concatenate_context=(filter_set == "CAVIA"),
         embedding_dim=4,
         key=jr.PRNGKey(0),
     )
-
-    # Only when using HyperNetworks
-    if context_name == "hypernet":
-
-        model = mtp.models.get_hypernet_model(
-            target_net=model,
-            hyper_mlp_depth=1,
-            hyper_mlp_width=40,
-            embedding_dim=4,
-            in_features_target_net=1,
-            key=jr.PRNGKey(0),
-        )
-
-        model = mtp.models.HyperMLP()
 
     # Define the optimisers
     inner_opt = optax.sgd(learner_cfg.inner_lr)
@@ -208,7 +201,7 @@ def main(cfg: DictConfig) -> None:
     base_learner_class = mtpl.get_learner_by_name(learner_name)
 
     context_filter, shared_filter = mtpl.get_filter_set_by_name(
-        context_name, model
+        filter_set, model
     )
 
     # Define the learners - base and context
@@ -223,7 +216,7 @@ def main(cfg: DictConfig) -> None:
         cfg=learner_cfg,
     )
     mtp.logger.info(
-        f"Training {context_name} {learner.name} for "
+        f"Training {filter_set} {learner.name} for "
         f"{learner_cfg.outer_steps} outer "
         f"and {learner_cfg.inner_steps} inner steps."
     )

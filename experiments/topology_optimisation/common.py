@@ -361,7 +361,9 @@ def process_meta_test_batch(
         "threshold_loss_fn": threshold_loss_fn,
     }
 
-    params_meta, static_meta = eqx.partition(model_meta, learner.shared_filter)
+    params_meta, static_meta = eqx.partition(
+        model_meta, learner.context_filter
+    )
 
     # Adaptation for meta-learned model
     (
@@ -383,7 +385,7 @@ def process_meta_test_batch(
     # Adaptation for standard models (multiple initialisations)
 
     for idx, model in enumerate(models_std):
-        params_std, static_std = eqx.partition(model, learner.shared_filter)
+        params_std, static_std = eqx.partition(model, learner.context_filter)
         (
             (adapted_state_std, _),
             (_, losses_std, losses_std_bw),
@@ -597,7 +599,7 @@ def run_meta_testing(
                 on=key,
             )
 
-    _partition = partial(eqx.partition, filter_spec=learner.shared_filter)
+    _partition = partial(eqx.partition, filter_spec=learner.context_filter)
 
     # Ensure the samples are in the correct order
     ordered_samples = [selected_samples[idx] for idx in selected_indices]
@@ -630,7 +632,7 @@ def run_meta_testing(
 
     best_std_model = standard_models[best_init_idx]
     params_best_std, static_best_std = eqx.partition(
-        best_std_model, learner.shared_filter
+        best_std_model, learner.context_filter
     )
 
     # Perform adaptation for the best and worst performers

@@ -5,11 +5,10 @@ learner:
   outer_steps: 5_000
   inner_lr: 1e-2
   outer_lr: 1e-3
-  log_every_n: 1_000
 
 experiment:
   base_learner: MAML
-  context_learner: hypernet
+  filter_set: CAVIA
   model_seed: 1
   meta_train_seed: 2
   meta_test_seed: 3

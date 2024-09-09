@@ -98,7 +98,7 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss) - 1)
-    y_upper_bound = min(1.0, 1.1 * max(meta_loss))
+    y_upper_bound = 1.1 * meta_loss[0]
 
     ax.set_ylim(0.0, y_upper_bound)
     ax.set_xlabel("Outer loop iteration")
@@ -131,8 +131,6 @@ def plot_performance_profiles(
         layout="constrained",
     )
     colors = sns.color_palette()
-
-    titles = ["Steps to convergence", "Final loss"]
 
     # Extract unique solvers and problems
     solvers = [

@@ -90,6 +90,14 @@ def main(cfg: DictConfig) -> None:
         solver, coords, design_parameterisation, cfg.strain_energy_input
     )
 
+    inner_loss_thresholded, _ = get_loss_functions(
+        solver,
+        coords,
+        design_parameterisation,
+        cfg.strain_energy_input,
+        threshold=True,
+    )
+
     inner_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(cfg.meta_learner.outer_lr)
 
@@ -146,6 +154,7 @@ def main(cfg: DictConfig) -> None:
         cfg_train=cfg,
         coords=coords,
         plot_results=cfg.plot_results,
+        threshold_loss_fn=inner_loss_thresholded,
     )
 
     t1 = time.time()

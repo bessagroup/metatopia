@@ -33,7 +33,6 @@ jax.config.update("jax_enable_x64", True)
 def load_model(
     generic_model: PyTree,
     generic_learner: PyTree,
-    generic_metrics: PyTree,
     load_checkpoint: str,
 ):
 
@@ -130,17 +129,11 @@ def main(cfg_eval: DictConfig) -> None:
         cfg_train.meta_learner.batch_size,
     )
 
-    generic_metrics = TopOptResult(
-        compliance=jnp.zeros(metrics_shape),
-        volume=jnp.zeros(metrics_shape),
-    )
-
     mtp.logger.info("Loading a checkpoint.")
 
     learner, learned_model, meta_losses = load_model(
         model,
         learner,
-        generic_metrics,
         cfg_eval.load_checkpoint,
     )
 

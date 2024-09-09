@@ -475,19 +475,11 @@ def run_meta_testing(
             / f"meta_test_{cfg_eval.meta_test_steps}_{n_inits}_seeds.csv"
         )
 
-        try:
-            mma_df = pd.read_csv(
-                results_path / f"mma_test_{cfg_eval.meta_test_steps}.csv"
-            )
 
-            mma_meta_df = pd.read_csv(
-                results_path / f"mma_meta_test_{cfg_eval.meta_test_steps}.csv"
-            )
-
-        except FileNotFoundError:
-            mma_df = None
-            mma_meta_df = None
-
+        mma_df = pd.read_csv(
+            results_path / f"mma_test_{cfg_eval.meta_test_steps}.csv"
+        )
+        
     else:
         # Iterate over the whole meta-test set
         for batch_id in range(n_batches):
@@ -590,14 +582,6 @@ def run_meta_testing(
                 on=key,
             )
 
-        if mma_meta_df is not None:
-            key = "id"
-            df = pd.merge_asof(
-                df.sort_values(key),
-                mma_meta_df.sort_values(key),
-                direction="nearest",
-                on=key,
-            )
 
     _partition = partial(eqx.partition, filter_spec=learner.context_filter)
 

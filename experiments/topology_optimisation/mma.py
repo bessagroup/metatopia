@@ -35,14 +35,19 @@ def main(cfg):
     # Determine suffix for keys based on use_meta_init
     suffix = "_meta" if use_meta_init else ""
     results = {
+        "id": [],
         f"steps_mma{suffix}": [],
         f"compliance_mma{suffix}": [],
         f"loss_mma{suffix}": [],
         "target_vf": [],
-        "id": [],
     }
 
+    mtp.logger.info("Running MMA on test problems")
+
     for i, problem in enumerate(iterator):
+
+        if (i + 1) % 10 == 0:
+            mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
         # Set up the solver
         solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
@@ -152,7 +157,10 @@ def main(cfg):
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )
         results["target_vf"].append(problem["target_vf"].item())
-        results["target_vf"].append(problem["id"].item())
+        results["id"].append(problem["id"].item())
+
+        if i > 2:
+            break
 
     # Convert the results to a DataFrame
     df = pd.DataFrame(results)

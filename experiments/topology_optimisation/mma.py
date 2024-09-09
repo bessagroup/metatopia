@@ -159,9 +159,6 @@ def main(cfg):
         results["target_vf"].append(problem["target_vf"].item())
         results["id"].append(problem["id"].item())
 
-        if i > 2:
-            break
-
     # Convert the results to a DataFrame
     df = pd.DataFrame(results)
 

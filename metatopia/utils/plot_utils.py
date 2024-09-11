@@ -12,6 +12,9 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from pandas import DataFrame
 
 
+plt.set_loglevel("ERROR")
+
+
 MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
 
 FIGWIDTH_2 = 180 * MM
@@ -36,7 +39,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-# mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["pdf.fonttype"] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5
@@ -97,8 +100,9 @@ def plot_meta_losses(
                 color=color,
             )
 
-    ax.set_xlim(0, len(meta_loss) - 1)
-    y_upper_bound = 1.1 * meta_loss[0]
+    ax.set_xlim(0, len(meta_loss))
+    # y_upper_bound = 1.1 * meta_loss[0]
+    y_upper_bound = min(1.0, max(meta_loss))
 
     ax.set_ylim(0.0, y_upper_bound)
     ax.set_xlabel("Outer loop iteration")
@@ -132,6 +136,11 @@ def plot_performance_profiles(
     )
     colors = sns.color_palette()
 
+    # mma is purple
+    # std is orange
+    # meta is green
+    color_map = {"std": colors[1], "mma": colors[2], "meta_siren": colors[0]}
+
     # Extract unique solvers and problems
     solvers = [
         col
@@ -142,6 +151,13 @@ def plot_performance_profiles(
 
     best_metrics = results_df[solvers].min(axis=1)
     performance_ratios = results_df[solvers].div(best_metrics, axis=0)
+
+    # Print performance ratios at tau = 1
+    print(f"Performance metric: {plotted_metric}")
+    print("Performance ratios at tau = 1:")
+    for solver in solvers:
+        ratio_at_1 = (performance_ratios[solver] == 1).mean()
+        print(f"{solver}: {ratio_at_1:.4f}")
 
     # Calculate unique tau values
     unique_taus = np.sort(np.unique(performance_ratios.values))
@@ -165,33 +181,30 @@ def plot_performance_profiles(
 
         zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
 
-        color = (
-            colors[1]
-            if is_std
-            else (
-                colors[2]
-                if is_mma
-                else colors[3] if is_mma_meta else colors[0]
-            )
-        )
+        if is_std:
+            color = color_map["std"]
+        elif is_mma:
+            color = color_map["mma"]
+        else:
+            color = color_map["meta_siren"]
 
         ax.step(
             unique_taus,
             solver_taus[i, :],
-            where="pre",
+            where="post",
             color=color,
             alpha=alpha,
             linewidth=linewidth,
             linestyle=linestyle,
             zorder=zorder,  # Meta should be on top
         )
-        # axs[id].set_title(titles[id], weight="bold")
 
         if plotted_metric == "steps":
             ax.set_xlim(1.0, 5.0)
+            ax.set_title("Steps", fontsize=7)
         elif plotted_metric == "loss" or plotted_metric == "bw_loss":
             ax.set_xlim(1.0, 1.5)
-
+            ax.set_title("Final loss", fontsize=7)
         ax.tick_params(axis="both", which="minor")
         ax.set_ylim(0.0, 1.0)
         ax.set_yticks(np.arange(0, 1, step=0.1), minor=True)
@@ -234,17 +247,6 @@ def plot_performance_profiles(
             label="MMA (meta-learned init from SIREN)",
         ),
     ]
-
-    # fig.legend(
-    #     handles=handles,
-    #     loc="outside lower center",
-    #     ncol=4,
-    #     frameon=False,
-    # )
-
-    # plt.subplots_adjust(
-    #     hspace=0.3, wspace=0.3, top=0.9, bottom=0.1, left=0.1, right=0.9
-    # )
 
     if save_path and save_name:
         save_figure(save_path, save_name)

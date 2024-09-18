@@ -11,6 +11,7 @@ import nlopt
 import numpy as np
 import pandas as pd
 from common import (
+    _threshold_design,
     get_meta_test_iterator,
     threshold_design,
 )
@@ -49,7 +50,6 @@ def main(cfg):
     mtp.logger.info("Running MMA on test problems")
 
     for i, problem in enumerate(iterator):
-        print("Problem ID: ", problem["id"])
 
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
@@ -116,13 +116,16 @@ def main(cfg):
         # Optimise the design
         x = opt.optimize(x0)
 
+        # Thresholding
+        rho = design_parameterisation(x)
+        rho_t = _threshold_design(rho, problem["target_vf"].item())
+        loss_t = solver(rho_t, problem) / problem["reference_compliance"]
+
         # Store the results
         results[f"steps_mma{suffix}"].append(opt.get_numevals() - 1)
         results[f"compliance_mma{suffix}"].append(opt.last_optimum_value())
-        results[f"bw_loss_mma{suffix}"].append(
-            objective(threshold_design(x, problem))
-            / problem["reference_compliance"]
-        )
+
+        results[f"bw_loss_mma{suffix}"].append(loss_t)
         results[f"loss_mma{suffix}"].append(
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )

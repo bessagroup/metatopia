@@ -204,7 +204,11 @@ def plot_performance_profiles(
             ax.set_title("Steps", fontsize=7)
         elif plotted_metric == "loss" or plotted_metric == "bw_loss":
             ax.set_xlim(1.0, 1.5)
+
+        if plotted_metric == "loss":
             ax.set_title("Final loss", fontsize=7)
+        elif plotted_metric == "bw_loss":
+            ax.set_title("Final loss (thresholded)", fontsize=7)
         ax.tick_params(axis="both", which="minor")
         ax.set_ylim(0.0, 1.0)
         ax.set_yticks(np.arange(0, 1, step=0.1), minor=True)

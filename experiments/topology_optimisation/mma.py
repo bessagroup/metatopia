@@ -10,7 +10,10 @@ import metatopia as mtp
 import nlopt
 import numpy as np
 import pandas as pd
-from common import get_design_parameterisation, get_meta_test_iterator
+from common import (
+    get_meta_test_iterator,
+    threshold_design,
+)
 from metatopia.filters import get_cone_filter
 from metatopia.utils import get_grid_coords
 from omegaconf import OmegaConf
@@ -39,12 +42,14 @@ def main(cfg):
         f"steps_mma{suffix}": [],
         f"compliance_mma{suffix}": [],
         f"loss_mma{suffix}": [],
+        f"bw_loss_mma{suffix}": [],
         "target_vf": [],
     }
 
     mtp.logger.info("Running MMA on test problems")
 
     for i, problem in enumerate(iterator):
+        print("Problem ID: ", problem["id"])
 
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
@@ -108,51 +113,16 @@ def main(cfg):
         # ###########################################################################
         # # Load a pre-trained model (optional)
         # ###########################################################################
-
-        if use_meta_init:
-
-            # Set up the design model
-            cfg_train = OmegaConf.load(
-                join(cfg.load_checkpoint, ".hydra/config.yaml")
-            )
-            # Create a random key for use in the script
-            key = jr.PRNGKey(cfg_train.seed)
-            model_key, learner_key = jr.split(key)
-
-            generic_model = mtp.models.get_model_by_name(
-                cfg_train.base_model.name
-            )(key=model_key, **cfg_train.base_model.hyperparameters)
-
-            # Load the model parameters
-            design_function = get_design_parameterisation(cfg_train)
-
-            learned_model = eqx.tree_deserialise_leaves(
-                f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
-            )
-
-            # Use the learned model to predict the initialisation
-            coords = get_grid_coords(domain_shape)
-
-            if cfg_train.strain_energy_input:
-                e = problem["strain_energy"].reshape(-1, 1)
-                input = jnp.concatenate([coords, e], axis=1)
-            else:
-                input = coords
-
-            params, static = eqx.partition(learned_model, eqx.is_array)
-
-            x0 = jax.vmap(design_function, in_axes=(None, 0, None, None))(
-                input, problem, params, static
-            )
-
-            x0 = x0.squeeze().flatten()
-
         # Optimise the design
         x = opt.optimize(x0)
 
         # Store the results
         results[f"steps_mma{suffix}"].append(opt.get_numevals() - 1)
         results[f"compliance_mma{suffix}"].append(opt.last_optimum_value())
+        results[f"bw_loss_mma{suffix}"].append(
+            objective(threshold_design(x, problem))
+            / problem["reference_compliance"]
+        )
         results[f"loss_mma{suffix}"].append(
             opt.last_optimum_value() / problem["reference_compliance"].item()
         )
@@ -168,7 +138,7 @@ def main(cfg):
     results_path = Path(save_path) / cfg.dataset.name / "results"
     results_path.mkdir(parents=True, exist_ok=True)
 
-    base_name = f"mma{suffix}_test"
+    base_name = f"mma{suffix}_test_repeats"
 
     df.to_csv(
         results_path / f"{base_name}_{cfg.meta_test_steps}.csv",

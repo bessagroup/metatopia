@@ -17,44 +17,13 @@ from omegaconf import DictConfig, OmegaConf
 from common import (
     get_loss_functions,
     run_meta_testing,
-    TopOptResult,
+    load_model
 )
 
 from metatopia.models import get_design_parameterisation
 
 
 jax.config.update("jax_enable_x64", True)
-
-###############################################################################
-# Load previous model
-###############################################################################
-
-
-def load_model(
-    generic_model: PyTree,
-    generic_learner: PyTree,
-    load_checkpoint: str,
-):
-
-    if not os.path.isdir(load_checkpoint):
-        raise FileNotFoundError(
-            "The specified load_checkpoint directory does "
-            f"not exist: {load_checkpoint}"
-        )
-
-    learner = eqx.tree_deserialise_leaves(
-        f"{load_checkpoint}/learner.eqx", generic_learner
-    )
-
-    learned_model = eqx.tree_deserialise_leaves(
-        f"{load_checkpoint}/learned_model.eqx", generic_model
-    )
-
-    with open(f"{load_checkpoint}/meta_losses.npy", "rb") as f:
-        meta_losses = jnp.load(f)
-
-    return learner, learned_model, meta_losses
-
 
 ###############################################################################
 # Main
@@ -124,11 +93,6 @@ def main(cfg_eval: DictConfig) -> None:
         cfg=cfg_train.meta_learner,
     )
 
-    metrics_shape = (
-        cfg_train.meta_learner.outer_steps,
-        cfg_train.meta_learner.batch_size,
-    )
-
     mtp.logger.info("Loading a checkpoint.")
 
     learner, learned_model, meta_losses = load_model(
@@ -136,6 +100,7 @@ def main(cfg_eval: DictConfig) -> None:
         learner,
         cfg_eval.load_checkpoint,
     )
+
 
     # Run the meta-testing
     t0 = time.time()

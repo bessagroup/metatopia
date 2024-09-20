@@ -1,4 +1,4 @@
-name: default
+name: upscaled
 # Used at metatraining
 train_path: data/default/upscaled
 validation_path: data/default/upscaled

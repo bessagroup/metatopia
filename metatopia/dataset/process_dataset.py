@@ -1,5 +1,6 @@
 import glob
 import os
+from pathlib import Path
 
 import numpy as np
 
@@ -85,6 +86,6 @@ def add_problem_ids(
 
 
 if __name__ == "__main__":
-    directory = "experiments/topology_optimisation/data/default/validation"
-    process_files(directory, remove_npz=True)
-    # add_problem_ids(directory)
+    data_path = Path(os.getcwd()) / "upscaled"
+    data_path.mkdir(exist_ok=True, parents=True)
+    process_files(data_path, remove_npz=True)

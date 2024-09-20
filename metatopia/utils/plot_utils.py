@@ -39,7 +39,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-mpl.rcParams["pdf.fonttype"] = 42
+# mpl.rcParams["pdf.fonttype"] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5

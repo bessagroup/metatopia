@@ -112,6 +112,7 @@ def main(cfg_eval: DictConfig) -> None:
         cfg_eval.load_checkpoint,
     )
 
+    mtp.logger.info("Creating an animation.")
     # Run the meta-testing
     t0 = time.time()
 
@@ -125,10 +126,11 @@ def main(cfg_eval: DictConfig) -> None:
         coords=coords,
         plot_results=cfg_eval.plot_results,
         threshold_loss_fn=inner_loss_thresholded,
-        problem_id=960,
+        problem_id=617,
     )
 
-    # 30392 is quite a good one in distribution
+    # 30392, 30461 is quite a good one in distribution
+    # 617 is the typical ood
 
     t1 = time.time()
     elapsed = t1 - t0

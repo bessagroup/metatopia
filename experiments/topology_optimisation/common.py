@@ -108,6 +108,9 @@ def get_loss_functions(
         compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
 
+        # TODO: ADD REGULARISATION TERM
+        # Derivative wrx
+
         volume = jnp.mean(rho)
         results = TopOptResult(compliance=compliance, volume=volume)
 
@@ -597,7 +600,6 @@ def create_animation(
         n_inits, cfg_init if cfg_init else cfg_train, learner
     )
 
-    log_meta_testing_info(cfg_eval, cfg_train, meta_test_size)
     warn_if_not_divisible(meta_test_size, meta_test_batch_size)
 
     save_path = (
@@ -673,7 +675,6 @@ def create_animation(
 
         return design_parameterisation(input, sample, params, static)
 
-    import imageio
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation
     import seaborn as sns
@@ -939,9 +940,18 @@ def create_animation(
     frames = cfg_eval.meta_test_steps + 1
     anim = FuncAnimation(fig, update, frames=frames, interval=50, blit=True)
 
+    from matplotlib.animation import FFMpegWriter, FuncAnimation
+
     # Save the animation as a GIF
-    anim_path = animations_path / f"animation_{problem_id}.gif"
-    anim.save(anim_path, writer="pillow", fps=10)
+    anim_path = animations_path / f"animation_{problem_id}.mp4"
+
+    # Set up the FFmpeg writer
+    writer = FFMpegWriter(fps=10, metadata=dict(artist="Me"), bitrate=1800)
+    anim.save(anim_path, writer=writer)
+
+    # anim.save(anim_path, writer="pillow", fps=10)
+
+    mtp.logger.info(f"Saved animation to {anim_path}")
 
     plt.close(fig)
 

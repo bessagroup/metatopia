@@ -1,6 +1,7 @@
 import os
 import time
 from functools import partial
+from pathlib import Path
 from typing import NamedTuple
 
 import jax
@@ -390,10 +391,8 @@ def random_problem(
 # ----------------------------------------------------------
 # Configuration
 # ----------------------------------------------------------
-npr.seed(
-    42
-)  # seed for reproducibility, 0 for test and train, 1 for validation
-Nx, Ny = 64, 64
+npr.seed(0)  # seed for reproducibility, 0 for test and train, 1 for validation
+Nx, Ny = 256, 256
 Lx, Ly = 64, 64
 
 
@@ -434,11 +433,13 @@ def process_strain_energy(ce):
 def generate_dataset(data_path):
     vf_min = 0.1
     vf_max = 0.5
-    n_problems = 500  # for the for loop
+    n_problems = 1_000  # for the for loop
     p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
 
     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
     domain_shape = (Nx, Ny)
+
+    mtp.logger.info(f"Generating dataset. Saving to {data_path}")
 
     j = 0
     skipped_problems = 0
@@ -481,5 +482,6 @@ def generate_dataset(data_path):
 
 
 if __name__ == "__main__":
-    data_path = "validation_dataset"
+    data_path = Path(os.getcwd()) / "upscaled"
+    data_path.mkdir(exist_ok=True, parents=True)
     generate_dataset(data_path)

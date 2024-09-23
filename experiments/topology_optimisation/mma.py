@@ -125,6 +125,8 @@ def main(cfg):
     for i, problem in enumerate(iterator):
         if problem["id"].item() not in missing_problems:
             continue
+        else:
+            mtp.logger.info(f"Processing {problem['id'].item()}")
 
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")

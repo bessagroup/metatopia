@@ -14,16 +14,13 @@ import optax
 from jaxtyping import PyTree
 from omegaconf import DictConfig, OmegaConf
 
-from common import (
-    get_loss_functions,
-    run_meta_testing,
-    load_model
-)
+from common import get_loss_functions, run_meta_testing, load_model
 
 from metatopia.models import get_design_parameterisation
 
 
 jax.config.update("jax_enable_x64", True)
+
 
 ###############################################################################
 # Main
@@ -101,7 +98,6 @@ def main(cfg_eval: DictConfig) -> None:
         cfg_eval.load_checkpoint,
     )
 
-
     # Run the meta-testing
     t0 = time.time()
 
@@ -115,6 +111,7 @@ def main(cfg_eval: DictConfig) -> None:
         coords=coords,
         plot_results=cfg_eval.plot_results,
         threshold_loss_fn=inner_loss_thresholded,
+        start_from_batch=13,
     )
 
     t1 = time.time()

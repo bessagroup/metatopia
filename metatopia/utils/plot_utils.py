@@ -213,11 +213,13 @@ def plot_performance_profiles(
 
         if plotted_metric == "steps":
             limit = 5.0
-            ax.set_xticks(np.arange(1, limit, step=1.0), minor=True)
+            ax.set_xticks(np.arange(1, limit + 1.0, step=1.0), minor=False)
+            ax.set_xticks(np.arange(1, limit + 0.5, step=0.5), minor=True)
             ax.set_title("Steps", fontsize=7)
         elif plotted_metric == "loss" or plotted_metric == "bw_loss":
-            limit = 1.5
-            ax.set_xticks(np.arange(1, limit, step=0.1), minor=True)
+            limit = 1.2
+            ax.set_xticks(np.arange(1, limit + 0.1, step=0.1), minor=False)
+            ax.set_xticks(np.arange(1, limit + 0.05, step=0.05), minor=True)
 
         ax.set_xlim(1.0, limit)
 
@@ -226,8 +228,9 @@ def plot_performance_profiles(
         elif plotted_metric == "bw_loss":
             ax.set_title("Final loss (thresholded)", fontsize=7)
         ax.tick_params(axis="both", which="minor")
+
         ax.set_ylim(0.0, 1.0)
-        ax.set_yticks(np.arange(0, 1, step=0.1), minor=True)
+        ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
         ax.set_xlabel("Tolerance", fontsize=7)
         ax.set_ylabel("Fraction of meta-test problems", fontsize=7)
         # axs[id].grid(True, zorder=0)
@@ -530,7 +533,6 @@ def plot_test_designs(
         # ax.yaxis.set_minor_formatter(ticker.NullFormatter())
 
         ax.tick_params(axis="both", labelsize=5)
-        
 
         ax.set_axisbelow(True)
 

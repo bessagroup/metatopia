@@ -15,7 +15,7 @@ from common import (
     get_meta_train_iterator_fns,
     run_meta_testing,
 )
-from metatopia.models import get_design_parameterisation
+from metatopia.models import get_design_parameterisation, get_init_hparams
 from omegaconf import DictConfig
 
 
@@ -74,6 +74,9 @@ def main(cfg: DictConfig) -> None:
     coords = mtpu.get_grid_coords(domain_shape)
     solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
+    # init_hparams = get_init_hparams(cfg.top_opt)
+    init_hparams = get_init_hparams()
+
     # Create a random key for use in the script
     key = jr.PRNGKey(cfg.seed)
     model_key, learner_key = jr.split(key)
@@ -115,6 +118,7 @@ def main(cfg: DictConfig) -> None:
         context_filter=context_filter,
         shared_filter=shared_filter,
         cfg=cfg.meta_learner,
+        init_hparams=init_hparams,
     )
 
     mtp.logger.info(

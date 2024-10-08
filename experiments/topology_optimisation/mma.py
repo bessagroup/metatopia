@@ -13,9 +13,8 @@ import pandas as pd
 from common import (
     _threshold_design,
     get_meta_test_iterator,
-    threshold_design,
 )
-from metatopia.filters import get_cone_filter
+from metatopia.filters import get_cone_filter, get_xu_volume_preserving_filter
 from metatopia.utils import get_grid_coords
 from omegaconf import OmegaConf
 
@@ -31,6 +30,41 @@ use_meta_init = False
 def main(cfg):
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
+    xu_filter = get_xu_volume_preserving_filter()
+
+    def create_optimization_functions(problem):
+        beta = 1.0  # Reset beta
+
+        def design_parameterisation(x):
+            rho = x.reshape(domain_shape)
+            rho = density_filter(rho, problem)
+            rho = xu_filter(rho, beta)
+            return rho.reshape(domain_shape)
+
+        def objective(x):
+            nonlocal beta
+            rho = design_parameterisation(x)
+            print(f"Beta: {beta}")
+            beta *= 1.02
+            compliance = solver(rho, problem)
+            return compliance
+
+        def constraint(x):
+            return jnp.mean(x) - problem["target_vf"].item()
+
+        return design_parameterisation, objective, constraint
+
+    def wrap_jax_func(func):
+        def wrapper(x, grad):
+            if grad.size > 0:
+                value, _grad = jax.value_and_grad(func)(x)
+                grad[:] = np.array(_grad)
+            else:
+                value = func(x)
+
+            return np.array(value) * 1.0
+
+        return wrapper
 
     iterator_fn = get_meta_test_iterator(cfg)
     iterator = iterator_fn(batch_size=1)
@@ -47,126 +81,29 @@ def main(cfg):
         "target_vf": [],
     }
 
+    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+
     mtp.logger.info("Running MMA on test problems")
 
-    missing_problems = [
-        259,
-        899,
-        134,
-        518,
-        265,
-        907,
-        908,
-        911,
-        402,
-        148,
-        22,
-        534,
-        918,
-        281,
-        794,
-        411,
-        159,
-        931,
-        805,
-        38,
-        295,
-        40,
-        41,
-        423,
-        683,
-        808,
-        940,
-        175,
-        687,
-        434,
-        307,
-        692,
-        949,
-        950,
-        823,
-        186,
-        60,
-        317,
-        577,
-        194,
-        198,
-        327,
-        582,
-        74,
-        458,
-        587,
-        208,
-        340,
-        343,
-        855,
-        474,
-        220,
-        867,
-        996,
-        229,
-        613,
-        616,
-        744,
-        875,
-        492,
-        493,
-        240,
-        754,
-        627,
-        373,
-        629,
-        375,
-        121,
-        251,
-        767,
-    ]
-
     for i, problem in enumerate(iterator):
-        if problem["id"].item() not in missing_problems:
+        if problem["id"] not in [30112, 30113]:
             continue
         else:
             mtp.logger.info(f"Processing {problem['id'].item()}")
 
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
-        # Set up the solver
-        solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
-        def design_parameterisation(x):
-            rho = x.reshape(domain_shape)
-            rho = density_filter(rho, problem)
-            return rho.reshape(domain_shape)
+        design_parameterisation, objective, constraint = (
+            create_optimization_functions(problem)
+        )
 
-        @jax.jit
-        def _objective(x):
-            rho = design_parameterisation(x)
-            # Solve FE for compliance
-            compliance = solver(rho, problem)
-            return compliance
+        # Pick a single problem to remove the batch dimension
+        problem = jax.tree.map(lambda x: x[0], problem)
 
-        @jax.jit
-        def _constraint(x):
-            constraint = jnp.mean(x) - problem["target_vf"].item()
-            return constraint
+        objective = wrap_jax_func(objective)
+        constraint = wrap_jax_func(constraint)
 
-        def wrap_jax_func(func):
-
-            def wrapper(x, grad):
-                if grad.size > 0:
-                    value, _grad = jax.value_and_grad(func)(x)
-                    grad[:] = np.array(_grad)
-                else:
-                    value = func(x)
-
-                return np.array(value) * 1.0
-
-            return wrapper
-
-        objective = wrap_jax_func(_objective)
-        constraint = wrap_jax_func(_constraint)
-
-        # Optimisation setup
         # Default initial guess
         x0 = (
             np.ones(shape=(cfg.top_opt.Nx * cfg.top_opt.Ny,))
@@ -195,6 +132,12 @@ def main(cfg):
 
         # Thresholding
         rho = design_parameterisation(x)
+
+        import matplotlib.pyplot as plt
+
+        plt.imshow(rho, vmin=0, vmax=1, cmap="Greys")
+        plt.show()
+
         rho_t = _threshold_design(rho, problem["target_vf"].item())
         loss_t = solver(rho_t, problem) / problem["reference_compliance"]
 

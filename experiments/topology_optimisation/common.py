@@ -18,7 +18,7 @@ import metatopia as mtp
 import numpy as np
 import pandas as pd
 from jaxtyping import PyTree
-from metatopia.models import get_design_parameterisation
+from metatopia.models import get_design_parameterisation, get_init_hparams
 from metatopia.utils import (
     append_final_results,
     plot_design_gallery,
@@ -91,7 +91,10 @@ def get_loss_functions(
     ####################################################################
 
     def _inner_loss(
-        params: PyTree, static: PyTree, sample: PyTree, threshold: bool
+        params: PyTree,
+        static: PyTree,
+        hparams: PyTree,
+        sample: PyTree,
     ):
         if strain_energy_input:
             e = sample["strain_energy"].reshape(-1, 1)
@@ -99,8 +102,9 @@ def get_loss_functions(
         else:
             input = coords
 
-        rho = design_parameterisation(input, sample, params, static)
-        # Solve FE for compliance
+        rho, hparams = design_parameterisation(
+            input, sample, params, static, hparams
+        )
 
         if threshold:
             rho = threshold_design(rho, sample)
@@ -108,18 +112,12 @@ def get_loss_functions(
         compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
 
-        # TODO: ADD REGULARISATION TERM
-        # Derivative wrx
-
         volume = jnp.mean(rho)
         results = TopOptResult(compliance=compliance, volume=volume)
 
-        return loss, results
+        return loss, (hparams, results)
 
-    inner_loss = partial(_inner_loss, threshold=threshold)
-    outer_loss = inner_loss
-
-    return inner_loss, outer_loss
+    return _inner_loss, _inner_loss
 
 
 ###############################################################################
@@ -159,135 +157,137 @@ class _OptState(eqx.Module):
     """
 
     params: PyTree
+    hparams: PyTree
     opt_state: PyTree
     step: int
 
 
-def adapt_until_convergence_w_state(
-    learner,
-    params: PyTree,
-    static: PyTree,
-    batch: Any,
-    steps: int,
-    min_steps: int,
-    tol: float,
-    threshold_loss_fn: Callable,
-) -> Tuple[PyTree, jax.Array, PyTree]:
+# def adapt_until_convergence_w_state(
+#     learner,
+#     params: PyTree,
+#     static: PyTree,
+#     batch: Any,
+#     steps: int,
+#     min_steps: int,
+#     tol: float,
+#     threshold_loss_fn: Callable,
+# ) -> Tuple[PyTree, jax.Array, PyTree]:
 
-    def _adapt_until_convergence(
-        params: PyTree,
-        static: PyTree,
-        sample: Any,
-        min_steps: int,
-        max_steps: int,
-    ):
-        """
-        Single task adaptation until convergence
-        """
+#     def _adapt_until_convergence(
+#         params: PyTree,
+#         static: PyTree,
+#         sample: Any,
+#         min_steps: int,
+#         max_steps: int,
+#     ):
+#         """
+#         Single task adaptation until convergence
+#         """
 
-        def step(state: _OptState):
-            """Single inner loop step"""
-            (loss, metrics), grads = jax.value_and_grad(
-                learner.inner_loss_fn, has_aux=True
-            )(state.params, static, sample)
+#         def step(state: _OptState):
+#             """Single inner loop step"""
+#             (loss, metrics), grads = jax.value_and_grad(
+#                 learner.inner_loss_fn, has_aux=True
+#             )(state.params, static, sample)
 
-            updates, opt_state = learner.inner_opt.update(
-                grads, state.opt_state
-            )
-            params = eqx.apply_updates(state.params, updates)
+#             updates, opt_state = learner.inner_opt.update(
+#                 grads, state.opt_state
+#             )
+#             params = eqx.apply_updates(state.params, updates)
 
-            new_state = _OptState(
-                params=params,
-                opt_state=opt_state,
-                step=state.step + 1,
-            )
+#             new_state = _OptState(
+#                 params=params,
+#                 opt_state=opt_state,
+#                 step=state.step + 1,
+#             )
 
-            return new_state, loss, metrics
+#             return new_state, loss, metrics
 
-        def terminate_fn(loss, loss_prev, current_step, min_steps):
-            """
-            Termination condition. For now, just checks if the loss
-            has stabilised.
-            """
-            # Terminate if the loss has stabilised, or reached sufficient steps
-            scale = tol * (1 + jnp.abs(loss))
-            stagnated = jnp.abs(loss - loss_prev) / scale < 1.0
-            enough_steps = current_step > min_steps
+#         def terminate_fn(loss, loss_prev, current_step, min_steps):
+#             """
+#             Termination condition. For now, just checks if the loss
+#             has stabilised.
+#             """
+#             # Terminate if the loss has stabilised, or reached sufficient steps
+#             scale = tol * (1 + jnp.abs(loss))
+#             stagnated = jnp.abs(loss - loss_prev) / scale < 1.0
+#             enough_steps = current_step > min_steps
 
-            return jnp.logical_and(stagnated, enough_steps)
+#             return jnp.logical_and(stagnated, enough_steps)
 
-        def scan_fn(carry, _):
-            state_prev, loss_prev, metrics, terminate = carry
+#         def scan_fn(carry, _):
+#             state_prev, loss_prev, metrics, terminate = carry
 
-            # Do a step
-            def no_op(state_prev):
-                return state_prev, loss_prev, metrics
+#             # Do a step
+#             def no_op(state_prev):
+#                 return state_prev, loss_prev, metrics
 
-            # Only do a step if we haven't terminated yet
-            state, loss, metrics = jax.lax.cond(
-                terminate, no_op, step, state_prev
-            )
+#             # Only do a step if we haven't terminated yet
+#             state, loss, metrics = jax.lax.cond(
+#                 terminate, no_op, step, state_prev
+#             )
 
-            # Check if we should terminate
-            terminate = terminate_fn(loss, loss_prev, state.step, min_steps)
+#             # Check if we should terminate
+#             terminate = terminate_fn(loss, loss_prev, state.step, min_steps)
 
-            return (state, loss, metrics, terminate), (loss, metrics, state)
+#             return (state, loss, metrics, terminate), (loss, metrics, state)
 
-        opt_state = learner.inner_opt.init(params)
-        init_state = _OptState(params=params, opt_state=opt_state, step=0)
+#         opt_state = learner.inner_opt.init(params)
+#         init_state = _OptState(params=params, opt_state=opt_state, step=0)
 
-        init_metrics = TopOptResult(compliance=0.0, volume=0.0)
+#         init_metrics = TopOptResult(compliance=0.0, volume=0.0)
 
-        (adapted_state, _, _, _), (inner_losses, metrics, states) = eqxi.scan(
-            scan_fn,
-            (init_state, 0.0, init_metrics, False),
-            jnp.arange(max_steps),
-            kind="lax",
-        )
+#         (adapted_state, _, _, _), (inner_losses, metrics, states) = eqxi.scan(
+#             scan_fn,
+#             (init_state, 0.0, init_metrics, False),
+#             jnp.arange(max_steps),
+#             kind="lax",
+#         )
 
-        final_loss, final_metrics = learner.inner_loss_fn(
-            adapted_state.params, static, sample
-        )
+#         final_loss, final_metrics = learner.inner_loss_fn(
+#             adapted_state.params, static, sample
+#         )
 
-        # Loss for a thresholded design
-        final_loss_bw, _ = threshold_loss_fn(
-            adapted_state.params, static, sample
-        )
+#         # Loss for a thresholded design
+#         final_loss_bw, _ = threshold_loss_fn(
+#             adapted_state.params, static, sample
+#         )
 
-        # Calculate the final loss and metrics.
-        inner_losses = append_final_results(inner_losses, final_loss)
-        inner_metrics = append_final_results(metrics, final_metrics)
+#         # Calculate the final loss and metrics.
+#         inner_losses = append_final_results(inner_losses, final_loss)
+#         inner_metrics = append_final_results(metrics, final_metrics)
 
-        # There is no need to run a separate evaluation step, as the final
-        # loss and metrics are already calculated in the inner loop.
+#         # There is no need to run a separate evaluation step, as the final
+#         # loss and metrics are already calculated in the inner loop.
 
-        return (
-            adapted_state,
-            (inner_losses, final_loss, final_loss_bw),
-            (inner_metrics, final_metrics, states),
-        )
+#         return (
+#             adapted_state,
+#             (inner_losses, final_loss, final_loss_bw),
+#             (inner_metrics, final_metrics, states),
+#         )
 
-    (
-        adapted_state,
-        (inner_losses, outer_losses, losses_bw),
-        (inner_metrics, outer_metrics, states),
-    ) = eqx.filter_vmap(
-        _adapt_until_convergence, in_axes=(None, None, 0, None, None)
-    )(
-        params, static, batch, min_steps, steps
-    )
+#     (
+#         adapted_state,
+#         (inner_losses, outer_losses, losses_bw),
+#         (inner_metrics, outer_metrics, states),
+#     ) = eqx.filter_vmap(
+#         _adapt_until_convergence, in_axes=(None, None, 0, None, None)
+#     )(
+#         params, static, batch, min_steps, steps
+#     )
 
-    return (
-        (adapted_state, static),
-        (inner_losses, outer_losses, losses_bw),
-        (inner_metrics, outer_metrics, states),
-    )
+#     return (
+#         (adapted_state, static),
+#         (inner_losses, outer_losses, losses_bw),
+#         (inner_metrics, outer_metrics, states),
+#     )
 
 
 def adapt_until_convergence(
     learner,
     params: PyTree,
     static: PyTree,
+    hparams: PyTree,  # initial hparams
     batch: Any,
     steps: int,
     min_steps: int,
@@ -298,6 +298,7 @@ def adapt_until_convergence(
     def _adapt_until_convergence(
         params: PyTree,
         static: PyTree,
+        hparams: PyTree,
         sample: Any,
         min_steps: int,
         max_steps: int,
@@ -309,19 +310,21 @@ def adapt_until_convergence(
         def step(state: _OptState):
             """Single inner loop step"""
 
-            (loss, metrics), grads = jax.value_and_grad(
+            (loss, (hparams, metrics)), grads = jax.value_and_grad(
                 learner.inner_loss_fn, has_aux=True
-            )(state.params, static, sample)
+            )(state.params, static, state.hparams, sample)
 
             updates, opt_state = learner.inner_opt.update(
                 grads, state.opt_state
             )
+
             params = eqx.apply_updates(state.params, updates)
 
             new_state = _OptState(
                 params=params,
                 opt_state=opt_state,
                 step=state.step + 1,
+                hparams=hparams,
             )
 
             return new_state, loss, metrics
@@ -358,7 +361,10 @@ def adapt_until_convergence(
             return (state, loss, metrics, terminate), (loss, metrics)
 
         opt_state = learner.inner_opt.init(params)
-        init_state = _OptState(params=params, opt_state=opt_state, step=0)
+
+        init_state = _OptState(
+            params=params, opt_state=opt_state, step=0, hparams=hparams
+        )
 
         init_metrics = TopOptResult(compliance=0.0, volume=0.0)
 
@@ -369,13 +375,13 @@ def adapt_until_convergence(
             kind="lax",
         )
 
-        final_loss, final_metrics = learner.inner_loss_fn(
-            adapted_state.params, static, sample
+        final_loss, (_, final_metrics) = learner.inner_loss_fn(
+            adapted_state.params, static, adapted_state.hparams, sample
         )
 
         # Loss for a thresholded design
         final_loss_bw, _ = threshold_loss_fn(
-            adapted_state.params, static, sample
+            adapted_state.params, static, adapted_state.hparams, sample
         )
 
         # Calculate the final loss and metrics.
@@ -396,9 +402,9 @@ def adapt_until_convergence(
         (inner_losses, outer_losses, losses_bw),
         (inner_metrics, outer_metrics),
     ) = eqx.filter_vmap(
-        _adapt_until_convergence, in_axes=(None, None, 0, None, None)
+        _adapt_until_convergence, in_axes=(None, None, None, 0, None, None)
     )(
-        params, static, batch, min_steps, steps
+        params, static, hparams, batch, min_steps, steps
     )
 
     return (
@@ -512,6 +518,7 @@ def process_meta_test_batch(
         "steps": cfg_eval.meta_test_steps,
         "min_steps": cfg_eval.meta_test_steps_min,
         "threshold_loss_fn": threshold_loss_fn,
+        "hparams": get_init_hparams(),
     }
 
     params_meta, static_meta = eqx.partition(
@@ -676,7 +683,12 @@ def create_animation(
         else:
             input = coords
 
-        return design_parameterisation(input, sample, params, static)
+        return design_parameterisation(
+            input,
+            sample,
+            params,
+            static,
+        )
 
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation
@@ -1061,8 +1073,8 @@ def run_meta_testing(
             if start_from_batch != 0 and batch_id + 1 < start_from_batch:
                 meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
                 mtp.logger.info(
-                f"Skipping meta-test batch {batch_id + 1}/{n_batches}"
-            )
+                    f"Skipping meta-test batch {batch_id + 1}/{n_batches}"
+                )
                 continue
 
             mtp.logger.info(
@@ -1071,13 +1083,13 @@ def run_meta_testing(
 
             meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
 
-            # Common keywords
-            common_kwds = {
-                "tol": cfg_eval.convergence_tol,
-                "steps": cfg_eval.meta_test_steps,
-                "learner": learner,
-                "min_steps": cfg_train.meta_learner.inner_steps,
-            }
+            # # Common keywords
+            # common_kwds = {
+            #     "tol": cfg_eval.convergence_tol,
+            #     "steps": cfg_eval.meta_test_steps,
+            #     "learner": learner,
+            #     "min_steps": cfg_train.meta_learner.inner_steps,
+            # }
 
             results = process_meta_test_batch(
                 learner=learner,
@@ -1179,6 +1191,7 @@ def run_meta_testing(
         "batch": selected_batch,
         "min_steps": cfg_train.meta_learner.inner_steps,
         "threshold_loss_fn": threshold_loss_fn,
+        "hparams": get_init_hparams(), 
     }
 
     # Partition the models
@@ -1240,8 +1253,6 @@ def run_meta_testing(
 
     # ###########################################################################
 
-    print(plot_results)
-
     if plot_results:
 
         mtp.logger.info("Creating plots.")
@@ -1255,25 +1266,29 @@ def run_meta_testing(
         design_parameterisation = get_design_parameterisation(cfg_eval)
 
         # Generate designs for plotting
-        @partial(jax.vmap, in_axes=(0, None, 0))
-        def multi_generate_design(params, static, sample):
+        @partial(jax.vmap, in_axes=(0, None, 0, 0))
+        def multi_generate_design(params, static, hparams, sample):
             if cfg_train.strain_energy_input:
                 e = sample["strain_energy"].reshape(-1, 1)
                 input = jnp.concatenate([coords, e], axis=1)
             else:
                 input = coords
 
-            return design_parameterisation(input, sample, params, static)
+            return design_parameterisation(
+                input, sample, params, static, hparams
+            )
 
-        design_meta = multi_generate_design(
+        design_meta, _ = multi_generate_design(
             adapted_state_meta.params,
             static_meta,
+            adapted_state_meta.hparams,
             selected_batch,
         )
 
-        design_standard_best = multi_generate_design(
+        design_standard_best, _ = multi_generate_design(
             adapted_state_std_best.params,
             static_std_best,
+            adapted_state_std_best.hparams,
             selected_batch,
         )
 
@@ -1281,6 +1296,7 @@ def run_meta_testing(
             designs_meta_random = multi_generate_design(
                 adapted_state_meta_random.params,
                 static_meta,
+                adapted_state_meta_random.hparams,
                 random_batch,
             )
 

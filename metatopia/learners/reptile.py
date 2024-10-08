@@ -43,6 +43,8 @@ class Reptile(AbstractMetaLearner):
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
 
+    init_hparams: PyTree
+
     def __init__(
         self,
         model: eqx.Module,
@@ -53,6 +55,7 @@ class Reptile(AbstractMetaLearner):
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
+        init_hparams: PyTree = None,
     ):
         self.model = model
         self.cfg = cfg
@@ -72,6 +75,8 @@ class Reptile(AbstractMetaLearner):
                 "compatible with ANIL or CAVIA context filters."
             )
 
+        self.init_hparams = init_hparams
+
     def init_state(self):
         """
         Returns the initial state for the meta-learner.
@@ -83,15 +88,17 @@ class Reptile(AbstractMetaLearner):
         )
 
     def outer_loss_value_and_grad(
-        self, params, static, train_batch, validation_batch, steps
+        self, params, static, hparams, train_batch, validation_batch, steps
     ):
         (
             (adapted_params, adapted_static),
+            adapted_hparams,
             (_, outer_losses),
-            (_, outer_metrics)
+            (_, outer_metrics),
         ) = self.adapt_and_evaluate(
             params,
             static,
+            hparams,
             train_batch,
             train_batch,
             steps,
@@ -122,6 +129,7 @@ class Reptile(AbstractMetaLearner):
         (meta_loss, metrics), meta_grad = self.outer_loss_value_and_grad(
             state.params,
             state.static,
+            self.init_hparams,
             train_batch,
             validation_batch,
             self.cfg.inner_steps,

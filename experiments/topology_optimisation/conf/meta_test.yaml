@@ -4,22 +4,20 @@ defaults:
 - top_opt: default
 - _self_
 
-load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/updated/21-08_14-25/1
+load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/updated/loss_curves/11-09_12-25_copy
 init_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/updated/19-08_15-02/0
 
-# /mnt/beegfs/scratch/igor.kuszczak/metatopia/experiments/topology_optimisation/runs/Reptile/01-08_12-22
-
-read_results: False # if True, read saved results instead of running meta-testing
+read_results: True # if True, read saved results instead of running meta-testing
 plot_gallery: False # if True, plot the gallery of random results
 plot_results: True
 
 dataset:
   meta_test_seed: 0
 
-meta_test_steps: 10
+meta_test_steps: 200
 meta_test_steps_min: 10
-meta_test_size: 3 #if None, use all files in the test dataset
+meta_test_size: #if None, use all files in the test dataset
 meta_test_batch_size: 3
 
-convergence_tol: 1e-6
-n_inits: 1
+convergence_tol: 1e-5
+n_inits: 3

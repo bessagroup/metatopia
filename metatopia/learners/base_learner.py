@@ -53,6 +53,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     context_filter: AbstractVar[PyTree[AxisSpec]]
     shared_filter: AbstractVar[PyTree[AxisSpec]]
 
+    init_hparams: AbstractVar[PyTree]
+
     name: AbstractVar[str]
 
     @abstractmethod
@@ -65,6 +67,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self,
         params: PyTree,
         static: PyTree,
+        hparams: PyTree,
         batch: Any,
         steps: int,
         first_order: bool = False,
@@ -78,6 +81,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         def _adapt(
             params: PyTree,
             static: PyTree,
+            hparams: PyTree,
             sample: Any,
             steps: int,
         ):
@@ -86,10 +90,10 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             """
 
             def scan_fn(carry, _):
-                params, opt_state = carry
-                (loss, metrics), grads = jax.value_and_grad(
+                params, hparams, opt_state = carry
+                (loss, (hparams, metrics)), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
-                )(params, static, sample)
+                )(params, static, hparams, sample)
 
                 if first_order:
                     # Used for first-order MAML
@@ -98,37 +102,42 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
 
-                return (params, opt_state), (loss, metrics)
+                return (params, hparams, opt_state), (loss, metrics)
+
+            # Initialize the optimizer state.
 
             opt_state = self.inner_opt.init(params)
 
-            (adapted_params, _), (
+            (adapted_params, adapted_hparams, _), (
                 inner_losses,
                 metrics,
             ) = eqxi.scan(
                 scan_fn,
-                (params, opt_state),
+                (params, hparams, opt_state),
                 jnp.arange(steps),
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
 
-            final_loss, final_metrics = self.inner_loss_fn(
-                adapted_params, static, sample
+            final_loss, (_, final_metrics) = self.inner_loss_fn(
+                adapted_params, static, adapted_hparams, sample
             )
 
             # Calculate the final loss and metrics.
             inner_losses = append_final_results(inner_losses, final_loss)
             metrics = append_final_results(metrics, final_metrics)
 
-            return adapted_params, inner_losses, metrics
+            return adapted_params, adapted_hparams, inner_losses, metrics
 
         # vmap only over the batch dimension
-        adapted_params, inner_losses, metrics = eqx.filter_vmap(
-            _adapt, in_axes=(None, None, 0, None)
-        )(params, static, batch, steps)
+        adapted_params, adapted_hparams, inner_losses, metrics = (
+            eqx.filter_vmap(_adapt, in_axes=(None, None, None, 0, None))(
+                params, static, hparams, batch, steps
+            )
+        )
 
         return (
             (adapted_params, static),
+            adapted_hparams,
             inner_losses,
             metrics,
         )
@@ -137,6 +146,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         self,
         params,
         static,
+        hparams,
         adapt_batch,
         evaluate_batch,
         steps,
@@ -146,16 +156,18 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
         (
             (adapted_params, adapted_static),
+            adapted_hparams,
             inner_losses,
             inner_metrics,
-        ) = self.adapt(c_params, c_static, adapt_batch, steps)
+        ) = self.adapt(c_params, c_static, hparams, adapt_batch, steps)
 
         outer_losses, outer_metrics = eqx.filter_vmap(
-            self.outer_loss_fn, in_axes=(0, None, 0)
-        )(adapted_params, adapted_static, evaluate_batch)
+            self.outer_loss_fn, in_axes=(0, None, 0, 0)
+        )(adapted_params, adapted_static, adapted_hparams, evaluate_batch)
 
         return (
             (adapted_params, adapted_static),
+            adapted_hparams,
             (inner_losses, outer_losses),
             (inner_metrics, outer_metrics),
         )

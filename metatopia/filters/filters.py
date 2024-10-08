@@ -24,6 +24,14 @@ def get_cone_filter(
 
     return _cone_filter
 
+
+def get_xu_volume_preserving_filter():
+    def _xu_volume_preserving_filter(design, beta, target_vf=None):
+        return xu_volume_preserving_filter(design, beta, target_vf)
+
+    return _xu_volume_preserving_filter
+
+
 def cone_filter(
     design: jax.Array, domain_shape: Tuple, r_min: float
 ) -> jax.Array:
@@ -80,3 +88,89 @@ def hoyer_volume_enforcing_filter(
 
     return transform_design(design, b.value)
 
+
+def xu_projection(design: jax.Array, beta: float, eta: float):
+    """Density projection used to obtain sharp black and white designs.
+    Also Needed for volume preserving heavyside filter from Xu et al.
+
+    Parameters
+    ----------
+    design : jax.Array
+        Design array.
+    beta : float
+        Steepness of the heavy side function. Larger beta gives a sharper
+        transition [more black and white designs]. Has to be greater than
+        zero.
+    eta : float
+        Factor for preserving the volume fraction. Found using a bisection
+        method. Should be between 0 and 1.
+
+    Returns
+    -------
+    jax.Array
+        Filtered design.
+
+    """
+    design = (jnp.tanh(beta * eta) + jnp.tanh(beta * (design - eta))) / (
+        jnp.tanh(beta * eta) + jnp.tanh(beta * (1 - eta))
+    )
+    return design
+
+
+def xu_volume_preserving_filter(
+    design: jax.Array,
+    beta: float,
+    target_vf: float = None,
+) -> jax.Array:
+    """Volume preserving filter from Xu et al.
+
+    See: https://doi.org/10.1007/s00158-009-0452-7
+
+    The filter is applied to the design array in-place and projects the
+    input design to a design that meets the target volume fraction.
+
+    Parameters
+    ----------
+    design : jax.Array
+        Input design.
+    beta : float
+        Steepness of the heavy side function. Larger beta gives a sharper
+        transition [more black and white designs]. Has to be greater than
+        zero.
+    target_vf : float
+        Target volume fraction to enforce on the design.
+
+    Returns
+    -------
+    jax.Array
+        Filtered design.
+    """
+
+    lb, ub = 0, 1
+
+    # if target_vf is not provided, preserve the current volume fraction
+    if target_vf is None:
+        target_vf = design.mean()
+
+    def transform_design(design, eta):
+        # Sigmoidal transform
+        transformed = xu_projection(design, beta, eta)
+        return transformed
+
+    def volume_violation_fn(y, args):
+        loss = transform_design(args, y).mean() - target_vf
+        return loss
+
+    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+
+    sol = optx.root_find(
+        fn=volume_violation_fn,
+        solver=bisection,
+        y0=0.5,
+        args=design,
+        options=dict(lower=lb, upper=ub),
+        max_steps=64,
+        throw=False,
+    )
+
+    return transform_design(design, sol.value)

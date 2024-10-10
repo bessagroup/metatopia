@@ -111,7 +111,6 @@ def main(cfg_eval: DictConfig) -> None:
         coords=coords,
         plot_results=cfg_eval.plot_results,
         threshold_loss_fn=inner_loss_thresholded,
-        start_from_batch=13,
     )
 
     t1 = time.time()

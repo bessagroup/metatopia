@@ -40,19 +40,24 @@ class AbstractMetaLearnerState(eqx.Module, strict=True):
 
 
 class AbstractMetaLearner(eqx.Module, strict=True):
+    # Base model
     model: AbstractVar[eqx.Module]
 
+    # Configuration
     cfg: Any
 
+    # Optimizer settings
     inner_opt: AbstractVar[optax.GradientTransformation]
     meta_opt: AbstractVar[optax.GradientTransformation]
 
     inner_loss_fn: AbstractVar[Callable]
     outer_loss_fn: AbstractVar[Callable]
 
+    # Filters for splitting the model
     context_filter: AbstractVar[PyTree[AxisSpec]]
     shared_filter: AbstractVar[PyTree[AxisSpec]]
 
+    # Hyperparameters used at the start of each inner loop adaptation
     init_hparams: AbstractVar[PyTree]
 
     name: AbstractVar[str]
@@ -91,7 +96,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
             def scan_fn(carry, _):
                 params, hparams, opt_state = carry
-                (loss, (hparams, metrics)), grads = jax.value_and_grad(
+                (loss, aux), grads = jax.value_and_grad(
                     self.inner_loss_fn, has_aux=True
                 )(params, static, hparams, sample)
 
@@ -102,7 +107,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 updates, opt_state = self.inner_opt.update(grads, opt_state)
                 params = eqx.apply_updates(params, updates)
 
-                return (params, hparams, opt_state), (loss, metrics)
+                return (params, aux.hparams, opt_state), (loss, aux.metrics)
 
             # Initialize the optimizer state.
 
@@ -118,13 +123,13 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
 
-            final_loss, (_, final_metrics) = self.inner_loss_fn(
+            final_loss, final_aux = self.inner_loss_fn(
                 adapted_params, static, adapted_hparams, sample
             )
 
             # Calculate the final loss and metrics.
             inner_losses = append_final_results(inner_losses, final_loss)
-            metrics = append_final_results(metrics, final_metrics)
+            metrics = append_final_results(metrics, final_aux.metrics)
 
             return adapted_params, adapted_hparams, inner_losses, metrics
 

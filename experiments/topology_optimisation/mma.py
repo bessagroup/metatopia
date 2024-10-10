@@ -14,8 +14,7 @@ from common import (
     _threshold_design,
     get_meta_test_iterator,
 )
-from metatopia.filters import get_cone_filter, get_xu_volume_preserving_filter
-from metatopia.utils import get_grid_coords
+from metatopia.filters import get_cone_filter
 from omegaconf import OmegaConf
 
 
@@ -30,27 +29,23 @@ use_meta_init = False
 def main(cfg):
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
-    xu_filter = get_xu_volume_preserving_filter()
 
     def create_optimization_functions(problem):
-        beta = 1.0  # Reset beta
-
         def design_parameterisation(x):
             rho = x.reshape(domain_shape)
             rho = density_filter(rho, problem)
-            rho = xu_filter(rho, beta)
             return rho.reshape(domain_shape)
 
+        @jax.jit
         def objective(x):
-            nonlocal beta
             rho = design_parameterisation(x)
-            print(f"Beta: {beta}")
-            beta *= 1.02
             compliance = solver(rho, problem)
             return compliance
 
+        @jax.jit
         def constraint(x):
-            return jnp.mean(x) - problem["target_vf"].item()
+            rho = design_parameterisation(x)
+            return jnp.mean(rho) - problem["target_vf"].item()
 
         return design_parameterisation, objective, constraint
 
@@ -86,7 +81,7 @@ def main(cfg):
     mtp.logger.info("Running MMA on test problems")
 
     for i, problem in enumerate(iterator):
-        if problem["id"] not in [30112, 30113]:
+        if problem["id"] not in [30295, 30213]:
             continue
         else:
             mtp.logger.info(f"Processing {problem['id'].item()}")
@@ -140,6 +135,9 @@ def main(cfg):
 
         rho_t = _threshold_design(rho, problem["target_vf"].item())
         loss_t = solver(rho_t, problem) / problem["reference_compliance"]
+
+        plt.imshow(rho_t, vmin=0, vmax=1, cmap="Greys")
+        plt.show()
 
         # Store the results
         results[f"steps_mma{suffix}"].append(opt.get_numevals() - 1)

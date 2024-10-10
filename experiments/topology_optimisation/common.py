@@ -32,19 +32,6 @@ jax.config.update("jax_enable_x64", True)
 
 absolute_path = os.path.dirname(__file__)
 
-
-###############################################################################
-# Custom object for storing results
-###############################################################################
-class TopOptResult(eqx.Module):
-    """
-    A generic container for storing the results of a TopOpt problem.
-    """
-
-    compliance: float
-    volume: float
-
-
 ###############################################################################
 # Loss functions
 ###############################################################################
@@ -80,6 +67,24 @@ def threshold_design(rho, problem):
     )
 
 
+class Aux(eqx.Module):
+    """
+    Data structure for storing updated hyperparameters and metrics.
+    """
+
+    hparams: PyTree
+    metrics: PyTree
+
+
+class TopOptMetrics(eqx.Module):
+    """
+    Data structure for storing updated hyperparameters and metrics.
+    """
+
+    volume: jax.Array
+    compliance: jax.Array
+
+
 def get_loss_functions(
     solver: Any,
     coords: jax.Array,
@@ -90,7 +95,7 @@ def get_loss_functions(
 
     ####################################################################
 
-    def _inner_loss(
+    def inner_loss(
         params: PyTree,
         static: PyTree,
         hparams: PyTree,
@@ -109,15 +114,19 @@ def get_loss_functions(
         if threshold:
             rho = threshold_design(rho, sample)
 
-        compliance = solver(rho, sample)
+        # Volume scaling to account for minor volume deviations
+        compliance = solver(rho, sample) * (rho.mean() / sample["target_vf"])
         loss = compliance / sample["reference_compliance"]
 
         volume = jnp.mean(rho)
-        results = TopOptResult(compliance=compliance, volume=volume)
 
-        return loss, (hparams, results)
+        metrics = TopOptMetrics(compliance=compliance, volume=volume)
 
-    return _inner_loss, _inner_loss
+        return loss, Aux(hparams=hparams, metrics=metrics)
+
+    outer_loss = inner_loss
+
+    return inner_loss, outer_loss
 
 
 ###############################################################################
@@ -310,7 +319,7 @@ def adapt_until_convergence(
         def step(state: _OptState):
             """Single inner loop step"""
 
-            (loss, (hparams, metrics)), grads = jax.value_and_grad(
+            (loss, aux), grads = jax.value_and_grad(
                 learner.inner_loss_fn, has_aux=True
             )(state.params, static, state.hparams, sample)
 
@@ -324,10 +333,10 @@ def adapt_until_convergence(
                 params=params,
                 opt_state=opt_state,
                 step=state.step + 1,
-                hparams=hparams,
+                hparams=aux.hparams,
             )
 
-            return new_state, loss, metrics
+            return new_state, loss, aux.metrics
 
         def terminate_fn(loss, loss_prev, current_step, min_steps):
             """
@@ -366,7 +375,7 @@ def adapt_until_convergence(
             params=params, opt_state=opt_state, step=0, hparams=hparams
         )
 
-        init_metrics = TopOptResult(compliance=0.0, volume=0.0)
+        init_metrics = TopOptMetrics(compliance=0.0, volume=0.0)
 
         (adapted_state, _, _, _), (inner_losses, metrics) = eqxi.scan(
             scan_fn,
@@ -375,7 +384,7 @@ def adapt_until_convergence(
             kind="lax",
         )
 
-        final_loss, (_, final_metrics) = learner.inner_loss_fn(
+        final_loss, (final_aux) = learner.inner_loss_fn(
             adapted_state.params, static, adapted_state.hparams, sample
         )
 
@@ -386,7 +395,7 @@ def adapt_until_convergence(
 
         # Calculate the final loss and metrics.
         inner_losses = append_final_results(inner_losses, final_loss)
-        inner_metrics = append_final_results(metrics, final_metrics)
+        inner_metrics = append_final_results(metrics, final_aux.metrics)
 
         # There is no need to run a separate evaluation step, as the final
         # loss and metrics are already calculated in the inner loop.
@@ -394,7 +403,7 @@ def adapt_until_convergence(
         return (
             adapted_state,
             (inner_losses, final_loss, final_loss_bw),
-            (inner_metrics, final_metrics),
+            (inner_metrics, final_aux.metrics),
         )
 
     (
@@ -574,401 +583,401 @@ def select_tree_index(tree, idx):
     return jt.map(lambda x: x[idx], tree)
 
 
-def create_animation(
-    learner,
-    learned_model,
-    meta_losses,
-    cfg_eval,
-    cfg_train,
-    coords: jax.Array,
-    cfg_init=None,  # used when tested init is different from the learned model
-    threshold_loss_fn: Callable = None,
-    plot_results: bool = True,
-    problem_id: int = 0,
-):
-    """
-    This function is used both to run meta-testing after training and
-    separately, e.g. to evaluate the performance of a pre-trained model
-    on a new dataset. The process is sequential in nature to prevent
-    OOM errors.
-    """
-
-    # Step 0. Set up a test iterator
-    meta_test_batch_size = cfg_eval.meta_test_batch_size
-    n_inits = cfg_eval.n_inits
-
-    meta_test_iterator_fn = get_meta_test_iterator(cfg_eval)
-    meta_test_iterator = meta_test_iterator_fn(batch_size=meta_test_batch_size)
-
-    meta_test_size = (
-        cfg_eval.meta_test_size
-        or len(meta_test_iterator) * meta_test_batch_size
-    )
-
-    # Step 1. Initialise the standard models
-    standard_models = initalise_standard_models(
-        n_inits, cfg_init if cfg_init else cfg_train, learner
-    )
-
-    warn_if_not_divisible(meta_test_size, meta_test_batch_size)
-
-    save_path = (
-        cfg_eval.load_checkpoint
-        if cfg_eval.load_checkpoint
-        else hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
-    )
-
-    # Save the results to csv
-    animations_path = Path(save_path) / cfg_eval.dataset.name / "animations"
-    animations_path.mkdir(parents=True, exist_ok=True)
-
-    # Recreate the data loader
-    meta_test_iterator_new = meta_test_iterator_fn(batch_size=1)
-
-    for batch in meta_test_iterator_new:
-        # Choose by matching the problem_id
-        if jnp.isclose(batch["id"], problem_id):
-            selected_batch = batch
-            break
-
-    # Partition the standard models
-    best_std_model = standard_models[0]
-
-    params_best_std, static_std_best = eqx.partition(
-        best_std_model, learner.context_filter
-    )
-
-    # Partition the meta model
-    params_meta, static_meta = eqx.partition(
-        learned_model, learner.context_filter
-    )
-
-    # Common keywords
-    common_kwds = {
-        "tol": cfg_eval.convergence_tol,
-        "steps": cfg_eval.meta_test_steps,
-        "learner": learner,
-        "batch": selected_batch,
-        "min_steps": cfg_train.meta_learner.inner_steps,
-        "threshold_loss_fn": threshold_loss_fn,
-    }
-
-    # Perform adaptation for the best and worst performers
-    (
-        (adapted_state_meta, static),
-        (_, losses_meta, _),
-        (metrics_inner_meta, metrics_outer_meta, states_meta),
-    ) = adapt_until_convergence_w_state(
-        params=params_meta, static=static_meta, **common_kwds
-    )
-
-    (
-        (adapted_state_std_best, static),
-        (_, losses_std_best, _),
-        (metrics_inner_std_best, metrics_outer_std_best, states_std_best),
-    ) = adapt_until_convergence_w_state(
-        params=params_best_std,
-        static=static_std_best,
-        **common_kwds,
-    )
-
-    design_parameterisation = get_design_parameterisation(cfg_eval)
-
-    # Generate designs for plotting
-    @partial(jax.vmap, in_axes=(None, None, 0))
-    def multi_generate_design(params, static, sample):
-        if cfg_train.strain_energy_input:
-            e = sample["strain_energy"].reshape(-1, 1)
-            input = jnp.concatenate([coords, e], axis=1)
-        else:
-            input = coords
-
-        return design_parameterisation(
-            input,
-            sample,
-            params,
-            static,
-        )
-
-    import matplotlib.pyplot as plt
-    from matplotlib.animation import FuncAnimation
-    import seaborn as sns
-
-    fig = plt.figure(figsize=(10, 10))
-    gs = fig.add_gridspec(2, 2, width_ratios=[1, 1])
-
-    ax1 = fig.add_subplot(gs[0, 0])
-    ax2 = fig.add_subplot(gs[0, 1])
-    ax3 = fig.add_subplot(gs[1, :])
-
-    axs = [ax1, ax2, ax3]
-
-    colors = sns.color_palette()
-    meta_color = colors[0]
-    std_color = colors[1]
-    max_iters = cfg_eval.meta_test_steps
-
-    steps_meta = adapted_state_meta.step
-    steps_standard = adapted_state_std_best.step
-
-    import matplotlib as mpl
-
-    def plot_test_design(design, problem, ax):
-        # Concatenate forces and supports
-        Ny, Nx = design.shape
-        x = np.arange(Nx + 1)
-        y = np.arange(Ny + 1)
-
-        cmap = mpl.cm.get_cmap("Dark2")
-        colors = cmap.colors
-        im = ax.pcolormesh(
-            x,
-            y,
-            design,
-            antialiased=True,
-            vmin=0,
-            vmax=1,
-            zorder=0,
-            cmap="Greys",
-            edgecolors="None",
-            rasterized=True,
-        )
-
-        # Add forces using quiver
-        force = problem["forces"][0]
-
-        force_indices = np.argwhere(np.any(force != 0, axis=2))
-
-        Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
-        Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
-
-        base_Nx, base_Ny = 64, 64
-
-        force_scatter = ax.scatter(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            linewidths=0,
-            color=colors[1],
-            label="Forces",
-            zorder=2,
-            s=50,
-            clip_on=False,
-        )
-
-        force_quiver = ax.quiver(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            Fx,
-            Fy,
-            angles="xy",
-            scale_units="xy",
-            scale=0.15 * (base_Nx / Nx),
-            color=colors[1],
-            linewidths=0,
-            width=0.010,
-            zorder=2,
-            clip_on=False,
-        )
-
-        # Add supports as scatter points
-        support = problem["normals"][0]
-
-        x_support_indices = np.argwhere((support[:, :, 0] != 0))
-        y_support_indices = np.argwhere((support[:, :, 1] != 0))
-
-        x_scatter = ax.scatter(
-            x_support_indices[:, 0],
-            x_support_indices[:, 1],
-            marker=6,
-            s=200,
-            linewidths=0,
-            color=colors[0],
-            label="X supports",
-            zorder=2,
-            alpha=0.7,
-            clip_on=False,
-        )
-
-        y_scatter = ax.scatter(
-            y_support_indices[:, 0],
-            y_support_indices[:, 1],
-            linewidths=0,
-            marker=5,
-            s=200,
-            color=colors[3],
-            label="Y supports",
-            zorder=2,
-            alpha=0.7,
-            clip_on=False,
-        )
-
-        ax.set_aspect("equal")
-        ax.set_yticks([])
-        ax.set_xticks([])
-
-        ax.set_axisbelow(True)
-
-        for k, spine in ax.spines.items():
-            spine.set_zorder(0)
-
-        return [im, force_scatter, force_quiver, x_scatter, y_scatter]
-
-    def update(frame):
-        artists = []
-        # assiming the batch size of 1 (animating single problem)
-        params_meta = jt.map(lambda x: x[0, frame], states_meta.params)
-        params_std = jt.map(lambda x: x[0, frame], states_std_best.params)
-
-        designs_meta = multi_generate_design(
-            params_meta, static_meta, selected_batch
-        )
-
-        designs_std = multi_generate_design(
-            params_std, static_std_best, selected_batch
-        )
-
-        for ax in axs:
-            ax.clear()
-
-        # Determine global min and max compliance values
-        min_compliance = min(
-            np.min(metrics_inner_meta.compliance[0]),
-            np.min(metrics_inner_std_best.compliance[0]),
-        )
-        max_compliance = max(
-            np.max(metrics_inner_meta.compliance[0]),
-            np.max(metrics_inner_std_best.compliance[0]),
-        )
-
-        # Add some padding to the limits (e.g., 10% on log scale)
-        y_min = min_compliance * 0.9
-        y_max = max_compliance * 1.1
-
-        axs[2].set_xlim(0, max_iters)
-        axs[2].set_ylim(y_min, y_max)
-        axs[2].set_xlabel("Iteration", fontsize=12)
-        axs[2].set_ylabel("Compliance", fontsize=12)
-        axs[2].set_yscale("log")
-
-        # Plot topologies
-        #######################################################################
-
-        im1 = plot_test_design(designs_meta[0], selected_batch, axs[0])
-        axs[0].set_title("Metatopia", fontsize=12, weight="bold", pad=30)
-        im2 = plot_test_design(designs_std[0], selected_batch, axs[1])
-        axs[1].set_title("Standard NRTO", fontsize=12, weight="bold", pad=30)
-
-        artists.extend(im1)
-        artists.extend(im2)
-
-        #######################################################################
-
-        # Color the spines
-        for spine in axs[0].spines.values():
-            spine.set_edgecolor(meta_color)
-            spine.set_linewidth(3)
-
-        for spine in axs[1].spines.values():
-            spine.set_edgecolor(std_color)
-            spine.set_linewidth(3)
-
-        # axs[0].set_title("Metatopia", fontsize=12)
-        # axs[1].set_title("Regular NRTO", fontsize=12)
-
-        # Convergence plot
-        iters = np.arange(frame + 1)
-
-        # Plot Metatopia line
-        meta_convergence_step = min(frame, steps_meta[0])
-        (line_meta,) = axs[2].plot(
-            iters[: meta_convergence_step + 1],
-            metrics_inner_meta.compliance[0][: meta_convergence_step + 1],
-            linewidth=3,
-            color=meta_color,
-            zorder=4,
-            label="Metatopia",
-        )
-
-        # Plot Standard NRTO line
-        std_convergence_step = min(frame, steps_standard[0])
-        (line_std,) = axs[2].plot(
-            iters[: std_convergence_step + 1],
-            metrics_inner_std_best.compliance[0][: std_convergence_step + 1],
-            linewidth=3,
-            color=std_color,
-            zorder=3,
-            label="Standard NRTO",
-        )
-
-        # Add scatter points at current frame
-        if frame <= steps_meta[0] + 1:
-            scatter_meta = axs[2].scatter(
-                frame,
-                metrics_inner_meta.compliance[0][frame],
-                edgecolor=meta_color,
-                facecolor="white",
-                zorder=5,
-                s=50,
-            )
-        else:
-            scatter_meta = axs[2].scatter(
-                steps_meta[0],
-                metrics_inner_meta.compliance[0][steps_meta[0]],
-                edgecolor=meta_color,
-                facecolor="white",
-                zorder=5,
-                s=50,
-            )
-
-        if frame <= steps_standard[0] + 1:
-            scatter_std = axs[2].scatter(
-                frame,
-                metrics_inner_std_best.compliance[0][frame],
-                edgecolor=std_color,
-                color="white",
-                zorder=4,
-                s=50,
-            )
-        else:
-            scatter_std = axs[2].scatter(
-                steps_standard[0],
-                metrics_inner_std_best.compliance[0][steps_standard[0]],
-                edgecolor=std_color,
-                color="white",
-                zorder=4,
-                s=50,
-            )
-
-        # Explicitly set tick label size for all axes
-        for ax in axs:
-            ax.tick_params(axis="both", which="major", labelsize=12)
-            ax.tick_params(axis="both", which="minor", labelsize=12)
-
-        # Formatting the convergence plot
-
-        artists.extend([line_meta, line_std, scatter_meta, scatter_std])
-        # axs[2].grid(True, which="both", ls="-", alpha=0.5)
-
-        return artists
-
-    # Create the animation
-    frames = cfg_eval.meta_test_steps + 1
-    anim = FuncAnimation(fig, update, frames=frames, interval=50, blit=True)
-
-    from matplotlib.animation import FFMpegWriter, FuncAnimation
-
-    # Save the animation as a GIF
-    anim_path = animations_path / f"animation_{problem_id}.mp4"
-
-    # Set up the FFmpeg writer
-    writer = FFMpegWriter(fps=10, metadata=dict(artist="Me"), bitrate=1800)
-    anim.save(anim_path, writer=writer)
-
-    # anim.save(anim_path, writer="pillow", fps=10)
-
-    mtp.logger.info(f"Saved animation to {anim_path}")
-
-    plt.close(fig)
+# def create_animation(
+#     learner,
+#     learned_model,
+#     meta_losses,
+#     cfg_eval,
+#     cfg_train,
+#     coords: jax.Array,
+#     cfg_init=None,  # used when tested init is different from the learned model
+#     threshold_loss_fn: Callable = None,
+#     plot_results: bool = True,
+#     problem_id: int = 0,
+# ):
+#     """
+#     This function is used both to run meta-testing after training and
+#     separately, e.g. to evaluate the performance of a pre-trained model
+#     on a new dataset. The process is sequential in nature to prevent
+#     OOM errors.
+#     """
+
+#     # Step 0. Set up a test iterator
+#     meta_test_batch_size = cfg_eval.meta_test_batch_size
+#     n_inits = cfg_eval.n_inits
+
+#     meta_test_iterator_fn = get_meta_test_iterator(cfg_eval)
+#     meta_test_iterator = meta_test_iterator_fn(batch_size=meta_test_batch_size)
+
+#     meta_test_size = (
+#         cfg_eval.meta_test_size
+#         or len(meta_test_iterator) * meta_test_batch_size
+#     )
+
+#     # Step 1. Initialise the standard models
+#     standard_models = initalise_standard_models(
+#         n_inits, cfg_init if cfg_init else cfg_train, learner
+#     )
+
+#     warn_if_not_divisible(meta_test_size, meta_test_batch_size)
+
+#     save_path = (
+#         cfg_eval.load_checkpoint
+#         if cfg_eval.load_checkpoint
+#         else hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+#     )
+
+#     # Save the results to csv
+#     animations_path = Path(save_path) / cfg_eval.dataset.name / "animations"
+#     animations_path.mkdir(parents=True, exist_ok=True)
+
+#     # Recreate the data loader
+#     meta_test_iterator_new = meta_test_iterator_fn(batch_size=1)
+
+#     for batch in meta_test_iterator_new:
+#         # Choose by matching the problem_id
+#         if jnp.isclose(batch["id"], problem_id):
+#             selected_batch = batch
+#             break
+
+#     # Partition the standard models
+#     best_std_model = standard_models[0]
+
+#     params_best_std, static_std_best = eqx.partition(
+#         best_std_model, learner.context_filter
+#     )
+
+#     # Partition the meta model
+#     params_meta, static_meta = eqx.partition(
+#         learned_model, learner.context_filter
+#     )
+
+#     # Common keywords
+#     common_kwds = {
+#         "tol": cfg_eval.convergence_tol,
+#         "steps": cfg_eval.meta_test_steps,
+#         "learner": learner,
+#         "batch": selected_batch,
+#         "min_steps": cfg_train.meta_learner.inner_steps,
+#         "threshold_loss_fn": threshold_loss_fn,
+#     }
+
+#     # Perform adaptation for the best and worst performers
+#     (
+#         (adapted_state_meta, static),
+#         (_, losses_meta, _),
+#         (metrics_inner_meta, metrics_outer_meta, states_meta),
+#     ) = adapt_until_convergence_w_state(
+#         params=params_meta, static=static_meta, **common_kwds
+#     )
+
+#     (
+#         (adapted_state_std_best, static),
+#         (_, losses_std_best, _),
+#         (metrics_inner_std_best, metrics_outer_std_best, states_std_best),
+#     ) = adapt_until_convergence_w_state(
+#         params=params_best_std,
+#         static=static_std_best,
+#         **common_kwds,
+#     )
+
+#     design_parameterisation = get_design_parameterisation(cfg_eval)
+
+#     # Generate designs for plotting
+#     @partial(jax.vmap, in_axes=(None, None, 0))
+#     def multi_generate_design(params, static, sample):
+#         if cfg_train.strain_energy_input:
+#             e = sample["strain_energy"].reshape(-1, 1)
+#             input = jnp.concatenate([coords, e], axis=1)
+#         else:
+#             input = coords
+
+#         return design_parameterisation(
+#             input,
+#             sample,
+#             params,
+#             static,
+#         )
+
+#     import matplotlib.pyplot as plt
+#     from matplotlib.animation import FuncAnimation
+#     import seaborn as sns
+
+#     fig = plt.figure(figsize=(10, 10))
+#     gs = fig.add_gridspec(2, 2, width_ratios=[1, 1])
+
+#     ax1 = fig.add_subplot(gs[0, 0])
+#     ax2 = fig.add_subplot(gs[0, 1])
+#     ax3 = fig.add_subplot(gs[1, :])
+
+#     axs = [ax1, ax2, ax3]
+
+#     colors = sns.color_palette()
+#     meta_color = colors[0]
+#     std_color = colors[1]
+#     max_iters = cfg_eval.meta_test_steps
+
+#     steps_meta = adapted_state_meta.step
+#     steps_standard = adapted_state_std_best.step
+
+#     import matplotlib as mpl
+
+#     def plot_test_design(design, problem, ax):
+#         # Concatenate forces and supports
+#         Ny, Nx = design.shape
+#         x = np.arange(Nx + 1)
+#         y = np.arange(Ny + 1)
+
+#         cmap = mpl.cm.get_cmap("Dark2")
+#         colors = cmap.colors
+#         im = ax.pcolormesh(
+#             x,
+#             y,
+#             design,
+#             antialiased=True,
+#             vmin=0,
+#             vmax=1,
+#             zorder=0,
+#             cmap="Greys",
+#             edgecolors="None",
+#             rasterized=True,
+#         )
+
+#         # Add forces using quiver
+#         force = problem["forces"][0]
+
+#         force_indices = np.argwhere(np.any(force != 0, axis=2))
+
+#         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
+#         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+
+#         base_Nx, base_Ny = 64, 64
+
+#         force_scatter = ax.scatter(
+#             force_indices[:, 0],
+#             force_indices[:, 1],
+#             linewidths=0,
+#             color=colors[1],
+#             label="Forces",
+#             zorder=2,
+#             s=50,
+#             clip_on=False,
+#         )
+
+#         force_quiver = ax.quiver(
+#             force_indices[:, 0],
+#             force_indices[:, 1],
+#             Fx,
+#             Fy,
+#             angles="xy",
+#             scale_units="xy",
+#             scale=0.15 * (base_Nx / Nx),
+#             color=colors[1],
+#             linewidths=0,
+#             width=0.010,
+#             zorder=2,
+#             clip_on=False,
+#         )
+
+#         # Add supports as scatter points
+#         support = problem["normals"][0]
+
+#         x_support_indices = np.argwhere((support[:, :, 0] != 0))
+#         y_support_indices = np.argwhere((support[:, :, 1] != 0))
+
+#         x_scatter = ax.scatter(
+#             x_support_indices[:, 0],
+#             x_support_indices[:, 1],
+#             marker=6,
+#             s=200,
+#             linewidths=0,
+#             color=colors[0],
+#             label="X supports",
+#             zorder=2,
+#             alpha=0.7,
+#             clip_on=False,
+#         )
+
+#         y_scatter = ax.scatter(
+#             y_support_indices[:, 0],
+#             y_support_indices[:, 1],
+#             linewidths=0,
+#             marker=5,
+#             s=200,
+#             color=colors[3],
+#             label="Y supports",
+#             zorder=2,
+#             alpha=0.7,
+#             clip_on=False,
+#         )
+
+#         ax.set_aspect("equal")
+#         ax.set_yticks([])
+#         ax.set_xticks([])
+
+#         ax.set_axisbelow(True)
+
+#         for k, spine in ax.spines.items():
+#             spine.set_zorder(0)
+
+#         return [im, force_scatter, force_quiver, x_scatter, y_scatter]
+
+#     def update(frame):
+#         artists = []
+#         # assiming the batch size of 1 (animating single problem)
+#         params_meta = jt.map(lambda x: x[0, frame], states_meta.params)
+#         params_std = jt.map(lambda x: x[0, frame], states_std_best.params)
+
+#         designs_meta = multi_generate_design(
+#             params_meta, static_meta, selected_batch
+#         )
+
+#         designs_std = multi_generate_design(
+#             params_std, static_std_best, selected_batch
+#         )
+
+#         for ax in axs:
+#             ax.clear()
+
+#         # Determine global min and max compliance values
+#         min_compliance = min(
+#             np.min(metrics_inner_meta.compliance[0]),
+#             np.min(metrics_inner_std_best.compliance[0]),
+#         )
+#         max_compliance = max(
+#             np.max(metrics_inner_meta.compliance[0]),
+#             np.max(metrics_inner_std_best.compliance[0]),
+#         )
+
+#         # Add some padding to the limits (e.g., 10% on log scale)
+#         y_min = min_compliance * 0.9
+#         y_max = max_compliance * 1.1
+
+#         axs[2].set_xlim(0, max_iters)
+#         axs[2].set_ylim(y_min, y_max)
+#         axs[2].set_xlabel("Iteration", fontsize=12)
+#         axs[2].set_ylabel("Compliance", fontsize=12)
+#         axs[2].set_yscale("log")
+
+#         # Plot topologies
+#         #######################################################################
+
+#         im1 = plot_test_design(designs_meta[0], selected_batch, axs[0])
+#         axs[0].set_title("Metatopia", fontsize=12, weight="bold", pad=30)
+#         im2 = plot_test_design(designs_std[0], selected_batch, axs[1])
+#         axs[1].set_title("Standard NRTO", fontsize=12, weight="bold", pad=30)
+
+#         artists.extend(im1)
+#         artists.extend(im2)
+
+#         #######################################################################
+
+#         # Color the spines
+#         for spine in axs[0].spines.values():
+#             spine.set_edgecolor(meta_color)
+#             spine.set_linewidth(3)
+
+#         for spine in axs[1].spines.values():
+#             spine.set_edgecolor(std_color)
+#             spine.set_linewidth(3)
+
+#         # axs[0].set_title("Metatopia", fontsize=12)
+#         # axs[1].set_title("Regular NRTO", fontsize=12)
+
+#         # Convergence plot
+#         iters = np.arange(frame + 1)
+
+#         # Plot Metatopia line
+#         meta_convergence_step = min(frame, steps_meta[0])
+#         (line_meta,) = axs[2].plot(
+#             iters[: meta_convergence_step + 1],
+#             metrics_inner_meta.compliance[0][: meta_convergence_step + 1],
+#             linewidth=3,
+#             color=meta_color,
+#             zorder=4,
+#             label="Metatopia",
+#         )
+
+#         # Plot Standard NRTO line
+#         std_convergence_step = min(frame, steps_standard[0])
+#         (line_std,) = axs[2].plot(
+#             iters[: std_convergence_step + 1],
+#             metrics_inner_std_best.compliance[0][: std_convergence_step + 1],
+#             linewidth=3,
+#             color=std_color,
+#             zorder=3,
+#             label="Standard NRTO",
+#         )
+
+#         # Add scatter points at current frame
+#         if frame <= steps_meta[0] + 1:
+#             scatter_meta = axs[2].scatter(
+#                 frame,
+#                 metrics_inner_meta.compliance[0][frame],
+#                 edgecolor=meta_color,
+#                 facecolor="white",
+#                 zorder=5,
+#                 s=50,
+#             )
+#         else:
+#             scatter_meta = axs[2].scatter(
+#                 steps_meta[0],
+#                 metrics_inner_meta.compliance[0][steps_meta[0]],
+#                 edgecolor=meta_color,
+#                 facecolor="white",
+#                 zorder=5,
+#                 s=50,
+#             )
+
+#         if frame <= steps_standard[0] + 1:
+#             scatter_std = axs[2].scatter(
+#                 frame,
+#                 metrics_inner_std_best.compliance[0][frame],
+#                 edgecolor=std_color,
+#                 color="white",
+#                 zorder=4,
+#                 s=50,
+#             )
+#         else:
+#             scatter_std = axs[2].scatter(
+#                 steps_standard[0],
+#                 metrics_inner_std_best.compliance[0][steps_standard[0]],
+#                 edgecolor=std_color,
+#                 color="white",
+#                 zorder=4,
+#                 s=50,
+#             )
+
+#         # Explicitly set tick label size for all axes
+#         for ax in axs:
+#             ax.tick_params(axis="both", which="major", labelsize=12)
+#             ax.tick_params(axis="both", which="minor", labelsize=12)
+
+#         # Formatting the convergence plot
+
+#         artists.extend([line_meta, line_std, scatter_meta, scatter_std])
+#         # axs[2].grid(True, which="both", ls="-", alpha=0.5)
+
+#         return artists
+
+#     # Create the animation
+#     frames = cfg_eval.meta_test_steps + 1
+#     anim = FuncAnimation(fig, update, frames=frames, interval=50, blit=True)
+
+#     from matplotlib.animation import FFMpegWriter, FuncAnimation
+
+#     # Save the animation as a GIF
+#     anim_path = animations_path / f"animation_{problem_id}.mp4"
+
+#     # Set up the FFmpeg writer
+#     writer = FFMpegWriter(fps=10, metadata=dict(artist="Me"), bitrate=1800)
+#     anim.save(anim_path, writer=writer)
+
+#     # anim.save(anim_path, writer="pillow", fps=10)
+
+#     mtp.logger.info(f"Saved animation to {anim_path}")
+
+#     plt.close(fig)
 
 
 ####
@@ -1191,7 +1200,7 @@ def run_meta_testing(
         "batch": selected_batch,
         "min_steps": cfg_train.meta_learner.inner_steps,
         "threshold_loss_fn": threshold_loss_fn,
-        "hparams": get_init_hparams(), 
+        "hparams": get_init_hparams(),
     }
 
     # Partition the models
@@ -1220,36 +1229,6 @@ def run_meta_testing(
         static=static_std_best,
         **common_kwds,
     )
-
-    plot_gallery = cfg_eval.plot_gallery
-
-    if plot_gallery:
-        mtp.logger.info("Creating design gallery.")
-        common_kwds = {
-            "tol": cfg_eval.convergence_tol,
-            "steps": cfg_eval.meta_test_steps,
-            "learner": learner,
-            "batch": random_batch,
-            "threshold_loss_fn": threshold_loss_fn,
-        }
-
-        (
-            (adapted_state_meta_random, static),
-            (_, _),
-            (_, _),
-        ) = adapt_until_convergence(
-            params=params_meta, static=static_meta, **common_kwds
-        )
-
-        (
-            (adapted_state_std_random, static),
-            (_, _),
-            (_, _),
-        ) = adapt_until_convergence(
-            params=params_best_std,
-            static=static_std_best,
-            **common_kwds,
-        )
 
     # ###########################################################################
 
@@ -1291,34 +1270,6 @@ def run_meta_testing(
             adapted_state_std_best.hparams,
             selected_batch,
         )
-
-        if plot_gallery:
-            designs_meta_random = multi_generate_design(
-                adapted_state_meta_random.params,
-                static_meta,
-                adapted_state_meta_random.hparams,
-                random_batch,
-            )
-
-            designs_std_random = multi_generate_design(
-                adapted_state_std_random.params,
-                static_std_best,
-                random_batch,
-            )
-
-            plot_design_gallery(
-                designs=designs_meta_random,
-                test_batch=random_batch,
-                save_path=figure_path,
-                save_name=f"design_gallery_meta_{cfg_eval.meta_test_steps}_steps",
-            )
-
-            plot_design_gallery(
-                designs=designs_std_random,
-                test_batch=random_batch,
-                save_path=figure_path,
-                save_name=f"design_gallery_std_{cfg_eval.meta_test_steps}_steps",
-            )
 
         plot_test_designs(
             designs_standard=design_standard_best,

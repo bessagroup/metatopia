@@ -27,7 +27,7 @@ dataset:
   meta_test_seed: 0
 
 # meta_test_steps: ${meta_learner.inner_steps}
-meta_test_steps: 100
+meta_test_steps: 5
 meta_test_steps_min: ${meta_learner.inner_steps}
 meta_test_size:  3 # if None, use all files in the test dataset
 meta_test_batch_size: 3

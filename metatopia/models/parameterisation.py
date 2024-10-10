@@ -17,11 +17,6 @@ class HParams(eqx.Module):  # Hyperparameters
     beta_max: float
     beta_increment: float
 
-
-def get_init_hparams():
-    return HParams(beta=5.0, beta_max=20.0, beta_increment=0.0)
-
-
 def get_design_parameterisation(cfg):
     """
     Returns the mapping from decision variables to the design space.

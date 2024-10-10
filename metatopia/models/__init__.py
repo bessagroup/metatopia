@@ -1,6 +1,6 @@
 from .context_mlp import ContextMLP
 from .hypernet import get_hypernet_model, HyperMLP
-from .parameterisation import get_design_parameterisation, get_init_hparams
+from .parameterisation import get_design_parameterisation
 from .siren import (
     get_siren_model,
     get_siren_residual_model,
@@ -15,7 +15,6 @@ __all__ = [
     "get_siren_residual_model",
     "get_hypernet_model",
     "get_design_parameterisation",
-    "get_init_hparams",
     "ContextMLP",
     "Siren",
     "SirenResidual",

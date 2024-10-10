@@ -18,7 +18,7 @@ import metatopia as mtp
 import numpy as np
 import pandas as pd
 from jaxtyping import PyTree
-from metatopia.models import get_design_parameterisation, get_init_hparams
+from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
     append_final_results,
     plot_design_gallery,
@@ -296,12 +296,12 @@ def adapt_until_convergence(
     learner,
     params: PyTree,
     static: PyTree,
-    hparams: PyTree,  # initial hparams
     batch: Any,
     steps: int,
     min_steps: int,
     tol: float,
     threshold_loss_fn: Callable,
+    hparams: PyTree = None,
 ) -> Tuple[PyTree, jax.Array, PyTree]:
 
     def _adapt_until_convergence(
@@ -527,7 +527,6 @@ def process_meta_test_batch(
         "steps": cfg_eval.meta_test_steps,
         "min_steps": cfg_eval.meta_test_steps_min,
         "threshold_loss_fn": threshold_loss_fn,
-        "hparams": get_init_hparams(),
     }
 
     params_meta, static_meta = eqx.partition(
@@ -1200,7 +1199,6 @@ def run_meta_testing(
         "batch": selected_batch,
         "min_steps": cfg_train.meta_learner.inner_steps,
         "threshold_loss_fn": threshold_loss_fn,
-        "hparams": get_init_hparams(),
     }
 
     # Partition the models

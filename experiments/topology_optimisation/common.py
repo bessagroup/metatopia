@@ -91,6 +91,7 @@ def get_loss_functions(
     design_parameterisation: Callable,
     strain_energy_input: bool,
     threshold: bool = False,
+    scale_by_volume: bool = False,
 ) -> Tuple[Callable, Callable]:
 
     ####################################################################
@@ -115,10 +116,14 @@ def get_loss_functions(
             rho = threshold_design(rho, sample)
 
         # Volume scaling to account for minor volume deviations
-        compliance = solver(rho, sample) * (rho.mean() / sample["target_vf"])
+        compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
 
         volume = jnp.mean(rho)
+
+        if scale_by_volume:
+            volume_scaling = volume / sample["target_vf"]
+            loss = loss * volume_scaling
 
         metrics = TopOptMetrics(compliance=compliance, volume=volume)
 
@@ -300,7 +305,8 @@ def adapt_until_convergence(
     steps: int,
     min_steps: int,
     tol: float,
-    threshold_loss_fn: Callable,
+    scaled_loss_fn: Callable,
+    thresholded_loss_fn: Callable,
     hparams: PyTree = None,
 ) -> Tuple[PyTree, jax.Array, PyTree]:
 
@@ -384,13 +390,19 @@ def adapt_until_convergence(
             kind="lax",
         )
 
-        final_loss, (final_aux) = learner.inner_loss_fn(
-            adapted_state.params, static, adapted_state.hparams, sample
+        final_loss, (final_aux) = scaled_loss_fn(
+            adapted_state.params,
+            static,
+            adapted_state.hparams,
+            sample,
         )
 
         # Loss for a thresholded design
-        final_loss_bw, _ = threshold_loss_fn(
-            adapted_state.params, static, adapted_state.hparams, sample
+        final_loss_bw, _ = thresholded_loss_fn(
+            adapted_state.params,
+            static,
+            adapted_state.hparams,
+            sample,
         )
 
         # Calculate the final loss and metrics.
@@ -518,7 +530,8 @@ def process_meta_test_batch(
     results: Dict[str, List],
     learner: PyTree,
     cfg_eval: Any,
-    threshold_loss_fn: Callable,
+    scaled_loss_fn: Callable,
+    thresholded_loss_fn: Callable,
 ):
     # Common keywords
     common_kwds = {
@@ -526,7 +539,8 @@ def process_meta_test_batch(
         "tol": cfg_eval.convergence_tol,
         "steps": cfg_eval.meta_test_steps,
         "min_steps": cfg_eval.meta_test_steps_min,
-        "threshold_loss_fn": threshold_loss_fn,
+        "thresholded_loss_fn": thresholded_loss_fn,
+        "scaled_loss_fn": scaled_loss_fn,
     }
 
     params_meta, static_meta = eqx.partition(
@@ -544,7 +558,11 @@ def process_meta_test_batch(
 
     # Accumulate results in the dictionary
     flatten_and_extend(results, "steps_meta", adapted_state_meta.step)
-    flatten_and_extend(results, "loss_meta", losses_meta)
+    flatten_and_extend(
+        results,
+        "loss_meta",
+        losses_meta,
+    )
     flatten_and_extend(results, "bw_loss_meta", losses_meta_bw)
     flatten_and_extend(
         results, "compliance_meta", metrics_outer_meta.compliance
@@ -988,9 +1006,10 @@ def run_meta_testing(
     cfg_train,
     coords: jax.Array,
     cfg_init=None,  # used when tested init is different from the learned model
-    threshold_loss_fn: Callable = None,
     plot_results: bool = True,
     start_from_batch: int = 0,
+    scaled_loss_fn: Callable = None,
+    thresholded_loss_fn: Callable = None,
 ):
     """
     This function is used both to run meta-testing after training and
@@ -1091,14 +1110,6 @@ def run_meta_testing(
 
             meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
 
-            # # Common keywords
-            # common_kwds = {
-            #     "tol": cfg_eval.convergence_tol,
-            #     "steps": cfg_eval.meta_test_steps,
-            #     "learner": learner,
-            #     "min_steps": cfg_train.meta_learner.inner_steps,
-            # }
-
             results = process_meta_test_batch(
                 learner=learner,
                 model_meta=learned_model,
@@ -1106,7 +1117,8 @@ def run_meta_testing(
                 batch=meta_test_batch,
                 results=results,
                 cfg_eval=cfg_eval,
-                threshold_loss_fn=threshold_loss_fn,
+                scaled_loss_fn=scaled_loss_fn,
+                thresholded_loss_fn=thresholded_loss_fn,
             )
 
             # Save intermediate results - every batch
@@ -1198,7 +1210,8 @@ def run_meta_testing(
         "learner": learner,
         "batch": selected_batch,
         "min_steps": cfg_train.meta_learner.inner_steps,
-        "threshold_loss_fn": threshold_loss_fn,
+        "thresholded_loss_fn": thresholded_loss_fn,
+        "scaled_loss_fn": scaled_loss_fn,
     }
 
     # Partition the models

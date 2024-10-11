@@ -81,11 +81,6 @@ def main(cfg):
     mtp.logger.info("Running MMA on test problems")
 
     for i, problem in enumerate(iterator):
-        if problem["id"] not in [30295, 30213]:
-            continue
-        else:
-            mtp.logger.info(f"Processing {problem['id'].item()}")
-
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
 
@@ -127,26 +122,27 @@ def main(cfg):
 
         # Thresholding
         rho = design_parameterisation(x)
-
-        import matplotlib.pyplot as plt
-
-        plt.imshow(rho, vmin=0, vmax=1, cmap="Greys")
-        plt.show()
-
         rho_t = _threshold_design(rho, problem["target_vf"].item())
-        loss_t = solver(rho_t, problem) / problem["reference_compliance"]
 
-        plt.imshow(rho_t, vmin=0, vmax=1, cmap="Greys")
-        plt.show()
+        def design_compliance_and_loss(rho, problem):
+            # Scale the compliance accordingly
+            compliance = solver(rho, problem)
+            loss = (
+                compliance
+                * (rho.mean() / problem["target_vf"])
+                / problem["reference_compliance"]
+            )
+            return compliance, loss
+
+        compliance, loss = design_compliance_and_loss(rho, problem)
+        compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
 
         # Store the results
         results[f"steps_mma{suffix}"].append(opt.get_numevals() - 1)
-        results[f"compliance_mma{suffix}"].append(opt.last_optimum_value())
-
+        results[f"compliance_mma{suffix}"].append(compliance)
+        results[f"loss_mma{suffix}"].append(loss)
         results[f"bw_loss_mma{suffix}"].append(loss_t)
-        results[f"loss_mma{suffix}"].append(
-            opt.last_optimum_value() / problem["reference_compliance"].item()
-        )
+
         results["target_vf"].append(problem["target_vf"].item())
         results["id"].append(problem["id"].item())
 

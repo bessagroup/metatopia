@@ -458,7 +458,7 @@ def flatten_and_extend(results_dict, key, values):
     results_dict[key].extend(np.array(values).flatten())
 
 
-def initalise_standard_models(n_inits, cfg_init, learner):
+def initalise_standard_models(n_inits, cfg_init):
     """
     Returns a dictionary of random model initialisations
     """
@@ -1031,10 +1031,26 @@ def run_meta_testing(
     )
     n_batches = max(meta_test_size // meta_test_batch_size, 1)
 
-    # Step 1. Initialise the standard models
-    standard_models = initalise_standard_models(
-        cfg_eval.n_inits, cfg_init if cfg_init else cfg_train, learner
-    )
+    # Step 1. Initialise the standard models based on config or load existing
+    # models from the checkpoint
+
+    if cfg_eval.generate_inits:
+        mtp.logger.info(f"Initialising {n_inits} standard models.")
+        standard_models = initalise_standard_models(
+            cfg_eval.n_inits, cfg_init if cfg_init else cfg_train
+        )
+    else:
+        mtp.logger.info("Loading pretrained weights.")
+        n_inits = 1
+
+        standard_models = initalise_standard_models(
+            n_inits, cfg_init if cfg_init else cfg_train
+        )
+
+        standard_models = eqx.tree_deserialise_leaves(
+            f"{cfg_eval.init_checkpoint}/learned_model.eqx",
+            standard_models,
+        )
 
     log_meta_testing_info(cfg_eval, cfg_train, meta_test_size)
     warn_if_not_divisible(meta_test_size, meta_test_batch_size)

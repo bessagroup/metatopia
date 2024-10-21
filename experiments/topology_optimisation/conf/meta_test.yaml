@@ -4,20 +4,21 @@ defaults:
 - top_opt: default
 - _self_
 
-load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/newest/08-10_16-52_copy
-init_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/newest/08-10_16-52
+load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/15-10_13-21/2_sandbox
+init_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/pretrained
+generate_inits: False # if True, generates initializations at meta-test time based on load_checkpoint's config, otherwise loads the pretrained weights
 
 read_results: False # if True, read saved results instead of running meta-testing
 plot_gallery: False # if True, plot the gallery of random results
 plot_results: True
 
 dataset:
-  meta_test_seed: 0
+  meta_test_seed: 2137
 
 meta_test_steps: 200
 meta_test_steps_min: 10
-meta_test_size: 5
-meta_test_batch_size: 5
+meta_test_size: 3
+meta_test_batch_size: 3
 
 convergence_tol: 1e-5
-n_inits: 1
+n_inits: 3

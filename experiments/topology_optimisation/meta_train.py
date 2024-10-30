@@ -1,5 +1,7 @@
+import functools as ft
 import os
 import time
+from os.path import join
 
 import equinox as eqx
 import hydra
@@ -16,7 +18,7 @@ from common import (
     run_meta_testing,
 )
 from metatopia.models import get_design_parameterisation
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 
 jax.config.update("jax_enable_x64", True)
@@ -43,25 +45,23 @@ def run_meta_training(learner, cfg):
 ###############################################################################
 # Model serialisation and loading
 ###############################################################################
+
+
 def serialise(learner, init_model, learned_model, metrics, meta_losses):
     output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
-
     mtp.logger.info(f"Saving trained models in {os.path.abspath(output_dir)}.")
 
-    # 6a. Save the trained models
-    eqx.tree_serialise_leaves(f"{output_dir}/init_model.eqx", init_model)
+    mtpu.serialise_tree(init_model, "init_model", output_dir)
 
-    eqx.tree_serialise_leaves(f"{output_dir}/learned_model.eqx", learned_model)
+    for tree, name in [
+        (init_model, "init_model"),
+        (learned_model, "learned_model"),
+        (learner, "learner"),
+        (metrics, "train_metrics"),
+    ]:
+        mtpu.serialise_tree(tree, name, output_dir)
 
-    # Save the meta-learner (for validation/ further training)
-    eqx.tree_serialise_leaves(f"{output_dir}/learner.eqx", learner)
-
-    # Save the training metricsmeta-learner (for validation/ further training)
-    eqx.tree_serialise_leaves(f"{output_dir}/train_metrics.eqx", metrics)
-
-    # Save the meta-losses as arrays - easier to load and plot
-    with open(f"{output_dir}/meta_losses.npy", "wb") as f:
-        jnp.save(f, meta_losses)
+    mtpu.serialise_array(meta_losses, "meta_losses", output_dir)
 
 
 ###############################################################################
@@ -69,6 +69,7 @@ def serialise(learner, init_model, learned_model, metrics, meta_losses):
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="meta_train")
 def main(cfg: DictConfig) -> None:
+
     # Set up the solver and define loss functions
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
@@ -82,6 +83,14 @@ def main(cfg: DictConfig) -> None:
     model = mtp.models.get_model_by_name(cfg.base_model.name)(
         key=model_key, **cfg.base_model.hyperparameters
     )
+
+    print("Initial model: ", model)
+
+    if cfg.load_train_checkpoint:
+        model = mtpu.load_tree(model, cfg.load_train_checkpoint, "learned_model")
+
+    print("Loaded model: ", model)
+
 
     design_parameterisation = get_design_parameterisation(cfg)
 

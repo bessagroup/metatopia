@@ -42,7 +42,6 @@ class Reptile(AbstractMetaLearner):
     outer_loss_fn: Callable
     context_filter: PyTree[AxisSpec]
     shared_filter: PyTree[AxisSpec]
-
     init_hparams: PyTree
 
     def __init__(

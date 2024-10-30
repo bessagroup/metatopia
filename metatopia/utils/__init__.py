@@ -1,4 +1,4 @@
-from .misc import get_grid_coords
+from .misc import get_grid_coords, load_tree, serialise_array, serialise_tree
 from .plot_utils import (
     plot_design_gallery,
     plot_meta_losses,
@@ -20,6 +20,7 @@ __all__ = [
     "plot_compliance_comparison",
     "plot_meta_losses",
     "plot_test_designs",
+    "plot_design_gallery",
     "plot_performance_profiles",
     "append_final_results",
     "tree_add_scalar_mul",
@@ -27,4 +28,7 @@ __all__ = [
     "tree_mean",
     "tree_stack",
     "tree_sum",
+    "serialise_array",
+    "serialise_tree",
+    "load_tree",
 ]

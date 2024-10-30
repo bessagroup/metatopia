@@ -12,12 +12,14 @@ defaults:
 seed: 0
 strain_energy_input: true
 
+load_train_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/15-10_13-21/pretrained_comparison/2
+
 base_model:
   hyperparameters:
     omega_0: 60.0
 
 meta_learner:
-  inner_steps: 1
+  inner_steps: 10
   outer_steps: 100
   inner_lr: 1e-4
   outer_lr: 1e-6
@@ -27,7 +29,7 @@ dataset:
   meta_test_seed: 0
 
 # meta_test_steps: ${meta_learner.inner_steps}
-meta_test_steps: 5
+meta_test_steps: 10
 meta_test_steps_min: ${meta_learner.inner_steps}
 meta_test_size:  3 # if None, use all files in the test dataset
 meta_test_batch_size: 3
@@ -35,6 +37,7 @@ meta_test_batch_size: 3
 read_results: False
 plot_gallery: False
 plot_results: True
+generate_inits: True
 
 # Used for early stopping
 convergence_tol: 1e-5

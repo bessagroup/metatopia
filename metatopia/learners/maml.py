@@ -44,6 +44,7 @@ class MAML(AbstractMetaLearner):
     use_grad_checkpointing: bool
     multi_step: bool
     first_order: bool
+    init_hparams: PyTree
 
     def __init__(
         self,
@@ -55,6 +56,7 @@ class MAML(AbstractMetaLearner):
         outer_loss_fn: Callable,
         context_filter: PyTree[AxisSpec] = eqx.is_array,
         shared_filter: PyTree[AxisSpec] = eqx.is_array,
+        init_hparams: PyTree = None,
     ):
         self.model = model
         self.cfg = cfg
@@ -67,6 +69,8 @@ class MAML(AbstractMetaLearner):
 
         self.context_filter = context_filter
         self.shared_filter = shared_filter
+
+        self.init_hparams = init_hparams
 
         # if there is no corresponding key in the config, set it to False
         self.use_grad_checkpointing = cfg.get("use_grad_checkpointing", False)
@@ -84,16 +88,20 @@ class MAML(AbstractMetaLearner):
         )
 
     def outer_loss(
-        self, params, static, train_batch, validation_batch, steps
+        self, params, static, hparams, train_batch, validation_batch, steps
     ):
-        _, (inner_losses, outer_losses), (inner_metrics, outer_metrics) = (
-            self.adapt_and_evaluate(
-                params,
-                static,
-                train_batch,
-                validation_batch,
-                steps,
-            )
+        (
+            (adapted_params, adapted_static),
+            adapted_hparams,
+            (inner_losses, outer_losses),
+            (inner_metrics, outer_metrics),
+        ) = self.adapt_and_evaluate(
+            params,
+            static,
+            hparams,
+            train_batch,
+            validation_batch,
+            steps,
         )
 
         # Alternatively, we could use a multi-step loss from MAML++,
@@ -131,6 +139,7 @@ class MAML(AbstractMetaLearner):
         )(
             state.params,
             state.static,
+            self.init_hparams,
             train_batch,
             validation_batch,
             self.cfg.inner_steps,

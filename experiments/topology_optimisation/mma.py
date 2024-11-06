@@ -1,3 +1,4 @@
+import functools as ft
 from os.path import join
 from pathlib import Path
 
@@ -12,16 +13,18 @@ import numpy as np
 import pandas as pd
 from common import (
     _threshold_design,
+    get_design_parameterisation,
     get_meta_test_iterator,
 )
 from metatopia.filters import get_cone_filter
+from metatopia.utils import get_grid_coords
 from omegaconf import OmegaConf
 
 
 jax.config.update("jax_enable_x64", True)
 
 ########################################################################
-use_meta_init = False
+use_learned_init = True
 ########################################################################
 
 
@@ -65,8 +68,8 @@ def main(cfg):
     iterator = iterator_fn(batch_size=1)
 
     # Create a dictionary to store the results
-    # Determine suffix for keys based on use_meta_init
-    suffix = "_meta" if use_meta_init else ""
+    # Determine suffix for keys based on use_learned_init
+    suffix = "_learned_init" if use_learned_init else ""
     results = {
         "id": [],
         f"steps_mma{suffix}": [],
@@ -79,6 +82,54 @@ def main(cfg):
     solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
     mtp.logger.info("Running MMA on test problems")
+
+    def get_initial_design(cfg, learned=False):
+        if learned:
+
+            # Set up the design model
+            cfg_train = OmegaConf.load(
+                join(cfg.load_checkpoint, ".hydra/config.yaml")
+            )
+            # Create a random key for use in the script
+            key = jr.PRNGKey(cfg_train.seed)
+            model_key, learner_key = jr.split(key)
+
+            generic_model = mtp.models.get_model_by_name(
+                cfg_train.base_model.name
+            )(key=model_key, **cfg_train.base_model.hyperparameters)
+
+            # Load the model parameters
+            neural_design_parameterisation = get_design_parameterisation(
+                cfg_train
+            )
+            learned_model = eqx.tree_deserialise_leaves(
+                f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
+            )
+
+            # Use the learned model to predict the initialisation
+            coords = get_grid_coords(domain_shape)
+
+            if cfg_train.strain_energy_input:
+                e = problem["strain_energy"].reshape(-1, 1)
+                input = jnp.concatenate([coords, e], axis=1)
+            else:
+                input = coords
+
+            params, static = eqx.partition(learned_model, eqx.is_array)
+
+            neural_design_parameterisation = ft.partial(
+                neural_design_parameterisation, hparams=None
+            )
+
+            x0, _ = neural_design_parameterisation(input, problem, params, static)
+            x0 = x0.squeeze().flatten()
+        else:
+            x0 = (
+                np.ones(shape=(cfg.top_opt.Nx * cfg.top_opt.Ny,))
+                * problem["target_vf"].item()
+            )
+
+        return x0.astype(np.float64)
 
     for i, problem in enumerate(iterator):
         if (i + 1) % 10 == 0:
@@ -95,11 +146,7 @@ def main(cfg):
         constraint = wrap_jax_func(constraint)
 
         # Default initial guess
-        x0 = (
-            np.ones(shape=(cfg.top_opt.Nx * cfg.top_opt.Ny,))
-            * problem["target_vf"].item()
-        )
-        x0 = x0.astype(np.float64)
+        x0 = get_initial_design(cfg, learned=use_learned_init)
 
         opt = nlopt.opt(nlopt.LD_MMA, x0.size)
         opt.set_lower_bounds(0.0)
@@ -155,7 +202,7 @@ def main(cfg):
     results_path = Path(save_path) / cfg.dataset.name / "results"
     results_path.mkdir(parents=True, exist_ok=True)
 
-    base_name = f"mma{suffix}_test_repeats"
+    base_name = f"mma{suffix}_test"
 
     df.to_csv(
         results_path / f"{base_name}_{cfg.meta_test_steps}.csv",

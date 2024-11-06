@@ -39,7 +39,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-# mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["pdf.fonttype"] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5
@@ -215,7 +215,7 @@ def plot_performance_profiles(
             limit = 5.0
             ax.set_xticks(np.arange(1, limit + 1.0, step=1.0), minor=False)
             ax.set_xticks(np.arange(1, limit + 0.5, step=0.5), minor=True)
-            ax.set_title("Steps", fontsize=7)
+            ax.set_title("Number of iterations\ndataset", fontsize=7)
         elif plotted_metric == "loss" or plotted_metric == "bw_loss":
             limit = 1.2
             ax.set_xticks(np.arange(1, limit + 0.1, step=0.1), minor=False)
@@ -224,9 +224,9 @@ def plot_performance_profiles(
         ax.set_xlim(1.0, limit)
 
         if plotted_metric == "loss":
-            ax.set_title("Final loss", fontsize=7)
+            ax.set_title("Compliance (continuous)\ndataset", fontsize=7)
         elif plotted_metric == "bw_loss":
-            ax.set_title("Final loss (thresholded)", fontsize=7)
+            ax.set_title("Compliance (thresholded)\ndataset", fontsize=7)
         ax.tick_params(axis="both", which="minor")
 
         ax.set_ylim(0.0, 1.0)

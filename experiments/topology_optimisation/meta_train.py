@@ -84,13 +84,8 @@ def main(cfg: DictConfig) -> None:
         key=model_key, **cfg.base_model.hyperparameters
     )
 
-    print("Initial model: ", model)
-
     if cfg.load_train_checkpoint:
         model = mtpu.load_tree(model, cfg.load_train_checkpoint, "learned_model")
-
-    print("Loaded model: ", model)
-
 
     design_parameterisation = get_design_parameterisation(cfg)
 

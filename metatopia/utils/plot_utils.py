@@ -61,7 +61,11 @@ def save_figure(save_path, save_name):
 
 
 def plot_meta_losses(
-    meta_losses, window_size=100, save_path=None, save_name=None
+    meta_losses,
+    window_size=100,
+    save_path=None,
+    save_name=None,
+    clip_upper_bound=False,
 ):
     colors = sns.color_palette()
     fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
@@ -101,8 +105,11 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss))
-    # y_upper_bound = 1.1 * meta_loss[0]
-    y_upper_bound = min(1.0, max(meta_loss))
+
+    if clip_upper_bound:
+        y_upper_bound = min(1.0, max(meta_loss))
+    else:
+        y_upper_bound = 1.1 * meta_loss[0]
 
     ax.set_ylim(0.0, y_upper_bound)
     ax.set_xlabel("Outer loop iteration")
@@ -123,6 +130,7 @@ def plot_performance_profiles(
     results_df: DataFrame,
     solver_names: list[str],
     plotted_metric: Literal["steps", "loss"] = "steps",
+    dataset_name=None,
     save_path=None,
     save_name=None,
 ):
@@ -134,12 +142,7 @@ def plot_performance_profiles(
         subplot_kw=dict(box_aspect=1),
         layout="constrained",
     )
-    colors = sns.color_palette()
-
-    # mma is purple
-    # std is orange
-    # meta is green
-    color_map = {"std": colors[1], "mma": colors[2], "meta_siren": colors[0]}
+    colors = sns.color_palette().copy()
 
     # Extract unique solvers and problems
     solvers = [
@@ -181,41 +184,46 @@ def plot_performance_profiles(
         fraction_solved = (performance_ratios <= tau).mean(axis=0)
         solver_taus[:, i] = fraction_solved
 
-    for i, (solver, color) in enumerate(zip(solvers, colors)):
-        is_std = "std" in solver
+    solver_styles = {
+        "mma_learned_init_nc": {"color": colors[4], "zorder": 3},
+        "mma_learned_init": {"color": colors[3], "zorder": 3},
+        "mma": {"color": colors[2], "zorder": 3},
+        "std": {"color": colors[1], "zorder": 2},
+        "meta": {"color": colors[0], "zorder": 4},
+    }
 
-        is_mma_meta = "mma_meta" in solver
-        is_mma = "mma" in solver and not is_mma_meta
+    for i, solver in enumerate(solvers):
+        print("Solver:", solver)
+
+        # Find the first matching pattern
+        solver_style = next(
+            style
+            for pattern, style in solver_styles.items()
+            if pattern in solver
+        )
 
         linewidth = 1.5
         linestyle = "solid"
         alpha = 1.0
 
-        zorder = 2 if is_std else 3 if is_mma or is_mma_meta else 4
-
-        if is_std:
-            color = color_map["std"]
-        elif is_mma:
-            color = color_map["mma"]
-        else:
-            color = color_map["meta_siren"]
-
         ax.step(
             unique_taus,
             solver_taus[i, :],
             where="post",
-            color=color,
+            color=solver_style["color"],
             alpha=alpha,
             linewidth=linewidth,
             linestyle=linestyle,
-            zorder=zorder,  # Meta should be on top
+            zorder=solver_style["zorder"],  # Meta should be on top
         )
+
+        dataset_name = dataset_name if dataset_name else "dataset"
 
         if plotted_metric == "steps":
             limit = 5.0
             ax.set_xticks(np.arange(1, limit + 1.0, step=1.0), minor=False)
             ax.set_xticks(np.arange(1, limit + 0.5, step=0.5), minor=True)
-            ax.set_title("Number of iterations\ndataset", fontsize=7)
+            ax.set_title(f"Number of iterations\n{dataset_name}", fontsize=7)
         elif plotted_metric == "loss" or plotted_metric == "bw_loss":
             limit = 1.2
             ax.set_xticks(np.arange(1, limit + 0.1, step=0.1), minor=False)
@@ -224,9 +232,13 @@ def plot_performance_profiles(
         ax.set_xlim(1.0, limit)
 
         if plotted_metric == "loss":
-            ax.set_title("Compliance (continuous)\ndataset", fontsize=7)
+            ax.set_title(
+                f"Compliance (continuous)\n{dataset_name}", fontsize=7
+            )
         elif plotted_metric == "bw_loss":
-            ax.set_title("Compliance (thresholded)\ndataset", fontsize=7)
+            ax.set_title(
+                f"Compliance (thresholded)\n{dataset_name}", fontsize=7
+            )
         ax.tick_params(axis="both", which="minor")
 
         ax.set_ylim(0.0, 1.0)

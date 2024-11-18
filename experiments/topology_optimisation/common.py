@@ -21,7 +21,7 @@ import pandas as pd
 from jaxtyping import PyTree
 from metatopia.models import get_design_parameterisation
 from metatopia.utils import (
-    append_final_results,
+    tree_extend,
     plot_design_gallery,
     plot_meta_losses,
     plot_performance_profiles,
@@ -407,8 +407,8 @@ def adapt_until_convergence(
         )
 
         # Calculate the final loss and metrics.
-        inner_losses = append_final_results(inner_losses, final_loss)
-        inner_metrics = append_final_results(metrics, final_aux.metrics)
+        inner_losses = tree_extend(inner_losses, final_loss)
+        inner_metrics = tree_extend(metrics, final_aux.metrics)
 
         # There is no need to run a separate evaluation step, as the final
         # loss and metrics are already calculated in the inner loop.
@@ -839,23 +839,23 @@ def run_meta_testing(
     )
 
     # Perform adaptation for the best and worst performers
-    (
-        (adapted_state_meta, static),
-        (_, losses_meta, _),
-        (metrics_inner_meta, metrics_outer_meta),
-    ) = adapt_until_convergence(
-        params=params_meta, static=static_meta, **common_kwds
-    )
+    # (
+    #     (adapted_state_meta, static),
+    #     (_, losses_meta, _),
+    #     (metrics_inner_meta, metrics_outer_meta),
+    # ) = adapt_until_convergence(
+    #     params=params_meta, static=static_meta, **common_kwds
+    # )
 
-    (
-        (adapted_state_std_best, static),
-        (_, losses_std_best, _),
-        (metrics_inner_std_best, metrics_outer_std_best),
-    ) = adapt_until_convergence(
-        params=params_best_std,
-        static=static_std_best,
-        **common_kwds,
-    )
+    # (
+    #     (adapted_state_std_best, static),
+    #     (_, losses_std_best, _),
+    #     (metrics_inner_std_best, metrics_outer_std_best),
+    # ) = adapt_until_convergence(
+    #     params=params_best_std,
+    #     static=static_std_best,
+    #     **common_kwds,
+    # )
 
     # ###########################################################################
 
@@ -884,34 +884,34 @@ def run_meta_testing(
                 input, sample, params, static, hparams
             )
 
-        design_meta, _ = multi_generate_design(
-            adapted_state_meta.params,
-            static_meta,
-            adapted_state_meta.hparams,
-            selected_batch,
-        )
+        # design_meta, _ = multi_generate_design(
+        #     adapted_state_meta.params,
+        #     static_meta,
+        #     adapted_state_meta.hparams,
+        #     selected_batch,
+        # )
 
-        design_standard_best, _ = multi_generate_design(
-            adapted_state_std_best.params,
-            static_std_best,
-            adapted_state_std_best.hparams,
-            selected_batch,
-        )
+        # design_standard_best, _ = multi_generate_design(
+        #     adapted_state_std_best.params,
+        #     static_std_best,
+        #     adapted_state_std_best.hparams,
+        #     selected_batch,
+        # )
 
-        plot_test_designs(
-            designs_standard=design_standard_best,
-            designs_meta=design_meta,
-            metrics_standard_inner=metrics_inner_std_best,
-            metrics_meta_inner=metrics_inner_meta,
-            metrics_standard_outer=metrics_outer_std_best,
-            metrics_meta_outer=metrics_outer_meta,
-            steps_standard=adapted_state_std_best.step,
-            steps_meta=adapted_state_meta.step,
-            test_batch=selected_batch,
-            labels=["Best", "Worst", "Typical"],
-            save_path=figure_path,
-            save_name=f"test_designs_{cfg_eval.meta_test_steps}_steps",
-        )
+        # plot_test_designs(
+        #     designs_standard=design_standard_best,
+        #     designs_meta=design_meta,
+        #     metrics_standard_inner=metrics_inner_std_best,
+        #     metrics_meta_inner=metrics_inner_meta,
+        #     metrics_standard_outer=metrics_outer_std_best,
+        #     metrics_meta_outer=metrics_outer_meta,
+        #     steps_standard=adapted_state_std_best.step,
+        #     steps_meta=adapted_state_meta.step,
+        #     test_batch=selected_batch,
+        #     labels=["Best", "Worst", "Typical"],
+        #     save_path=figure_path,
+        #     save_name=f"test_designs_{cfg_eval.meta_test_steps}_steps",
+        # )
 
         plot_performance_profiles(
             df,

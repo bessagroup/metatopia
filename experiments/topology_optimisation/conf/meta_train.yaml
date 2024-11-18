@@ -5,14 +5,14 @@ defaults:
 - dataset: default
 - top_opt: default
 - base_model: residual_siren_conditioned
-- meta_learner: reptile
+- meta_learner: vanilla_maml
 - _self_
 
 # Seed for random number generators
 seed: 0
-strain_energy_input: true
+strain_energy_input: True
 
-load_train_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/15-10_13-21/pretrained_comparison/2
+load_train_checkpoint: 
 
 base_model:
   hyperparameters:
@@ -20,7 +20,7 @@ base_model:
 
 meta_learner:
   inner_steps: 10
-  outer_steps: 100
+  outer_steps: 10
   inner_lr: 1e-4
   outer_lr: 1e-6
   batch_size: 1

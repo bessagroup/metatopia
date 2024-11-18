@@ -1,7 +1,12 @@
 from pathlib import Path
+from typing import Tuple, Callable
 
+from jaxtyping import Array, Num
 from nvidia.dali import fn
 from nvidia.dali.plugin.jax import data_iterator
+
+
+DataBatch = Tuple[Num[Array, "batch ..."]]
 
 
 def get_iterator_fn(data_dir: Path, seed: int):
@@ -24,7 +29,7 @@ def get_iterator_fn(data_dir: Path, seed: int):
         reader_name="forces",
         auto_reset=False,
     )
-    def iterator_fn():
+    def iterator_fn() -> DataBatch:
 
         forces = fn.readers.numpy(
             file_filter="*forces.npy", name="forces", **common_kwd

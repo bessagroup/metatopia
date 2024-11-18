@@ -6,8 +6,8 @@ from .plot_utils import (
     plot_test_designs,
 )
 from .tree_utils import (
-    append_final_results,
     tree_add_scalar_mul,
+    tree_extend,
     tree_l2_norm,
     tree_mean,
     tree_stack,
@@ -22,7 +22,7 @@ __all__ = [
     "plot_test_designs",
     "plot_design_gallery",
     "plot_performance_profiles",
-    "append_final_results",
+    "tree_extend",
     "tree_add_scalar_mul",
     "tree_l2_norm",
     "tree_mean",

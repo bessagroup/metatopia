@@ -3,20 +3,43 @@ import operator as op
 import jax
 import jax.numpy as jnp
 import jax.tree as jt
+from jaxtyping import PyTree
 
 
 # Copied from jax_opt
 
 
-def append_final_results(accumulated, final):
-    """
-    Useful for combining the outputs of a scan function with a final output.
+def tree_extend(base: PyTree, extension: PyTree, axis: int = 0) -> PyTree:
+    """Append values to each array in a PyTree along specified axis.
+
+    Parameters
+    ----------
+    base : PyTree
+        Base PyTree containing arrays
+    appended : PyTree
+        PyTree with arrays to append. Each leaf should have one fewer dimension
+        than corresponding leaf in base along the append axis
+    axis : int, optional
+        Axis along which to append, by default 0
+
+    Returns
+    -------
+    PyTree
+        PyTree with same structure as inputs, where each leaf from appended
+        has been appended to corresponding leaf in base along specified axis
+
+    Notes
+    -----
+    Commonly used to combine sequential outputs (e.g., from scan) with a
+    final value, but generalizes to any PyTree append operation.
     """
 
-    def _expand_and_append(accumulated, final):
-        return jnp.append(accumulated, jnp.array([final]), axis=0)
+    def _tree_extend(base, extension):
+        return jnp.concatenate(
+            [base, jnp.expand_dims(extension, axis)], axis=axis
+        )
 
-    return jt.map(lambda a, f: _expand_and_append(a, f), accumulated, final)
+    return jt.map(_tree_extend, base, extension)
 
 
 def tree_sum(tree):

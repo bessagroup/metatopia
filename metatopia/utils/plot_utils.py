@@ -39,7 +39,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-mpl.rcParams["pdf.fonttype"] = 42
+# mpl.rcParams["pdf.fonttype"] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5
@@ -136,7 +136,7 @@ def plot_performance_profiles(
 ):
     # Plot performance profiles
     fig, ax = plt.subplots(
-        figsize=TINY_FIGURE,
+        figsize=LARGE_FIGURE,
         nrows=1,
         ncols=1,
         subplot_kw=dict(box_aspect=1),
@@ -193,8 +193,6 @@ def plot_performance_profiles(
     }
 
     for i, solver in enumerate(solvers):
-        print("Solver:", solver)
-
         # Find the first matching pattern
         solver_style = next(
             style

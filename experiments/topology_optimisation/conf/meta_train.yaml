@@ -19,8 +19,8 @@ base_model:
     omega_0: 60.0
 
 meta_learner:
-  inner_steps: 10
-  outer_steps: 10
+  inner_steps: 1
+  outer_steps: 2
   inner_lr: 1e-4
   outer_lr: 1e-6
   batch_size: 1

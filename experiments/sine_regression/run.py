@@ -33,7 +33,7 @@ def get_meta_train_iterators(
         sin_task_iterator,
         num_points=num_points,
         seed=seed,
-        split="test",
+        split="val",
     )
     return train_iterator_fn, validation_iterator_fn
 
@@ -146,16 +146,25 @@ def run_meta_testing(
         model = eqx.combine(params, static)
         return jax.vmap(model)(X)
 
+    #  We measure the performance across 100 points
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
     Ys0 = apply_model(adapted_params_std, adapted_static_std, X)
     Ys = apply_model(adapted_params_mtl, adapted_static_mtl, X)
 
-    mean_loss_std = jnp.mean(losses_std)
-    mean_loss_mtl = jnp.mean(losses_mtl)
+    def get_gt_sinusoid(amp, phase, x):
+        return amp * jnp.sin(x + phase)
 
-    mtp.logger.info(f"{'Test loss (standard):':<30}{mean_loss_std:.4f}")
-    mtp.logger.info(f"{'Test loss (meta):':<30}{mean_loss_mtl:.4f}")
+    gt = jax.vmap(get_gt_sinusoid, in_axes=(0, 0, None))(
+        meta_test_batch["amp"], meta_test_batch["phase"], X
+    )
+
+    mean_loss_mtl = jnp.mean((Ys - gt) ** 2)
+    mean_loss_std = jnp.mean((Ys0 - gt) ** 2)
+
+    mtp.logger.info(f"{'Test loss (standard):':<35}{mean_loss_std:.4f}")
+    mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
+
 
     if plot_results:
         algo_name = f"{meta_learner.name}"

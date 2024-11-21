@@ -8,7 +8,7 @@ import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 
 
-def get_learner_by_name(learner_name) -> AbstractMetaLearner:
+def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
     learners = {
         "MAML": MAML,
         "Reptile": Reptile,

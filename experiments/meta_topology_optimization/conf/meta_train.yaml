@@ -5,7 +5,7 @@ defaults:
 - dataset: default
 - top_opt: default
 - base_model: residual_siren_conditioned
-- meta_learner: vanilla_maml
+- meta_learner: cavia_maml
 - _self_
 
 # Seed for random number generators
@@ -19,9 +19,9 @@ base_model:
     omega_0: 60.0
 
 meta_learner:
-  inner_steps: 1
+  inner_steps: 10
   outer_steps: 2
-  inner_lr: 1e-4
+  inner_lr: 1e-3
   outer_lr: 1e-6
   batch_size: 1
 

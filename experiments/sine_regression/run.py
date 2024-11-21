@@ -39,10 +39,10 @@ def get_meta_train_iterators(
 
 
 def get_meta_test_iterator(seed: int, num_points: int) -> Callable:
-    val_iterator_fn = partial(
-        sin_task_iterator, num_points=num_points, seed=seed
+    test_iterator_fn = partial(
+        sin_task_iterator, num_points=num_points, seed=seed, split="val"
     )
-    return val_iterator_fn
+    return test_iterator_fn
 
 
 ###############################################################################
@@ -104,41 +104,25 @@ def run_meta_testing(
     meta_learned_model,
     plot_results: bool = False,
     *,
-    seed,
-    batch_size,
-    num_points,
+    meta_test_batch,
     task_steps,
 ):
-    meta_test_iterator = get_meta_test_iterator(seed, num_points)(batch_size)
-    meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
+
+    mtp.logger.info(f"Running meta-testing with {task_steps} steps.")
 
     params_mtl, static_mtl = eqx.partition(
-        meta_learned_model, meta_learner.meta_filter
+        meta_learned_model, meta_learner.task_filter
     )
     params_std, static_std = eqx.partition(
-        base_model, meta_learner.meta_filter
+        base_model, meta_learner.task_filter
     )
 
-    (
-        adapted_params_mtl,
-        adapted_static_mtl,
-        _,
-        _,
-        losses_mtl,
-        _,
-    ) = meta_learner.adapt_and_evaluate(
-        params_mtl, static_mtl, meta_test_batch, meta_test_batch, task_steps
+    adapted_params_mtl, _, _ = meta_learner.adapt(
+        params_mtl, static_mtl, meta_test_batch, task_steps
     )
 
-    (
-        adapted_params_std,
-        adapted_static_std,
-        _,
-        _,
-        losses_std,
-        _,
-    ) = meta_learner.adapt_and_evaluate(
-        params_std, static_std, meta_test_batch, meta_test_batch, task_steps
+    adapted_params_std, _, _ = meta_learner.adapt(
+        params_std, static_std, meta_test_batch, task_steps
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -149,22 +133,22 @@ def run_meta_testing(
     #  We measure the performance across 100 points
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
-    Ys0 = apply_model(adapted_params_std, adapted_static_std, X)
-    Ys = apply_model(adapted_params_mtl, adapted_static_mtl, X)
+    Ys0 = apply_model(adapted_params_std, static_std, X)
+    Ys = apply_model(adapted_params_mtl, static_mtl, X)
 
-    def get_gt_sinusoid(amp, phase, x):
-        return amp * jnp.sin(x + phase)
+    def get_gt_sinusoid(amp, phase, X):
+        return amp * jnp.sin(X + phase)
 
     gt = jax.vmap(get_gt_sinusoid, in_axes=(0, 0, None))(
         meta_test_batch["amp"], meta_test_batch["phase"], X
     )
 
+    # gt: Float[Array, "num_tasks num_points 1"]
     mean_loss_mtl = jnp.mean((Ys - gt) ** 2)
     mean_loss_std = jnp.mean((Ys0 - gt) ** 2)
-
+    
     mtp.logger.info(f"{'Test loss (standard):':<35}{mean_loss_std:.4f}")
     mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
-
 
     if plot_results:
         algo_name = f"{meta_learner.name}"
@@ -210,13 +194,22 @@ def main(cfg: DictConfig) -> None:
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     t0 = time.time()
-    run_meta_testing(
-        meta_learner,
-        base_model,
-        meta_learned_model,
-        plot_results=True,
-        **cfg.meta_test,
-    )
+
+    meta_test_iterator = get_meta_test_iterator(
+        cfg.meta_test.seed, cfg.meta_test.num_points
+    )(cfg.meta_test.batch_size)
+
+    meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
+
+    for test_steps in [1, 5, 10]:
+        run_meta_testing(
+            meta_learner,
+            base_model,
+            meta_learned_model,
+            plot_results=True,
+            task_steps=test_steps,
+            meta_test_batch=meta_test_batch,
+        )
 
     t1 = time.time()
     elapsed = t1 - t0

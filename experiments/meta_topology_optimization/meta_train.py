@@ -126,12 +126,14 @@ def main(cfg: DictConfig) -> None:
     task_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(cfg.meta_learner.outer_lr)
 
-    base_learner = mtpl.get_learner_by_name(cfg.meta_learner.base_learner)
+    meta_learner_class = mtpl.get_meta_learner_by_name(
+        cfg.meta_learner.base_learner
+    )
     task_filter, meta_filter = mtpl.get_filters(
         cfg.meta_learner.filter_set, model
     )
-    # mtpl.MAML()
-    meta_learner = base_learner(
+
+    meta_learner = meta_learner_class(
         base_model=model,
         task_opt=task_opt,
         meta_opt=meta_opt,

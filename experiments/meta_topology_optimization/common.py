@@ -408,6 +408,8 @@ def process_meta_test_batch(
         params=params_meta, static=static_meta, batch=batch, **common_kwds
     )
 
+    print(adapted_state_meta.params.context_params)
+
     # Accumulate results in the dictionary
     flatten_and_extend(results, "steps_meta", adapted_state_meta.step)
     flatten_and_extend(

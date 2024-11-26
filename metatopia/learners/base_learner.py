@@ -75,9 +75,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         PyTree of boolean or Callable values matching the structure of base_model.
         Determines which parameters are meta-learned in the outer loop.
         True/callable indicates parameters to be meta-learned.
-    hparams : PyTree
-        Hyperparameters that control the adaptation process. Can be updated
-        during the inner loop optimization (e.g., for continuation schemes).
     name : str
         Identifier for the meta-learning algorithm.
         

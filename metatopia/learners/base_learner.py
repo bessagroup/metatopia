@@ -16,19 +16,18 @@ from equinox import AbstractVar
 from jaxtyping import Array, Float, PyTree
 
 import metatopia as mtp
+
+# Custom types
+from metatopia._custom_types import (
+    AxisSpec,
+    MetaLosses,
+    MetaMetrics,
+    TaskLosses,
+    TaskMetrics,
+)
 from metatopia.utils import tree_extend, tree_stack
 
 
-# Add a type var for metrics - PyTree of arrays
-
-AxisSpec = Union[bool, Callable[[Any], bool]]
-
-TaskMetrics = PyTree[Float[Array, "batch step"]]
-TaskLosses = Float[Array, "batch step"]
-
-
-MetaMetrics = PyTree[Float[Array, "batch step"]]
-MetaLosses = Float[Array, "batch step"]
 # Authorship and Credits
 # =============================================================================
 __author__ = "Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk)"
@@ -140,7 +139,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
             def scan_fn(carry, _):
                 task_params, opt_state = carry
-                (loss, metrics), grads = jax.value_and_grad(
+                (loss, metrics), grads = eqx.filter_value_and_grad(
                     self.task_loss_fn, has_aux=True
                 )(task_params, task_static, sample)
 

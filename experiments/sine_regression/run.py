@@ -146,7 +146,7 @@ def run_meta_testing(
     # gt: Float[Array, "num_tasks num_points 1"]
     mean_loss_mtl = jnp.mean((Ys - gt) ** 2)
     mean_loss_std = jnp.mean((Ys0 - gt) ** 2)
-    
+
     mtp.logger.info(f"{'Test loss (standard):':<35}{mean_loss_std:.4f}")
     mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
 
@@ -184,6 +184,7 @@ def main(cfg: DictConfig) -> None:
         meta_filter=meta_filter,
     )
 
+    mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
     t0 = time.time()
     meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
         meta_learner, **cfg.meta_train

@@ -1,4 +1,5 @@
 from .base_learner import AbstractMetaLearner, meta_learn
+from .leap import Leap
 from .maml import MAML
 from .reptile import Reptile
 from .utils import (
@@ -14,4 +15,5 @@ __all__ = [
     "get_meta_learner_by_name",
     "get_filters",
     "meta_learn",
+    "Leap",
 ]

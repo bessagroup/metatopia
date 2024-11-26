@@ -61,11 +61,44 @@ def tree_sqrt(tree):
     return jt.map(lambda leaf: jnp.sqrt(leaf), tree)
 
 
-def tree_l2_norm(tree, squared=False, mean=False):
+def tree_l2_norm(tree, squared=True, mean=False):
+    """
+    Computes the L2 norm of a PyTree containing arrays.
+
+    This function calculates either the squared L2 norm or the regular L2 norm
+    of a PyTree structure. It can return either the sum or mean across all elements.
+
+    Args:
+        tree: PyTree of arrays
+            The input tree structure containing numerical arrays to compute the norm over
+        squared: bool, default=True
+            If True, returns the squared L2 norm
+            If False, returns the regular L2 norm (square root of squared norm)
+        mean: bool, default=False
+            If True, returns the mean of squared values across all elements
+            If False, returns the sum of squared values
+
+    Returns:
+        float: The computed norm value. The specific value depends on the squared and
+        mean parameters:
+        - squared=True, mean=False: Sum of squared values
+        - squared=True, mean=True: Mean of squared values
+        - squared=False, mean=False: Square root of sum of squared values
+        - squared=False, mean=True: Square root of mean of squared values
+
+    Examples:
+        >>> tree = {"a": jnp.array([1., 2.]), "b": jnp.array([3.])}
+        >>> tree_l2_norm(tree, squared=True, mean=False)  # sum(1² + 2² + 3²) = 14
+        >>> tree_l2_norm(tree, squared=False, mean=True)  # sqrt(mean(1² + 2² + 3²)) ≈ 2.16
+    """
+
     squared_tree = jt.map(jnp.square, tree)
     norm = tree_mean(squared_tree) if mean else tree_sum(squared_tree)
 
-    return jnp.sqrt(norm)
+    if not squared:
+        return jnp.sqrt(norm)
+    else:
+        return norm
 
 
 def tree_mean(tree, axis=0):

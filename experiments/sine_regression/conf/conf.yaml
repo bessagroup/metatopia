@@ -13,7 +13,7 @@ base_model:
     seed: 0
 
 meta_learner:
-  _target_: metatopia.learners.MAML
+  _target_: metatopia.learners.Leap
   _partial_: True
   meta_opt:
     _target_: optax.adam
@@ -23,23 +23,39 @@ meta_learner:
     _target_: optax.sgd
     learning_rate: 1e-2
 
+  norm: true
+  stabilize: true
+  manifold_loss: true
 
-filters: CAVIA
+
+# meta_learner:
+#   _target_: metatopia.learners.Reptile
+#   _partial_: True
+#   meta_opt:
+#     _target_: optax.adam
+#     learning_rate: 1e-3
+
+#   task_opt:
+#     _target_: optax.sgd
+#     learning_rate: 1e-2
+
+
+filters: vanilla
 
 meta_train:
   seed: 42
   num_points: 10
   batch_size: 25
-  meta_steps: 50_000
-  task_steps: 1
-  log_every_n: 5_000 
+  meta_steps: 30_000
+  task_steps: 10
+  log_every_n: 5_000
 
 
 
 meta_test:
   seed: 0
   num_points: 10
-  batch_size: 1_000
+  batch_size: 25
   task_steps: 5
 
 # Output directory settings

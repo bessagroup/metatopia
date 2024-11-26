@@ -61,11 +61,11 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         are updated to improve the adaptation process across tasks.
     task_loss_fn : Callable
         Loss function used during the inner loop adaptation. Should have signature:
-        (params, static, hparams, batch) -> (loss, aux)
-        where aux contains the updated hparams and any metrics.
-    meta_loss_fn : Callable
+        (params, static, batch) -> (loss, metrics)
+        where metrics contains the updated  metrics.
+    meta_loss_fn : Callablehparams
         Loss function used for meta-optimization. Should have signature:
-        (params, static, hparams, batch) -> (loss, metrics)
+        (params, static, batch) -> (loss, metrics)
         Evaluates the performance of the adapted model.
     task_filter : PyTree[AxisSpec]
         PyTree of boolean or Callable values matching the structure of base_model.

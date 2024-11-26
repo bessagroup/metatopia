@@ -7,5 +7,5 @@ seaborn
 cvxopt
 hydra-core
 ruff
-numpy==1.26
-nvidia-dali-cuda120
+# numpy==1.26
+# nvidia-dali-cuda120

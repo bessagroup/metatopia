@@ -1,13 +1,9 @@
-top_opt:
-  # Nx: 256
-  # Ny: 256
-  # Lx: 256
-  # Ly: 256
-  
-  Nx: 64
-  Ny: 64
-  Lx: 64
-  Ly: 64
+top_opt: 
+  Nx: 128 # Number of elements in x direction
+  Ny: 64 # Number of elements in y direction
+
+  Lx: 2
+  Ly: 1
 
   young: 1.0
   poisson: 0.3
@@ -27,9 +23,8 @@ model:
     _target_: jax.random.PRNGKey
     seed: 429
 
-
-
-dataset:
-  _target_: metatopia.dataset.get_iterator_fn
-  data_dir: "experiments/meta_topology_optimization/data/default/train"
-  seed: 169
+problem:
+  _target_: metatopia.dataset.mbb_beam
+  width: ${top_opt.Nx}
+  height: ${top_opt.Ny}
+  target_vf: 0.3

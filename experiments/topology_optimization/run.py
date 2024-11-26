@@ -11,10 +11,10 @@ import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import metatopia as mtp
 import metatopia.utils as mtpu
+import numpy as np
 import optax
 from hydra.utils import instantiate
 from metatopia.models import get_design_parameterisation
-from metatopia.utils import tree_l2_norm
 from omegaconf import DictConfig
 
 
@@ -28,17 +28,13 @@ def main(cfg: DictConfig) -> None:
     coords = mtpu.get_grid_coords(domain_shape)
     solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
+    # Reparameterization model
     model = instantiate(cfg.model)
-
     design_parameterisation = get_design_parameterisation(cfg)
 
-    data_iterator_fn = instantiate(cfg.dataset)
+    # Data sampl
+    sample = instantiate(cfg.problem)
 
-    ####################################################################
-
-    data_iterator = data_iterator_fn(batch_size=1)
-    sample = mtp.dataset.get_next(data_iterator)
-    sample = jt.map(lambda x: x[0], sample)
 
     def loss_fn(params):
         rho = design_parameterisation(coords, sample, params, static)
@@ -96,12 +92,7 @@ def main(cfg: DictConfig) -> None:
         "vmin": 0.0,
         "vmax": 1.0,
         "cmap": "Grays",
-        "origin": "lower",
     }
-
-    ax1.imshow(
-        sample["strain_energy"], alpha=1.0, origin="lower", cmap="coolwarm"
-    )
 
     # Set static axes for loss plot
     ax2.set_xlim(0, n_steps)
@@ -111,15 +102,9 @@ def main(cfg: DictConfig) -> None:
     def animate(i):
         # Structure plot
         ax1.clear()
-        ax1.imshow(
-            sample["strain_energy"], alpha=1.0, origin="lower", cmap="coolwarm"
-        )
-
-        mask = rhos[i] > 1.0  # Adjust threshold as needed
         im = ax1.imshow(
             rhos[i].reshape(domain_shape),
             **plot_settings,
-            alpha=jnp.where(mask, 0.0, 1.0),
         )
 
         ax1.set_title(f"Design at iteration {i}")
@@ -150,10 +135,11 @@ def main(cfg: DictConfig) -> None:
 
     fig, ax = plt.subplots(1, 1, figsize=(6, 6))
     ax.imshow(
-        rhos[-1], **plot_settings,
+        rhos[-1],
+        **plot_settings,
     )
     ax.set_title("Final design")
-    plt.savefig(join(save_path, "final_design.png"))    
+    plt.savefig(join(save_path, "final_design.png"))
 
     print("Done.")
 

@@ -1,6 +1,7 @@
 import os
 import time
 from functools import partial
+from pathlib import Path
 from typing import NamedTuple
 
 import jax
@@ -32,7 +33,7 @@ def random_nodes(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
     for _ in range(n):
         p_matrix /= p_matrix.sum()
         probs = p_matrix.ravel()
-        node_i = np.random.choice(node_args, size=1, replace=False, p=probs)
+        node_i = npr.choice(node_args, size=1, replace=False, p=probs)
         nodes.append(node_i)
         R = 0.5 / np.sqrt(n)
         rbf = np.exp(
@@ -117,7 +118,7 @@ def random_line(
     for _ in range(2):
         p_line /= p_line.sum()
         probs = p_line.ravel()
-        node_i = np.random.choice(node_args, size=1, replace=False, p=probs)
+        node_i = npr.choice(node_args, size=1, replace=False, p=probs)
         nodes.append(node_i)
         R = 0.5 / np.sqrt(2)
         rbf = np.exp(
@@ -161,6 +162,7 @@ def random_problem(
     target_vf=0.5,
     r_scale=0.5,
     p_edge=100.0,
+    distributed=False,
     n_distributed_poisson=2,
     min_n_distributed=1,
     distributed_bcs_angles=[0, np.pi / 2, np.pi / 4],
@@ -182,11 +184,20 @@ def random_problem(
         scale of the radial basis function, that controls how
         close the forces/supports can be to each other
 
+    distributed: bool, optional
+        if True, the boundary conditions are distributed along lines
     min_n_distributed: int, optional
         minimum number of distributed boundary conditions
     n_distributed_poisson: int, optional
         Poisson distribution parameter, tha is used to determine the number of
         distributed boundary conditions
+
+
+    Note
+    ----
+    OOD dataset uses n_distributed_poisson=2,
+    min_n_distributed=1,
+    distributed_bcs_angles=[0, np.pi / 2, np.pi / 4],
 
     """
 
@@ -198,40 +209,38 @@ def random_problem(
     forces = np.zeros((Nx + 1, Ny + 1, 2))
     forces = forces.reshape(-1, 2)
 
-    sopt = np.random.rand(1) < 0.5
+    # Select one of the two options:
+    sopt = npr.rand(1) < 0.5
 
     if sopt:
-        n_xy_nodes = max(1, np.random.poisson(1))
-        n_x_or_y_nodes = max(1, np.random.poisson(1))
+        n_xy_nodes = max(1, npr.poisson(1))
+        n_x_or_y_nodes = max(1, npr.poisson(1))
         n_supports = n_xy_nodes + n_x_or_y_nodes
     else:
-        nodes_dir1 = max(2, np.random.poisson(1))
-        nodes_dir2 = max(1, np.random.poisson(1))
+        nodes_dir1 = max(2, npr.poisson(1))
+        nodes_dir2 = max(1, npr.poisson(1))
         n_supports = nodes_dir1 + nodes_dir2
 
-    n_load = max(1, np.random.poisson(2))
+    n_load = max(1, npr.poisson(2))
     n_bcs = n_supports + n_load
-    n_line_bcs = min(
-        max(min_n_distributed, np.random.poisson(n_distributed_poisson)), n_bcs
-    )
-    is_distributed = np.random.choice(
-        np.arange(n_bcs), n_line_bcs, replace=False
-    )
 
-    # prob_distributed_supports = max_n_distributed/n_bcs
-    # prob_distributed_loads = max_n_distributed/n_bcs
+    if distributed:
+        n_line_bcs = min(
+            max(min_n_distributed, npr.poisson(n_distributed_poisson)),
+            n_bcs,
+        )
+    else:
+        n_line_bcs = 0
+
+    is_distributed = npr.choice(np.arange(n_bcs), n_line_bcs, replace=False)
+
     p_matrix = np.ones((Nx + 1, Ny + 1)) * p_edge
     p_matrix[1:-1, 1:-1] = 1.0
 
     dist_p_counter = 0
-    # choices:
+
     if sopt:
-        # at least 1 support x, y, + at least 1 support x or y
-        # n_xy_nodes = max(1, np.random.poisson(1))
-        # n_x_or_y_nodes = max(1, np.random.poisson(1))
-
-        for nik in range(n_xy_nodes):
-
+        for _ in range(n_xy_nodes):
             if dist_p_counter in is_distributed:
                 nodes_fn = partial(
                     random_line, distributed_bcs_angles=distributed_bcs_angles
@@ -248,10 +257,11 @@ def random_problem(
                 p_edge=p_edge,
                 r_scale=r_scale,
             )
+
             normals[:, 0][xy_node] = 1.0
             normals[:, 1][xy_node] = 1.0
 
-        for nikk in range(n_x_or_y_nodes):
+        for _ in range(n_x_or_y_nodes):
 
             if dist_p_counter in is_distributed:
                 nodes_fn = partial(
@@ -270,15 +280,15 @@ def random_problem(
                 r_scale=r_scale,
             )
 
-            if np.random.rand(1) > 0.5:
+            if npr.rand(1) > 0.5:
                 normals[:, 0][x_or_y_node] = 1.0
             else:
                 normals[:, 1][x_or_y_node] = 1.0
     else:
         # at least 2 ux + uy or 2uy + ux
-        dir1 = np.random.choice([0, 1])
+        dir1 = npr.choice([0, 1])
 
-        for nik in range(nodes_dir1):
+        for _ in range(nodes_dir1):
             if dist_p_counter in is_distributed:
                 nodes_fn = partial(
                     random_line, distributed_bcs_angles=distributed_bcs_angles
@@ -298,8 +308,7 @@ def random_problem(
 
             normals[:, dir1][node_dir1] = 1.0
 
-        for nik in range(nodes_dir2):
-
+        for _ in range(nodes_dir2):
             if dist_p_counter in is_distributed:
                 nodes_fn = partial(
                     random_line, distributed_bcs_angles=distributed_bcs_angles
@@ -321,7 +330,7 @@ def random_problem(
 
     # Random loads:
 
-    for i in range(n_load):
+    for _ in range(n_load):
         random_angle = npr.uniform(0, 2 * np.pi)
 
         if dist_p_counter in is_distributed:
@@ -349,9 +358,13 @@ def random_problem(
 
     # # create 5 subplots to visualize mask, forces and supports
     strain_energy = None
+    id = None
 
     nb = np.any(normals > 0, axis=2)
     fb = np.any(forces > 0, axis=2)
+
+    # Recursively call the function if the supports and forces overlap
+    # [TODO] This could potentially be an infinite loop - add a guard
     overlaps = np.logical_and(fb, nb).any()
 
     if overlaps:
@@ -371,14 +384,15 @@ def random_problem(
             "forces": forces,
             "target_vf": target_vf,
             "strain_energy": strain_energy,
+            "id": id,
         }
 
 
 # ----------------------------------------------------------
 # Configuration
 # ----------------------------------------------------------
-np.random.seed(0)
-Nx, Ny = 64, 64
+npr.seed(0)  # seed for reproducibility, 0 for test and train, 1 for validation
+Nx, Ny = 256, 256
 Lx, Ly = 64, 64
 
 
@@ -416,8 +430,7 @@ def process_strain_energy(ce):
     return ce
 
 
-def generate_dataset():
-    data_path = "dataset_ood"
+def generate_dataset(data_path):
     vf_min = 0.1
     vf_max = 0.5
     n_problems = 1_000  # for the for loop
@@ -425,6 +438,8 @@ def generate_dataset():
 
     solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
     domain_shape = (Nx, Ny)
+
+    mtp.logger.info(f"Generating dataset. Saving to {data_path}")
 
     j = 0
     skipped_problems = 0
@@ -444,7 +459,7 @@ def generate_dataset():
         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
         init_compliance, init_ce = solver(ref_design, problem)
 
-        if init_compliance > 0.0 and not np.isnan(init_compliance).any():
+        if init_compliance > 0.0 and not (init_ce <= 0.0).any():
             problem["reference_compliance"] = init_compliance
             problem["strain_energy"] = process_strain_energy(init_ce)
             data = problem
@@ -467,4 +482,6 @@ def generate_dataset():
 
 
 if __name__ == "__main__":
-    generate_dataset()
+    data_path = Path(os.getcwd()) / "upscaled"
+    data_path.mkdir(exist_ok=True, parents=True)
+    generate_dataset(data_path)

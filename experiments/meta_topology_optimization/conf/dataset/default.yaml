@@ -1,0 +1,10 @@
+name: default
+# Used at metatraining
+train_path: data/default/train
+validation_path: data/default/train
+
+test_path: data/default/test
+
+# Random seeds used to shuffle the datasets
+meta_train_seed: 1
+meta_test_seed: 2

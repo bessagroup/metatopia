@@ -2,7 +2,8 @@ lineax
 equinox
 optimistix
 optax
-proplot
+matplotlib
+seaborn
 cvxopt
 hydra-core
 ruff

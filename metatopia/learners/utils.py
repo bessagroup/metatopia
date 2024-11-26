@@ -1,4 +1,4 @@
-from typing import Callable, Tuple
+from typing import Callable, Tuple, Literal
 
 import equinox as eqx
 import jax.tree as jt
@@ -8,7 +8,7 @@ import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 
 
-def get_learner_by_name(learner_name) -> AbstractMetaLearner:
+def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
     learners = {
         "MAML": MAML,
         "Reptile": Reptile,
@@ -22,11 +22,11 @@ def get_learner_by_name(learner_name) -> AbstractMetaLearner:
         )
 
 
-def get_filter_set_by_name(
-    name: str, model: eqx.Module
+def get_filters(
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune"], model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
-    Helper function to create context and shared filters for common
+    Helper function to create task and meta filters for common
     models. Note that this function is not exhaustive and might not be
     applicable to models which follow a different structure.
     """
@@ -38,16 +38,27 @@ def get_filter_set_by_name(
         return learnable_filter, learnable_filter
 
     def _ANIL_filters(model):
-        context_filter = jt.map(eqx.is_array, model.output_layer)
-        context_filter = eqx.tree_at(
-            lambda tree: tree.output_layer, base_filter, context_filter
+
+        task_filter = jt.map(eqx.is_array, model.layers[-1])
+        task_filter = eqx.tree_at(
+            lambda tree: tree.layers[-1], base_filter, task_filter
         )
 
-        shared_filter = eqx.tree_at(
-            lambda tree: tree.output_layer, learnable_filter, False
+        meta_filter = eqx.tree_at(
+            lambda tree: tree.layers[-1], learnable_filter, False
         )
 
-        return context_filter, shared_filter
+        return task_filter, meta_filter
+
+    def _finetune_filters(model):
+        task_filter = jt.map(eqx.is_array, model.layers[-1])
+        task_filter = eqx.tree_at(
+            lambda tree: tree.layers[-1], base_filter, task_filter
+        )
+
+        meta_filter = learnable_filter
+
+        return task_filter, meta_filter
 
     def _CAVIA_filters(model):
         if model.context_params is None:
@@ -55,41 +66,27 @@ def get_filter_set_by_name(
                 "CAVIA requires context_params attribute in the model "
                 "that is not None."
             )
-        context_filter = jt.map(eqx.is_array, model.context_params)
-        context_filter = eqx.tree_at(
-            lambda tree: tree.context_params, base_filter, context_filter
+        task_filter = jt.map(eqx.is_array, model.context_params)
+        task_filter = eqx.tree_at(
+            lambda tree: tree.context_params, base_filter, task_filter
         )
 
-        shared_filter = eqx.tree_at(
+        meta_filter = eqx.tree_at(
             lambda tree: tree.context_params, learnable_filter, False
         )
 
-        return context_filter, shared_filter
-
-    def _hypernet_filters(model):
-        hyper_filter = jt.map(eqx.is_array, model.hyper_net)
-        context_filter = jt.map(eqx.is_array, model.context_params)
-
-        shared_filter = eqx.tree_at(
-            lambda tree: tree.hyper_net, base_filter, hyper_filter
-        )
-        context_filter = eqx.tree_at(
-            lambda tree: tree.context_params, base_filter, context_filter
-        )
-
-        return context_filter, shared_filter
+        return task_filter, meta_filter
 
     filters = {
         "vanilla": _vanilla_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
-        "hypernet": _hypernet_filters,
+        "finetune": _finetune_filters,
     }
 
     if name not in filters.keys():
         raise ValueError(
-            f"Unknown filter set: {name}. "
-            f"Available names are: {filters.keys()}"
+            f"Unknown filter set: {name}. " f"Available names are: {filters}"
         )
 
     return filters[name](model)

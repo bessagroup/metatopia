@@ -1,0 +1,24 @@
+# @package _global_
+defaults:
+- dataset: default
+- top_opt: default
+- _self_
+
+load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/15-10_13-21/1_meta_vs_pre
+init_checkpoint: experiments/topology_optimisation/saved_runs/pretrained/1
+generate_inits: False # if True, generates initializations at meta-test time based on load_checkpoint's config, otherwise loads the pretrained weights
+
+read_results: True # if True, read saved results instead of running meta-testing
+plot_gallery: False # if True, plot the gallery of random results
+plot_results: True
+
+dataset:
+  meta_test_seed: 42
+
+meta_test_steps: 200
+meta_test_steps_min: 10
+meta_test_size: 3
+meta_test_batch_size: 3
+
+convergence_tol: 1e-5
+n_inits: 1

@@ -6,11 +6,10 @@ import equinox as eqx
 import hydra
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import metatopia as mtp
 import metatopia.learners as mtpl
-import optax
 from dataset import sin_task_iterator
+from hydra.utils import instantiate
 from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
 from plot import plot_sinusoids
@@ -22,53 +21,47 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Data iterators
 ###############################################################################
-
-
 def get_meta_train_iterators(
-    experiment_cfg: DictConfig,
+    seed: int, num_points: int
 ) -> Tuple[Callable, Callable]:
-    # [NOTE]: The seed is set to the training seed to ensure that the
-    # training and test samples come from the same tasks.
+    # [NOTE] Using the same seed for both train and validation iterators
+    # but different splits
     train_iterator_fn = partial(
-        sin_task_iterator, num_points=10, seed=experiment_cfg.meta_train_seed
+        sin_task_iterator, num_points=num_points, seed=seed, split="train"
     )
     validation_iterator_fn = partial(
         sin_task_iterator,
-        num_points=10,
-        seed=experiment_cfg.meta_train_seed,
-        split="test",
+        num_points=num_points,
+        seed=seed,
+        split="val",
     )
     return train_iterator_fn, validation_iterator_fn
 
 
-def get_meta_test_iterator(
-    cfg: DictConfig,
-) -> Callable:
-    val_iterator_fn = partial(
-        sin_task_iterator, num_points=10, seed=cfg.meta_test_seed
+def get_meta_test_iterator(seed: int, num_points: int) -> Callable:
+    test_iterator_fn = partial(
+        sin_task_iterator, num_points=num_points, seed=seed, split="val"
     )
-    return val_iterator_fn
+    return test_iterator_fn
 
 
 ###############################################################################
-# Loss functions - specific to the sinusoidal regression task.
-###############################################################################
-
-
-def mse_loss_fn(params, static, sample, args=None):
+# Loss functions
+# ###############################################################################
+def mse_loss_fn(params, static, sample):
     model = eqx.combine(params, static)
     pred = jax.vmap(model)(sample["x"])
     return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def inner_loss(params, static, sample, args=None):
-    inner_loss = mse_loss_fn(params, static, sample)
-    return inner_loss, None
+def task_loss_fn(params, static, sample):
+    loss = mse_loss_fn(params, static, sample)
+    return loss, None
 
 
-def outer_loss(params, static, sample):
-    outer_loss = mse_loss_fn(params, static, sample)
-    return outer_loss, None
+def meta_loss_fn(params, static, sample):
+    loss = mse_loss_fn(params, static, sample)
+    return loss, None
 
 
 ###############################################################################
@@ -76,68 +69,60 @@ def outer_loss(params, static, sample):
 ###############################################################################
 
 
-def train(learner, learner_cfg, experiment_cfg):
+def run_meta_training(
+    meta_learner,
+    batch_size,
+    meta_steps,
+    task_steps,
+    log_every_n,
+    num_points,
+    seed,
+):
     train_iterator_fn, validation_iterator_fn = get_meta_train_iterators(
-        experiment_cfg
+        seed, num_points
     )
 
-    learned_model, meta_losses, metrics = mtpl.learn(
-        learner=learner,
+    meta_learned_model, meta_losses, metrics = mtpl.meta_learn(
+        meta_learner=meta_learner,
         train_iterator_fn=train_iterator_fn,
         validation_iterator_fn=validation_iterator_fn,
+        batch_size=batch_size,
+        meta_steps=meta_steps,
+        task_steps=task_steps,
+        log_every_n=log_every_n,
     )
 
-    return learner, learned_model, meta_losses, metrics
+    return meta_learner, meta_learned_model, meta_losses, metrics
 
 
 ###############################################################################
 # Validation
 ###############################################################################
-
-
-def validate(
-    learner,
-    init_model,
-    learned_model,
-    meta_losses,
-    metrics,
-    experiment_cfg,
+def run_meta_testing(
+    meta_learner,
+    base_model,
+    meta_learned_model,
     plot_results: bool = False,
+    *,
+    meta_test_batch,
+    task_steps,
 ):
-    meta_test_iterator_fn = get_meta_test_iterator(experiment_cfg)
 
-    meta_test_batch = next(
-        meta_test_iterator_fn(
-            batch_size=experiment_cfg.meta_test_batch_size,
-            seed=experiment_cfg.meta_test_seed,
-        )
+    mtp.logger.info(f"Running meta-testing with {task_steps} steps.")
+
+    params_mtl, static_mtl = eqx.partition(
+        meta_learned_model, meta_learner.task_filter
+    )
+    params_std, static_std = eqx.partition(
+        base_model, meta_learner.task_filter
     )
 
-    params, static = eqx.partition(learned_model, learner.shared_filter)
-    params_init, static_init = eqx.partition(init_model, learner.shared_filter)
-
-    (adapted_params, adapted_static), (_, losses_meta), (_, metrics_meta) = (
-        learner.adapt_and_evaluate(
-            params,
-            static,
-            meta_test_batch,
-            meta_test_batch,
-            
-            experiment_cfg.meta_test_steps,
-            
-        )
+    adapted_params_mtl, _, _ = meta_learner.adapt(
+        params_mtl, static_mtl, meta_test_batch, task_steps
     )
 
-    (
-        (adapted_params_init, adapted_static_init),
-        (_, losses_std),
-        (_, metrics_std),
-    ) = learner.adapt_and_evaluate(
-        params_init,
-        static_init,
-        meta_test_batch,
-        meta_test_batch,
-        experiment_cfg.meta_test_steps,
+    adapted_params_std, _, _ = meta_learner.adapt(
+        params_std, static_std, meta_test_batch, task_steps
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -145,21 +130,36 @@ def validate(
         model = eqx.combine(params, static)
         return jax.vmap(model)(X)
 
+    #  We measure the performance across 100 points
     X = jnp.linspace(-5, 5, 100).reshape(-1, 1)
 
-    Ys0 = apply_model(adapted_params_init, adapted_static_init, X)
-    Ys = apply_model(adapted_params, adapted_static, X)
+    Ys0 = apply_model(adapted_params_std, static_std, X)
+    Ys = apply_model(adapted_params_mtl, static_mtl, X)
 
-    mean_std_loss = jnp.mean(losses_std)
-    mean_meta_loss = jnp.mean(losses_meta)
+    def get_gt_sinusoid(amp, phase, X):
+        return amp * jnp.sin(X + phase)
 
-    mtp.logger.info(f"{'Test loss (standard):':<30}{mean_std_loss:.4f}")
-    mtp.logger.info(f"{'Test loss (meta):':<30}{mean_meta_loss:.4f}")
+    gt = jax.vmap(get_gt_sinusoid, in_axes=(0, 0, None))(
+        meta_test_batch["amp"], meta_test_batch["phase"], X
+    )
+
+    # gt: Float[Array, "num_tasks num_points 1"]
+    mean_loss_mtl = jnp.mean((Ys - gt) ** 2)
+    mean_loss_std = jnp.mean((Ys0 - gt) ** 2)
+
+    mtp.logger.info(f"{'Test loss (standard):':<35}{mean_loss_std:.4f}")
+    mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
 
     if plot_results:
-        plot_meta_losses(meta_losses)
+        algo_name = f"{meta_learner.name}"
         plot_sinusoids(
-            X, Ys, Ys0, meta_test_batch, n_plots=4, algo_name=learner.name
+            X,
+            Ys,
+            Ys0,
+            meta_test_batch,
+            n_plots=3,
+            algo_name=algo_name,
+            n_steps=task_steps,
         )
     return None
 
@@ -167,84 +167,56 @@ def validate(
 ###############################################################################
 # Main script
 ###############################################################################
-@hydra.main(version_base=None, config_path="conf", config_name="config")
+@hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
-    # Parse the Hydra configuration
-    learner_cfg = cfg.learner
-    experiment_cfg = cfg.experiment
 
-    learner_name = experiment_cfg.base_learner
-    context_name = experiment_cfg.context_learner
-
-    # Define the model
-    model = mtp.models.ContextMLP(
-        in_features=1,
-        hidden_features=40,
-        hidden_layers=2,
-        out_features=1,
-        concatenate_context=(context_name == "CAVIA"),
-        embedding_dim=4,
-        key=jr.PRNGKey(0),
+    base_model = instantiate(cfg.base_model)
+    task_filter, meta_filter = mtp.learners.get_filters(
+        name=cfg.filters, model=base_model
     )
 
-    # Only when using HyperNetworks
-    if context_name == "hypernet":
-
-        model = mtp.models.get_hypernet_model(
-            target_net=model,
-            hyper_mlp_depth=1,
-            hyper_mlp_width=40,
-            embedding_dim=4,
-            in_features_target_net=1,
-            key=jr.PRNGKey(0),
-        )
-
-        model = mtp.models.HyperMLP()
-
-    # Define the optimisers
-    inner_opt = optax.sgd(learner_cfg.inner_lr)
-    meta_opt = optax.adam(learner_cfg.outer_lr)
-
-    base_learner_class = mtpl.get_learner_by_name(learner_name)
-
-    context_filter, shared_filter = mtpl.get_filter_set_by_name(
-        context_name, model
+    meta_learner_partial = instantiate(cfg.meta_learner)
+    meta_learner = meta_learner_partial(
+        base_model=base_model,
+        meta_loss_fn=meta_loss_fn,
+        task_loss_fn=task_loss_fn,
+        task_filter=task_filter,
+        meta_filter=meta_filter,
     )
 
-    # Define the learners - base and context
-    learner = base_learner_class(
-        model=model,
-        inner_opt=inner_opt,
-        meta_opt=meta_opt,
-        inner_loss_fn=inner_loss,
-        outer_loss_fn=outer_loss,
-        context_filter=context_filter,
-        shared_filter=shared_filter,
-        cfg=learner_cfg,
-    )
-    mtp.logger.info(
-        f"Training {context_name} {learner.name} for "
-        f"{learner_cfg.outer_steps} outer "
-        f"and {learner_cfg.inner_steps} inner steps."
-    )
+    mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
     t0 = time.time()
-    learner, trained_model, meta_losses, metrics = train(
-        learner, learner_cfg, experiment_cfg
+    meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
+        meta_learner, **cfg.meta_train
     )
     t1 = time.time()
     elapsed = t1 - t0
+
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
-    # Validate the trained model
-    validate(
-        learner,
-        model,
-        trained_model,
-        meta_losses,
-        metrics,
-        experiment_cfg,
-        plot_results=True,
-    )
+    t0 = time.time()
+
+    meta_test_iterator = get_meta_test_iterator(
+        cfg.meta_test.seed, cfg.meta_test.num_points
+    )(cfg.meta_test.batch_size)
+
+    meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
+
+    for test_steps in [1, 5, 10]:
+        run_meta_testing(
+            meta_learner,
+            base_model,
+            meta_learned_model,
+            plot_results=True,
+            task_steps=test_steps,
+            meta_test_batch=meta_test_batch,
+        )
+
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
+
+    plot_meta_losses(meta_losses)
 
 
 if __name__ == "__main__":

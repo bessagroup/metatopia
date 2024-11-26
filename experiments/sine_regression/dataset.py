@@ -54,13 +54,13 @@ def generate_sin_tasks(
     """Generates random batches of sinusoidal tasks. The output is a
     dictionary, similar to the return type in NVIDIA DALI iterators."""
     x, y, amp, phase = generate_sinusoids(batch_size, 2 * num_points, key=key)
-    x_train, x_test = jnp.split(x, 2, axis=1)
-    y_train, y_test = jnp.split(y, 2, axis=1)
+    x_train, x_val = jnp.split(x, 2, axis=1)
+    y_train, y_val = jnp.split(y, 2, axis=1)
 
     if split == "train":
         return {"x": x_train, "y": y_train, "amp": amp, "phase": phase}
-    elif split == "test":
-        return {"x": x_test, "y": y_test, "amp": amp, "phase": phase}
+    elif split == "val":
+        return {"x": x_val, "y": y_val, "amp": amp, "phase": phase}
 
 
 class AbstractTaskIterator:

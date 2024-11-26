@@ -1,6 +1,0 @@
-run:
-  dir: "runs/${meta_learner.short_name}/${now:%d-%m_%H-%M}"
-  
-sweep:
-  dir: multiruns/${meta_learner.short_name}/${now:%d-%m_%H-%M}"
-  subdir: ${hydra.job.num}

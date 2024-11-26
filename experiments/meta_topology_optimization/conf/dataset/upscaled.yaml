@@ -1,0 +1,9 @@
+name: upscaled
+# Used at metatraining
+train_path: data/default/upscaled
+validation_path: data/default/upscaled
+test_path: data/default/upscaled
+
+# Random seeds used to shuffle the datasets
+meta_train_seed: 1
+meta_test_seed: 2

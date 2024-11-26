@@ -28,7 +28,7 @@ def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
 
     return (
         E
-        / (36 * W * H* (1 - nu**2))
+        / (36 * W * H * (1 - nu**2))
         * np.array(
             [
                 [k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]],
@@ -187,16 +187,14 @@ def setup_solver_cvxopt(cfg: DictConfig):
 
     @jax.custom_jvp
     def compliance_fn(x, problem):
-        def _compliance_fn_host(x, normals, forces, reference_compliance):
+        def _compliance_fn_host(x, normals, forces, id):
             try:
                 result = compliance_fn_cvxopt(x, normals, forces)
             except ArithmeticError:
                 # Skip the result if there is an error
-                # [NOTE] What would be a good substitute value?
                 result = np.zeros_like(x)
                 print(
-                    "Skipping problem with reference compliance: ",
-                    reference_compliance,
+                    f"Skipping problem {id} due to arithmetic error",
                 )
 
             return result.astype(x.dtype)
@@ -211,7 +209,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
             x,
             problem["normals"],
             problem["forces"],
-            problem["reference_compliance"],
+            problem["id"],
             vectorized=False,
         )
 
@@ -227,8 +225,8 @@ def setup_solver_cvxopt(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
-    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
+    def simp(x):
+        return E_min + x ** (p) * (E_0 - E_min)
 
     @jax.custom_vjp
     def compliance_loss_jax(x, problem):
@@ -256,8 +254,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx,
-                              cfg.Ny)
+    ke = get_stiffness_matrix(
+        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
+    )
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
@@ -281,20 +280,20 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
         return ce
 
     def compliance_fn(x, problem):
-
-        def _compliance_fn_host(x, normals, forces, vf):
+        def _compliance_fn_host(x, normals, forces, id):
             try:
                 result = compliance_fn_elementwise(x, normals, forces)
             except ArithmeticError:
                 result = np.zeros_like(x)
                 print(
-                    f"ArithmeticError in compliance_fn_elementwise with {vf}. Skipping."
+                    f"Skipping problem {id} due to arithmetic error",
                 )
 
             return result
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
-            jnp.broadcast_shapes(x.shape), x.dtype)
+            jnp.broadcast_shapes(x.shape), x.dtype
+        )
 
         return jax.pure_callback(
             _compliance_fn_host,
@@ -302,7 +301,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             x,
             problem["normals"],
             problem["forces"],
-            problem["target_vf"],
+            problem["id"],
             vectorized=False,
         )
 
@@ -312,7 +311,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x**(p) * (E_0 - E_min)
+    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
 
     def compliance_loss_elementwise(x, problem):
         ce = compliance_fn(x, problem)

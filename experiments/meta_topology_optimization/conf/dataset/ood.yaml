@@ -1,0 +1,11 @@
+name: ood
+
+train_path: data/default/train
+validation_path: data/default/train
+
+# Only different test
+test_path: data/default/ood
+
+# Random seeds used to shuffle the datasets
+meta_train_seed: 1
+meta_test_seed: 2

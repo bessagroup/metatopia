@@ -243,28 +243,37 @@ def meta_learn(
     task_steps: int = 1,
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
+    # Check if it is single task learning
+    if train_iterator_fn is None or validation_iterator_fn is None:
+        print("Single task learning in progress")
+        single_task_flag = True
+    else:
+        single_task_flag = False
 
     meta_params, meta_static = eqx.partition(
         meta_learner.base_model, meta_learner.meta_filter
     )
-
     meta_opt_state = meta_learner.meta_opt.init(meta_params)
 
     update = eqx.filter_jit(meta_learner.update)
 
     meta_losses = []
     metrics_list = []
-
-    train_iterator = train_iterator_fn(batch_size=batch_size)
-    validation_iterator = validation_iterator_fn(batch_size=batch_size)
+    if not single_task_flag:
+        train_iterator = train_iterator_fn(batch_size=batch_size)
+        validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
     # Default value
     if not log_every_n:
         log_every_n = max(1, meta_steps // 10)
 
     for step in range(meta_steps):
-        train_batch = mtp.dataset.get_next(train_iterator)
-        validation_batch = mtp.dataset.get_next(validation_iterator)
+        if not single_task_flag:
+            train_batch = mtp.dataset.get_next(train_iterator)
+            validation_batch = mtp.dataset.get_next(validation_iterator)
+        else:
+            train_batch = None
+            validation_batch = None
 
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,

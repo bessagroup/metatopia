@@ -170,7 +170,7 @@ def run_meta_testing(
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
 
-    base_model = instantiate(cfg.base_model)
+    base_model = instantiate(cfg.base_model)  # MLP
     task_filter, meta_filter = mtp.learners.get_filters(
         name=cfg.filters, model=base_model
     )

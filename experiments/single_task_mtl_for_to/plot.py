@@ -202,6 +202,7 @@ def create_topology_animation(
         window_size=10,
         save_path=save_path,
         save_name="meta_losses",
+        clip_upper_bound=True,
     )
 
     mtp.logger.info(

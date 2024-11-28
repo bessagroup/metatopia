@@ -4,8 +4,8 @@ defaults:
 - top_opt: default
 - _self_
 
-load_checkpoint: experiments/topology_optimisation/saved_runs/Reptile/final/15-10_13-21/1_meta_vs_pre
-init_checkpoint: experiments/topology_optimisation/saved_runs/pretrained/1
+load_checkpoint: experiments/meta_topology_optimization/saved_runs/CAVIA/21-11_11-40
+init_checkpoint: experiments/meta_topology_optimization/saved_runs/CAVIA/21-11_11-40
 generate_inits: False # if True, generates initializations at meta-test time based on load_checkpoint's config, otherwise loads the pretrained weights
 
 read_results: True # if True, read saved results instead of running meta-testing

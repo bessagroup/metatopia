@@ -35,7 +35,6 @@ def main(cfg: DictConfig) -> None:
     # Data sampl
     sample = instantiate(cfg.problem)
 
-
     def loss_fn(params):
         rho = design_parameterisation(coords, sample, params, static)
         compliance = solver(rho, sample) / sample["reference_compliance"]

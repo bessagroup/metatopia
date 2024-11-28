@@ -56,7 +56,7 @@ def main(cfg_eval: DictConfig) -> None:
 
     design_parameterisation = get_design_parameterisation(cfg_eval)
     # Set up the optimisers and loss functions
-    inner_loss, outer_loss = get_loss_functions(
+    task_loss, meta_loss = get_loss_functions(
         solver, coords, design_parameterisation, cfg_train.strain_energy_input
     )
 
@@ -78,26 +78,25 @@ def main(cfg_eval: DictConfig) -> None:
         scale_by_volume=True,
     )
 
-    inner_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
+    task_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
     meta_opt = optax.adam(cfg_train.meta_learner.outer_lr)
 
-    base_learner = mtpl.get_learner_by_name(
+    base_learner = mtpl.get_meta_learner_by_name(
         cfg_train.meta_learner.base_learner
     )
 
-    context_filter, shared_filter = mtpl.get_filter_set_by_name(
+    task_filter, meta_filter = mtpl.get_filters(
         cfg_train.meta_learner.filter_set, model
     )
 
     learner = base_learner(
-        model=model,
-        inner_opt=inner_opt,
+        base_model=model,
+        task_opt=task_opt,
         meta_opt=meta_opt,
-        inner_loss_fn=inner_loss,
-        outer_loss_fn=outer_loss,
-        context_filter=context_filter,
-        shared_filter=shared_filter,
-        cfg=cfg_train.meta_learner,
+        task_loss_fn=task_loss,
+        meta_loss_fn=meta_loss,
+        task_filter=task_filter,
+        meta_filter=meta_filter,
     )
 
     mtp.logger.info("Loading a checkpoint.")
@@ -112,8 +111,8 @@ def main(cfg_eval: DictConfig) -> None:
     t0 = time.time()
 
     run_meta_testing(
-        learner=learner,
-        learned_model=learned_model,
+        meta_learner=learner,
+        meta_learned_model=learned_model,
         meta_losses=meta_losses,
         cfg_eval=cfg_eval,
         cfg_train=cfg_train,

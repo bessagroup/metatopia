@@ -506,7 +506,7 @@ def run_meta_testing(
         )
 
         standard_models = eqx.tree_deserialise_leaves(
-            f"{cfg_eval.init_checkpoint}/learned_model.eqx",
+            f"{cfg_eval.init_checkpoint}/init_model.eqx",
             standard_models,
         )
 
@@ -690,11 +690,11 @@ def run_meta_testing(
 
     # Partition the models
     params_meta, static_meta = _partition(meta_learned_model)
-
     best_std_model = standard_models[best_init_idx]
     params_best_std, static_std_best = eqx.partition(
         best_std_model, meta_learner.task_filter
     )
+
 
     # Perform adaptation for the best and worst performers
     (
@@ -751,6 +751,7 @@ def run_meta_testing(
             static_std_best,
             selected_batch,
         )
+
 
         plot_test_designs(
             designs_standard=design_standard_best,

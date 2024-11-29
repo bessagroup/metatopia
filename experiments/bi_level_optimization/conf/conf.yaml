@@ -15,9 +15,9 @@ inner_model:
     seed: 0
   
 hyper_params:
-  inner_lr: 1e-2
+  inner_lr: 1e-3
 
-filters: bilevel
+filters: bilevel_igor
 
 task_opt:
   # _target_: optax.inject_hyperparams
@@ -28,25 +28,18 @@ meta_learner:
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-3
+    learning_rate: 1e-5
 
-  first_order: true
+  first_order: False
   use_grad_checkpointing: true
 
 meta_train:
   seed: 42
-  num_points: 10
+  num_points: 15
   batch_size: 1
-  meta_steps: 300
+  meta_steps: 1000
   task_steps: 10
-  log_every_n: 25
-
-
-meta_test:
-  seed: 0
-  num_points: 10
-  batch_size: 1
-  task_steps: 5
+  log_every_n: 5
 
 # Output directory settings
 hydra:

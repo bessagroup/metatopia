@@ -134,6 +134,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         ):
             """
             Single task adaptation.
+
+            Iterates a task-specific model through a batch of data for a fixed number
+            of steps, updating the model parameters using the task_opt optimizer.
             """
 
             def scan_fn(carry, _):
@@ -178,7 +181,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             _adapt, in_axes=(None, None, 0, None, None)
         )(task_params, task_static, batch, task_steps, task_opt_state)
 
-        return adapted_params, losses, metrics
+        return adapted_params, losses, metrics  # The losses here represent the losses at each step of inner loop
 
     # [NOTE] This function is used to obtain meta gradients
     def adapt_and_evaluate(

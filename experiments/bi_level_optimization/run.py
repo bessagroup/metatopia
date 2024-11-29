@@ -28,6 +28,8 @@ from omegaconf import DictConfig
 from plot import plot_sinusoids
 import optax
 
+# disable jit fof debugging
+# jax.config.update("jax_disable_jit", True)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -221,7 +223,7 @@ def main(cfg: DictConfig) -> None:
     h_params = cfg.hyper_params  # dict {'inner_lr': 1e-3}
     # apply a float() to the hyper-parameters -- this is necessary for the
     # hyper-parameters to be used in the optimizer
-    h_params = {k: float(v) for k, v in h_params.items()}
+    h_params = {k: jnp.array(v) for k, v in h_params.items()}
 
     # B. Combine the inner model and the hyper-parameters into a single model
     base_model = BilevelContainerModel(inner_model, h_params)
@@ -255,29 +257,7 @@ def main(cfg: DictConfig) -> None:
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
     t0 = time.time()
-
-    meta_test_iterator = get_meta_test_iterator(
-        cfg.meta_test.seed, cfg.meta_test.num_points
-    )(cfg.meta_test.batch_size)
-
-    meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
-
-    for test_steps in [1, 5, 10]:
-        run_meta_testing(
-            meta_learner,
-            base_model,
-            meta_learned_model,
-            plot_results=True,
-            task_steps=test_steps,
-            meta_test_batch=meta_test_batch,
-        )
-
-    t1 = time.time()
-    elapsed = t1 - t0
-    mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
-
     plot_meta_losses(meta_losses)
-
 
 if __name__ == "__main__":
     main()

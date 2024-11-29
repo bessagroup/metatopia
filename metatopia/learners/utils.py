@@ -23,7 +23,8 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filters(
-    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "bilevel"],
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "bilevel",
+                  "bilevel_igor"],
     model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
@@ -95,12 +96,24 @@ def get_filters(
             lambda path, x: check_name(path, x, "hyper_model"), model)
         return task_filter, meta_filter
     
+    def _bilevel_igor_filters(model):
+        task_filter = jt.map(eqx.is_array, model.inner_model)
+        task_filter = eqx.tree_at(
+            lambda tree: tree.inner_model, base_filter, task_filter
+        )
+        meta_filter = jt.map(eqx.is_array, model.hyper_model)
+        meta_filter = eqx.tree_at(
+            lambda tree: tree.hyper_model, base_filter, meta_filter
+        )
+        return task_filter, meta_filter
+    
     filters = {
         "vanilla": _vanilla_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
         "finetune": _finetune_filters,
         "bilevel": _bilevel_filters,
+        "bilevel_igor": _bilevel_igor_filters,
     }
 
     if name not in filters.keys():

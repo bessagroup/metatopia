@@ -76,7 +76,7 @@ class BiLevelOpt(AbstractMetaLearner):
             self.use_grad_checkpointing,
         )
 
-        meta_loss = task_losses[-1]
+        meta_loss = task_losses[0, -1].astype(float)  # Last loss in inner loop
 
         return meta_loss, task_metrics
     

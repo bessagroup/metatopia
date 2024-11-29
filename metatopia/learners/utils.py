@@ -3,7 +3,7 @@ from typing import Callable, Tuple, Literal
 import equinox as eqx
 import jax.tree as jt
 from jaxtyping import PyTree
-
+import jax
 import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 
@@ -23,7 +23,8 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filters(
-    name: Literal["vanilla", "ANIL", "CAVIA", "finetune"], model: eqx.Module
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "bilevel"],
+    model: eqx.Module
 ) -> Tuple[PyTree, PyTree]:
     """
     Helper function to create task and meta filters for common
@@ -33,6 +34,8 @@ def get_filters(
 
     base_filter = jt.map(lambda _: False, model)
     learnable_filter = jt.map(eqx.is_array, model)
+    # learnable_filter_with_scalars = jt.map(eqx.is_array_like, model)
+
 
     def _vanilla_filters(model):
         return learnable_filter, learnable_filter
@@ -77,11 +80,27 @@ def get_filters(
 
         return task_filter, meta_filter
 
+    def _bilevel_filters(model):
+        """For bilevel tuning of hyper-parameters."""
+        if model.hyper_model is None:
+            raise ValueError(
+                "Bilevel tuning requires hyper_model attribute in the model "
+                "that is not None."
+            )
+        def check_name(path, _, name_str):
+            return name_str in jax.tree_util.keystr(path)
+        task_filter = jax.tree_util.tree_map_with_path(
+            lambda path, x: check_name(path, x, "inner_model"), model)
+        meta_filter = jax.tree_util.tree_map_with_path(
+            lambda path, x: check_name(path, x, "hyper_model"), model)
+        return task_filter, meta_filter
+    
     filters = {
         "vanilla": _vanilla_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
         "finetune": _finetune_filters,
+        "bilevel": _bilevel_filters,
     }
 
     if name not in filters.keys():

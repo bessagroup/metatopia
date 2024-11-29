@@ -94,6 +94,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         task_static: PyTree,
         batch: Any,
         task_steps: int,
+        task_opt_state: optax.OptState,
         first_order: bool = False,
         use_grad_checkpointing: bool = False,
     ) -> Tuple[PyTree, PyTree, jax.Array, TaskMetrics]:
@@ -129,6 +130,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             task_static: PyTree,
             sample: Any,
             task_steps: int,
+            task_opt_state: optax.OptState,
         ):
             """
             Single task adaptation.
@@ -151,11 +153,12 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                     metrics,
                 )
 
-            opt_state = self.task_opt.init(task_params)
+            # opt_state = self.task_opt.init(task_params)
+            # opt_state['learning_rate'] = meta_params['learning_rate']
 
-            (task_params, opt_state), (losses, metrics) = eqxi.scan(
+            (task_params, task_opt_state), (losses, metrics) = eqxi.scan(
                 scan_fn,
-                (task_params, opt_state),
+                (task_params, task_opt_state),
                 None,
                 length=task_steps,
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
@@ -172,8 +175,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
         # Perform the adaptation
         adapted_params, _, losses, metrics = eqx.filter_vmap(
-            _adapt, in_axes=(None, None, 0, None)
-        )(task_params, task_static, batch, task_steps)
+            _adapt, in_axes=(None, None, 0, None, None)
+        )(task_params, task_static, batch, task_steps, task_opt_state)
 
         return adapted_params, losses, metrics
 
@@ -195,12 +198,14 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         model = eqx.combine(meta_params, meta_static)
         task_params, task_static = eqx.partition(model, self.task_filter)
+        task_opt_state = self.task_opt.init(task_params)
 
         task_params, task_losses, task_metrics = self.adapt(
             task_params,
             task_static,
             train_batch,
             task_steps,
+            task_opt_state,
             first_order=first_order,
             use_grad_checkpointing=use_grad_checkpointing,
         )
@@ -243,13 +248,7 @@ def meta_learn(
     task_steps: int = 1,
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
-    # Check if it is single task learning
-    if train_iterator_fn is None or validation_iterator_fn is None:
-        print("Single task learning in progress")
-        single_task_flag = True
-    else:
-        single_task_flag = False
-
+    
     meta_params, meta_static = eqx.partition(
         meta_learner.base_model, meta_learner.meta_filter
     )
@@ -259,22 +258,16 @@ def meta_learn(
 
     meta_losses = []
     metrics_list = []
-    if not single_task_flag:
-        train_iterator = train_iterator_fn(batch_size=batch_size)
-        validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
+    train_iterator = train_iterator_fn(batch_size=batch_size)
+    validation_iterator = validation_iterator_fn(batch_size=batch_size)
     # Default value
     if not log_every_n:
         log_every_n = max(1, meta_steps // 10)
 
     for step in range(meta_steps):
-        if not single_task_flag:
-            train_batch = mtp.dataset.get_next(train_iterator)
-            validation_batch = mtp.dataset.get_next(validation_iterator)
-        else:
-            train_batch = None
-            validation_batch = None
-
+        train_batch = mtp.dataset.get_next(train_iterator)
+        validation_batch = mtp.dataset.get_next(validation_iterator)
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,
             meta_static,

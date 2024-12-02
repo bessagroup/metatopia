@@ -1,21 +1,21 @@
 # Main configuration file for the meta_to experiment
 
 inner_model:
-  _target_: metatopia.models.Siren
+  _target_: metatopia.models.ContextMLP
   in_features: 1
   hidden_features: 40
   hidden_layers: 2
   out_features: 1
   concatenate_context: False
   embedding_dim: 0
-  outermost_linear: False
-  omega_0: 30.0
+  # outermost_linear: False
+  # omega_0: 30.0
   key: 
     _target_: jax.random.PRNGKey
     seed: 0
   
 hyper_params:
-  inner_lr: 1e-3
+  inner_lr: 1e-1
 
 filters: bilevel_igor
 
@@ -37,9 +37,9 @@ meta_train:
   seed: 42
   num_points: 15
   batch_size: 1
-  meta_steps: 1000
   task_steps: 10
-  log_every_n: 5
+  meta_steps: 10000
+  log_every_n: 100
 
 # Output directory settings
 hydra:

@@ -5,7 +5,7 @@ import equinox.internal as eqxi
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
-
+import jax
 from .base_learner import AbstractMetaLearner
 
 
@@ -66,7 +66,7 @@ class BiLevelOpt(AbstractMetaLearner):
             meta_params, meta_static
         )
         # B. Perform inner loop optimization
-        task_params, task_losses, task_metrics = self.adapt(
+        _, task_losses, task_metrics = self.adapt(
             task_params,
             task_static,
             train_batch,
@@ -75,9 +75,10 @@ class BiLevelOpt(AbstractMetaLearner):
             self.first_order,
             self.use_grad_checkpointing,
         )
-
+        # jax.debug.print("Task losses are {x}", x=task_losses)
         meta_loss = task_losses[0, -1].astype(float)  # Last loss in inner loop
 
+        # task_metric = meta_params.hyper_model['inner_lr']
         return meta_loss, task_metrics
     
     def outer_to_inner_interface(self, meta_params, meta_static):
@@ -89,6 +90,7 @@ class BiLevelOpt(AbstractMetaLearner):
         task_opt_state = self.task_opt.init(task_params)
         # Transfer knowledge
         task_opt_state.hyperparams['learning_rate'] = meta_params.hyper_model['inner_lr']  # This is not nice!!
+        # jax.debug.print("Lr is {x}", x=task_opt_state.hyperparams['learning_rate'])
         return task_params, task_static, task_opt_state
 
 

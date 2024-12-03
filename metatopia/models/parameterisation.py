@@ -18,6 +18,8 @@ def get_design_parameterisation(cfg):
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(input)
+        # input = None
+        # rho = model(input).squeeze()
         rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho, sample)  # Volume preserving
         rho = hoyer_filter(rho, sample)  # Enforce volume

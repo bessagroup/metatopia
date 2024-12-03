@@ -117,13 +117,17 @@ def run_meta_testing(
         base_model, meta_learner.task_filter
     )
 
-    adapted_params_mtl, _, _ = meta_learner.adapt(
+    adapted_params_mtl, mtl_losses, _ = meta_learner.adapt(
         params_mtl, static_mtl, meta_test_batch, task_steps
     )
 
-    adapted_params_std, _, _ = meta_learner.adapt(
+    jax.debug.print("Inner losses {x}", x=mtl_losses)
+
+    adapted_params_std, std_losses, _ = meta_learner.adapt(
         params_std, static_std, meta_test_batch, task_steps
     )
+
+    jax.debug.print("Inner losses std {x}", x=std_losses)
 
     @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):
@@ -202,15 +206,14 @@ def main(cfg: DictConfig) -> None:
 
     meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
 
-    for test_steps in [1, 5, 10]:
-        run_meta_testing(
-            meta_learner,
-            base_model,
-            meta_learned_model,
-            plot_results=True,
-            task_steps=test_steps,
-            meta_test_batch=meta_test_batch,
-        )
+    run_meta_testing(
+        meta_learner,
+        base_model,
+        meta_learned_model,
+        plot_results=True,
+        task_steps=cfg.meta_test.task_steps,
+        meta_test_batch=meta_test_batch,
+    )
 
     t1 = time.time()
     elapsed = t1 - t0

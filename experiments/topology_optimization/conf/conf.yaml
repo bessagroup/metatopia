@@ -19,9 +19,12 @@ model:
   hidden_layers: 6
   outermost_linear: True
   omega_0: 60.0
+  type: latent_modulated
+  latent_dim: 64
   key:
     _target_: jax.random.PRNGKey
     seed: 429
+
 
 problem:
   _target_: metatopia.dataset.mbb_beam

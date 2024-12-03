@@ -6,26 +6,27 @@ base_model:
   hidden_features: 40
   hidden_layers: 2
   out_features: 1
-  concatenate_context: True
-  embedding_dim: 4
+  concatenate_context: False
+  embedding_dim: 0
   key: 
     _target_: jax.random.PRNGKey
     seed: 0
 
 meta_learner:
-  _target_: metatopia.learners.Leap
+  _target_: metatopia.learners.MAML
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-3
+    learning_rate: 1e-6
 
   task_opt:
-    _target_: optax.sgd
+    _target_: optax.adam
+    eps_root: 1e-8
     learning_rate: 1e-2
 
-  norm: true
-  stabilize: true
-  manifold_loss: true
+  # norm: true
+  # stabilize: true
+  # manifold_loss: true
 
 
 # meta_learner:
@@ -44,19 +45,17 @@ filters: vanilla
 
 meta_train:
   seed: 42
-  num_points: 10
-  batch_size: 25
-  meta_steps: 30_000
+  num_points: 15
+  batch_size: 1
+  meta_steps: 1
   task_steps: 10
-  log_every_n: 5_000
-
-
+  log_every_n: 1
 
 meta_test:
   seed: 0
-  num_points: 10
-  batch_size: 25
-  task_steps: 5
+  num_points: 1_000
+  batch_size: 1
+  task_steps: 1_000
 
 # Output directory settings
 hydra:

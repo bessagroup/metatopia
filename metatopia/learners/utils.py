@@ -23,7 +23,8 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filters(
-    name: Literal["vanilla", "ANIL", "CAVIA", "finetune"], model: eqx.Module
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "latent", "shift"],
+    model: eqx.Module,
 ) -> Tuple[PyTree, PyTree]:
     """
     Helper function to create task and meta filters for common
@@ -33,6 +34,30 @@ def get_filters(
 
     base_filter = jt.map(lambda _: False, model)
     learnable_filter = jt.map(eqx.is_array, model)
+
+    def _latent_filter(model):
+        task_filter = jt.map(eqx.is_array, model.latent_vector)
+        task_filter = eqx.tree_at(
+            lambda tree: tree.latent_vector, base_filter, task_filter
+        )
+
+        meta_filter = eqx.tree_at(
+            lambda tree: tree.latent_vector, learnable_filter, False
+        )
+
+        return task_filter, meta_filter
+
+    def _shift_filter(model):
+        task_filter = jt.map(eqx.is_array, model.shifts)
+        task_filter = eqx.tree_at(
+            lambda tree: tree.shifts, base_filter, task_filter
+        )
+
+        meta_filter = eqx.tree_at(
+            lambda tree: tree.shifts, learnable_filter, False
+        )
+
+        return task_filter, meta_filter
 
     def _vanilla_filters(model):
         return learnable_filter, learnable_filter
@@ -82,6 +107,8 @@ def get_filters(
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
         "finetune": _finetune_filters,
+        "latent": _latent_filter,
+        "shift": _shift_filter,
     }
 
     if name not in filters.keys():

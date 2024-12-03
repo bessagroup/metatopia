@@ -1,10 +1,11 @@
 import math
-from typing import List
+from typing import List, Literal
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 
 
 ###############################################################################
@@ -24,7 +25,7 @@ class SineLayer(eqx.Module):
         is_first=False,
         omega_0: float = 30.0,
         *,
-        key
+        key,
     ):
 
         self.omega_0 = omega_0
@@ -36,6 +37,36 @@ class SineLayer(eqx.Module):
 
     def __call__(self, x):
         return jnp.sin(self.omega_0 * self.linear(x))
+
+
+###############################################################################
+class ModulatedSineLayer(eqx.Module):
+    """
+    Sine layer with a trainable shift parameter.
+    """
+
+    linear: eqx.nn.Linear
+    shift: jax.Array
+    omega_0: float
+    is_first: bool
+
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        is_first: bool,
+        omega_0: float,
+        *,
+        key: jr.PRNGKey,
+    ):
+        self.omega_0 = omega_0
+        self.is_first = is_first
+        self.linear = eqx.nn.Linear(in_features, out_features, key=key)
+        self.shift = jnp.zeros((out_features,))
+
+    def __call__(self, x):
+        x = self.linear(x)
+        return jnp.sin(self.omega_0 * (x + self.shift))
 
 
 ###############################################################################
@@ -61,7 +92,7 @@ class Siren(eqx.Module):
         concatenate_context: bool = False,
         embedding_dim: int | None = None,
         *,
-        key: jr.PRNGKey
+        key: jr.PRNGKey,
     ):
 
         self.omega_0 = omega_0
@@ -162,7 +193,7 @@ class SirenResidual(eqx.Module):
         concatenate_context: bool = False,
         embedding_dim: int | None = None,
         *,
-        key: jr.PRNGKey
+        key: jr.PRNGKey,
     ):
 
         # Store the input values
@@ -230,9 +261,6 @@ class SirenResidual(eqx.Module):
                 axis=-1,
             )
 
-            # For SIREN, we clip the input to [-1, 1]
-            # x = jnp.clip(x, -1.0, 1.0)
-
         x = self.first_layer(x)
 
         for block in self.resnet_blocks:
@@ -244,6 +272,183 @@ class SirenResidual(eqx.Module):
 
         x = self.output_layer(x)
 
+        return x
+
+
+###############################################################################
+# Functa
+###############################################################################
+class ModulatedSiren(eqx.Module):
+    layers: List
+    omega_0: float
+    shifts: List[jax.Array]
+
+    def __init__(
+        self,
+        in_features: int,
+        hidden_features: int,
+        hidden_layers: int,
+        out_features: int,
+        outermost_linear: bool = False,
+        omega_0: float = 30.0,
+        *,
+        key: jr.PRNGKey,
+    ):
+        self.omega_0 = omega_0
+        keys = jr.split(key, hidden_layers + 2)
+
+        self.layers = []
+
+        # First layer
+        input_layer = ModulatedSineLayer(
+            in_features,
+            hidden_features,
+            is_first=True,
+            omega_0=omega_0,
+            key=keys[0],
+        )
+        self.layers.append(input_layer)
+
+        # Hidden layers
+        for i in range(hidden_layers):
+            self.layers.append(
+                ModulatedSineLayer(
+                    hidden_features,
+                    hidden_features,
+                    is_first=False,
+                    omega_0=omega_0,
+                    key=keys[i + 1],
+                )
+            )
+
+        # Final layer
+        if outermost_linear:
+            final_layer = eqx.nn.Linear(
+                hidden_features, out_features, key=keys[-1]
+            )
+        else:
+            final_layer = ModulatedSineLayer(
+                hidden_features,
+                out_features,
+                is_first=False,
+                omega_0=omega_0,
+                key=keys[-1],
+            )
+        self.layers.append(final_layer)
+
+    def __call__(self, x):
+        for layer in self.layers:
+            x = layer(x)
+            jax.debug.print("Layer {x}", x=layer)
+        return x
+
+
+###############################################################################
+def is_modulated_sine(x):
+    return isinstance(x, ModulatedSineLayer)
+
+
+def get_shifts(model):
+    leaves = jt.leaves(model, is_leaf=is_modulated_sine)
+    return [x.shift for x in leaves if is_modulated_sine(x)]
+
+
+class LatentModulatedSiren(eqx.Module):
+    layers: List
+    omega_0: float
+    latent_vector: jax.Array
+    shift_mapping: eqx.Module
+    total_shifts: int
+
+    def __init__(
+        self,
+        in_features: int,
+        hidden_features: int,
+        hidden_layers: int,
+        out_features: int,
+        latent_dim: int,
+        outermost_linear: bool = False,
+        omega_0: float = 30.0,
+        *,
+        key: jr.PRNGKey,
+    ):
+        keys = jr.split(key, hidden_layers + 3)  # + 1 for the shift mapping
+        self.latent_vector = jnp.zeros((latent_dim,))
+
+        self.omega_0 = omega_0
+
+        self.total_shifts = hidden_layers + 1
+        if not outermost_linear:
+            self.total_shifts += 1
+
+        self.shift_mapping = eqx.nn.MLP(
+            in_size=latent_dim,
+            out_size=hidden_features * self.total_shifts,
+            width_size=hidden_features,
+            depth=1,
+            key=keys[0],
+            activation=lambda x: x,
+        )
+
+        self.layers = []
+        # First layer
+        input_layer = ModulatedSineLayer(
+            in_features,
+            hidden_features,
+            is_first=True,
+            omega_0=omega_0,
+            key=keys[1],
+        )
+
+        self.layers.append(input_layer)
+
+        # Hidden layers
+        for i in range(hidden_layers):
+            self.layers.append(
+                ModulatedSineLayer(
+                    hidden_features,
+                    hidden_features,
+                    is_first=False,
+                    omega_0=omega_0,
+                    key=keys[i + 2],
+                )
+            )
+
+        # Final layer
+        if outermost_linear:
+            final_layer = eqx.nn.Linear(
+                hidden_features, out_features, key=keys[-1]
+            )
+            self.layers.append(final_layer)
+        else:
+            final_layer = ModulatedSineLayer(
+                hidden_features,
+                out_features,
+                is_first=False,
+                omega_0=omega_0,
+                key=keys[-1],
+            )
+            self.layers.append(final_layer)
+            self.shift_mapping_weights.append(
+                jnp.zeros((out_features, latent_dim))
+            )
+            self.shift_mapping_biases.append(jnp.zeros(out_features))
+
+    def compute_shift_modulation(self, latent_vector):
+        all_shifts = self.shift_mapping(latent_vector)
+        shifts = jnp.split(all_shifts, self.total_shifts)
+        return list(shifts)
+
+    def __call__(self, x):
+        # Compute shifts from latent vector
+        shifts = self.compute_shift_modulation(self.latent_vector)
+
+        # Update shifts in ModulatedSineLayers
+        model = eqx.tree_at(get_shifts, self, shifts)
+
+        # Forward pass
+        for layer in model.layers:
+            x = layer(x)
         return x
 
 
@@ -309,19 +514,51 @@ def get_siren_model(
     out_features: int,
     outermost_linear: bool,
     omega_0: float,
+    type: Literal["standard", "modulated", "latent_modulated"],
+    latent_dim: int = 0,
     *,
-    key: jr.PRNGKey
+    key: jr.PRNGKey,
 ):
-    # Split the key
-    model = Siren(
-        in_features=in_features,
-        hidden_features=hidden_features,
-        hidden_layers=hidden_layers,
-        out_features=out_features,
-        outermost_linear=outermost_linear,
-        omega_0=omega_0,
-        key=key,
-    )
+
+    if type == "standard":
+        model = Siren(
+            in_features=in_features,
+            hidden_features=hidden_features,
+            hidden_layers=hidden_layers,
+            out_features=out_features,
+            outermost_linear=outermost_linear,
+            omega_0=omega_0,
+            key=key,
+        )
+    elif type == "modulated":
+        model = ModulatedSiren(
+            in_features=in_features,
+            hidden_features=hidden_features,
+            hidden_layers=hidden_layers,
+            out_features=out_features,
+            outermost_linear=outermost_linear,
+            omega_0=omega_0,
+            key=key,
+        )
+
+    elif type == "latent_modulated":
+        if latent_dim == 0:
+            raise ValueError(
+                "Latent dimension must be greater than 0 for latent modulated Siren."
+            )
+
+        model = LatentModulatedSiren(
+            in_features=in_features,
+            hidden_features=hidden_features,
+            hidden_layers=hidden_layers,
+            out_features=out_features,
+            latent_dim=latent_dim,
+            outermost_linear=outermost_linear,
+            omega_0=omega_0,
+            key=key,
+        )
+    else:
+        raise ValueError(f"Unknown Siren type: {type}")
 
     # NOTE: This will return the initialized model
     return init_siren(model, key=key)
@@ -338,7 +575,7 @@ def get_siren_residual_model(
     concatenate_context=False,
     embedding_dim=None,
     *,
-    key: jr.PRNGKey
+    key: jr.PRNGKey,
 ):
 
     # Split the key

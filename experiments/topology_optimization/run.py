@@ -45,6 +45,7 @@ def main(cfg: DictConfig) -> None:
         (loss, rho), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
             params
         )
+
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)
 
@@ -57,11 +58,13 @@ def main(cfg: DictConfig) -> None:
 
     ####################################################################
 
-    task_filter, meta_filter = mtp.learners.get_filters("vanilla", model)
+    # Only learn the latent vector
+    task_filter, meta_filter = mtp.learners.get_filters("latent", model)
+
     params, static = eqx.partition(model, task_filter)
 
     # opt = optax.adam(1e-4)
-    opt = optax.adam(1e-4)
+    opt = optax.adam(1e-2)
 
     opt_state = opt.init(params)
 
@@ -83,6 +86,8 @@ def main(cfg: DictConfig) -> None:
         f"Final loss: {losses[-1]:.3f}.\n"
         "Creating animation."
     )
+
+    print("Final latents:", params.latent_vector)
 
     ####################################################################
     # Create animation

@@ -12,6 +12,17 @@ top_opt:
   penalty: 3.0
   r_min: 2
 
+# base_model:
+#   _target_: metatopia.models.get_siren_model
+#   in_features: 2
+#   out_features: 1
+#   hidden_features: 256
+#   hidden_layers: 6
+#   outermost_linear: True
+#   omega_0: 60.0
+#   key:
+#     _target_: jax.random.PRNGKey
+#     seed: 429
 base_model:
   _target_: metatopia.models.get_siren_model
   in_features: 2
@@ -20,6 +31,8 @@ base_model:
   hidden_layers: 6
   outermost_linear: True
   omega_0: 60.0
+  type: latent_modulated
+  latent_dim: 64
   key:
     _target_: jax.random.PRNGKey
     seed: 429
@@ -31,7 +44,7 @@ problem:
   target_vf: 0.3
 
 meta_learner:
-  _target_: metatopia.learners.Reptile
+  _target_: metatopia.learners.MAML
   _partial_: True
   meta_opt:
     _target_: optax.adam
@@ -40,8 +53,10 @@ meta_learner:
   task_opt:
     _target_: optax.adam
     learning_rate: 1e-4
+    eps_root: 1e-8
+  # first_order: True
 
-filters: vanilla
+filters: latent
 
 meta_train:
   meta_steps: 30

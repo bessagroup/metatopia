@@ -166,13 +166,15 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 length=task_steps,
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
-
+            # TODO: Have to comment the following lines later for efficiency
+            # ...
             final_loss, final_metrics = self.task_loss_fn(
                 task_params, task_static, sample
             )
 
             losses = tree_extend(losses, final_loss)
             metrics = tree_extend(metrics, final_metrics)
+            # ...
 
             return task_params, task_static, losses, metrics
 

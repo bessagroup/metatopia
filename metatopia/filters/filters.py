@@ -17,10 +17,10 @@ def get_hoyer_filter():
 
 def get_cone_filter(
     domain_shape,
-    r_min: float,
+    filter_radius: float,
 ):
     def _cone_filter(design, sample):
-        return cone_filter(design, domain_shape, r_min)
+        return cone_filter(design, domain_shape, filter_radius)
 
     return _cone_filter
 
@@ -174,3 +174,33 @@ def xu_volume_preserving_filter(
     )
 
     return transform_design(design, sol.value)
+
+# [NOTE] Could have a better name 
+def _threshold_design(rho: jax.Array, target_vf: float) -> jax.Array:
+    k = jnp.floor(np.size(rho) * target_vf).astype(int)
+
+    rho_f = rho.flatten()
+    _, indices = jax.lax.top_k(rho_f, k)
+    rho_t = jnp.zeros_like(rho_f)
+    rho_t = rho_t.at[indices].set(1.0)
+    rho_t = rho_t.reshape(rho.shape)
+    return rho_t
+
+
+def threshold_design(rho, problem):
+    def _threshold_fn_host(rho, target_vf):
+        rho = _threshold_design(rho, target_vf)
+
+        return rho.astype(rho.dtype)
+
+    result_shape_dtypes = jax.ShapeDtypeStruct(
+        jnp.broadcast_shapes(rho.shape), rho.dtype
+    )
+
+    return jax.pure_callback(
+        _threshold_fn_host,
+        result_shape_dtypes,
+        rho,
+        problem["target_vf"],
+        vectorized=False,
+    )

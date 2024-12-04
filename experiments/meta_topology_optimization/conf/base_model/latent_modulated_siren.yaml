@@ -1,0 +1,13 @@
+base_model:
+  _target_: metatopia.models.get_siren_model
+  in_features: 3
+  out_features: 1
+  hidden_features: 256
+  hidden_layers: 6
+  outermost_linear: True
+  omega_0: 60.0
+  type: latent_modulated
+  latent_dim: 64
+  key:
+    _target_: jax.random.PRNGKey
+    seed: 429

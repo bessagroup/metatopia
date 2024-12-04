@@ -10,7 +10,7 @@ top_opt:
   poisson: 0.3
   young_min: 1e-9
   penalty: 3.0
-  r_min: 2
+  filter_radius: 2
 
 # base_model:
 #   _target_: metatopia.models.get_siren_model
@@ -51,16 +51,16 @@ meta_learner:
     learning_rate: 1e-4
 
   task_opt:
-    _target_: optax.adam
-    learning_rate: 1e-4
-    eps_root: 1e-8
+    _target_: optax.sgd
+    learning_rate: 1e-2
+    # eps_root: 1e-8
   # first_order: True
 
 filters: latent
 
 meta_train:
   meta_steps: 30
-  task_steps: 10
+  task_steps: 2
   log_every_n: 1
 
 meta_test:

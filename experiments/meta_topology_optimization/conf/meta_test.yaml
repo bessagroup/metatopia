@@ -1,24 +1,37 @@
 # @package _global_
 defaults:
-- dataset: default
 - top_opt: default
 - _self_
 
-load_checkpoint: experiments/meta_topology_optimization/saved_runs/CAVIA/21-11_11-40
-init_checkpoint: experiments/meta_topology_optimization/saved_runs/CAVIA/21-11_11-40
-generate_inits: False # if True, generates initializations at meta-test time based on load_checkpoint's config, otherwise loads the pretrained weights
 
-read_results: True # if True, read saved results instead of running meta-testing
-plot_gallery: False # if True, plot the gallery of random results
-plot_results: True
+model_path: runs/04-12_11-48
 
 dataset:
-  meta_test_seed: 42
+  _target_: metatopia.dataset.get_iterator_fn
+  path: experiments/meta_topology_optimization/data/default/test
+  seed: 2
 
-meta_test_steps: 200
-meta_test_steps_min: 10
-meta_test_size: 3
-meta_test_batch_size: 3
+meta_test:
+  steps: 5
+  min_steps: 10
+  batch_size: 4
+  sample_size: 10
+  tol: 1e-5
 
-convergence_tol: 1e-5
-n_inits: 1
+# init_checkpoint: experiments/meta_topology_optimization/saved_runs/CAVIA/21-11_11-40
+# generate_inits: False # if True, generates initializations at meta-test time based on load_checkpoint's config, otherwise loads the pretrained weights
+
+# read_results: True # if True, read saved results instead of running meta-testing
+# plot_gallery: False # if True, plot the gallery of random results
+# plot_results: True
+
+# dataset:
+#   meta_test_seed: 42
+
+# meta_test_steps: 200
+# meta_test_steps_min: 10
+# meta_test_size: 3
+# meta_test_batch_size: 3
+
+# convergence_tol: 1e-5
+# n_inits: 1

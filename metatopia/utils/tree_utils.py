@@ -9,7 +9,7 @@ from jaxtyping import PyTree
 # Copied from jax_opt
 
 
-def tree_extend(base: PyTree, extension: PyTree, axis: int = 0) -> PyTree:
+def tree_extend(base: PyTree, extension: PyTree, axis: int = 0, expand_dims=True) -> PyTree:
     """Append values to each array in a PyTree along specified axis.
 
     Parameters
@@ -33,11 +33,17 @@ def tree_extend(base: PyTree, extension: PyTree, axis: int = 0) -> PyTree:
     Commonly used to combine sequential outputs (e.g., from scan) with a
     final value, but generalizes to any PyTree append operation.
     """
+    if expand_dims:
+        def _tree_extend(base, extension):
+            return jnp.concatenate(
+                [base, jnp.expand_dims(extension, axis)], axis=axis
+            )
+    else:
+        def _tree_extend(base, extension):
+            return jnp.concatenate(
+                [base, extension], axis=axis
+            )
 
-    def _tree_extend(base, extension):
-        return jnp.concatenate(
-            [base, jnp.expand_dims(extension, axis)], axis=axis
-        )
 
     return jt.map(_tree_extend, base, extension)
 

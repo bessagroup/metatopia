@@ -1,55 +1,46 @@
 # @package _global_
 
 defaults:
-- hydra: default
-- dataset: default
-- top_opt: default
-- base_model: residual_siren_conditioned
-- meta_learner: cavia_maml
 - _self_
-
-# Seed for random number generators
-seed: 0
-strain_energy_input: True
-
-load_train_checkpoint: 
+- hydra: default
+- top_opt: default
 
 base_model:
-  hyperparameters:
-    omega_0: 60.0
+  _target_: metatopia.models.get_siren_model
+  in_features: 3
+  out_features: 1
+  hidden_features: 256
+  hidden_layers: 6
+  outermost_linear: True
+  omega_0: 60.0
+  type: latent_modulated
+  latent_dim: 64
+  key:
+    _target_: jax.random.PRNGKey
+    seed: 429
+
+resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  inner_steps: 10
-  outer_steps: 2
-  inner_lr: 1e-3
-  outer_lr: 1e-6
-  batch_size: 1
+  _target_: metatopia.learners.MAML
+  _partial_: True
+  meta_opt:
+    _target_: optax.adam
+    learning_rate: 1e-4
+
+  task_opt:
+    _target_: optax.sgd
+    learning_rate: 1e-2
+  
+filter_name: latent # Used to split the model
 
 dataset:
-  meta_test_seed: 0
-
-# meta_test_steps: ${meta_learner.inner_steps}
-meta_test_steps: 10
-meta_test_steps_min: ${meta_learner.inner_steps}
-meta_test_size:  3 # if None, use all files in the test dataset
-meta_test_batch_size: 3
-
-read_results: False
-plot_gallery: False
-plot_results: True
-generate_inits: True
-
-# Used for early stopping
-convergence_tol: 1e-5
-n_inits: 1
-
-# Hacky workaround to avoid loading the checkpoint when meta-testing
-# directly after meta-training
-load_checkpoint: 
-
-hydra:
-  sweeper:
-    params:
-      base_model.hyperparameters.omega_0: 30.0, 60.0, 90.0
-      meta_learner.inner_lr: 1e-4, 1e-5
-      meta_learner.outer_lr: 1e-5, 1e-6
+  _target_: metatopia.dataset.get_iterator_fn
+  path: experiments/meta_topology_optimization/data/default/train
+  seed: 1
+  
+meta_train:
+  meta_steps: 5
+  task_steps: 2
+  log_every_n: 1
+  batch_size: 3

@@ -1,11 +1,13 @@
-name: residual_siren
-hyperparameters:
-  in_features: 3
+base_model:
+  _target_: metatopia.models.get_residual_siren_model
+    in_features: 3
   hidden_features: 256
   out_features: 1
-  omega_0: ??
+  omega_0: 60.0
   num_resnet_blocks: 2
   num_layers_per_block: 2
   outermost_linear: true
-  concatenate_context: true
-  embedding_dim: 3
+  
+  key:
+    _target_: jax.random.PRNGKey
+    seed: 429

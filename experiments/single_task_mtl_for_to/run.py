@@ -159,6 +159,8 @@ def main(cfg: DictConfig) -> None:
         )
     )
 
+    print("Final latent vector:", adapted_params_mtl.latent_vector)
+
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")

@@ -1,26 +1,20 @@
 from .context_mlp import ContextMLP
-from .parameterisation import get_design_parameterisation
 from .siren import (
+    get_residual_siren_model,
     get_siren_model,
-    get_siren_residual_model,
-    Siren,
-    SirenResidual,
-    ModulatedSiren,
     LatentModulatedSiren,
+    ModulatedSiren,
+    ResidualSiren,
+    Siren,
 )
-from .utils import get_model_by_name
 
 
 __all__ = [
     "get_siren_model",
-    "get_siren_residual_model",
-    "get_hypernet_model",
-    "get_design_parameterisation",
+    "get_residual_siren_model",
     "ContextMLP",
-    "get_wire_model",
     "Siren",
-    "SirenResidual",
-    "HyperMLP",
-    "get_model_by_name",
+    "ResidualSiren",
     "ModulatedSiren",
+    "LatentModulatedSiren",
 ]

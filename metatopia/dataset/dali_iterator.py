@@ -1,18 +1,15 @@
 from pathlib import Path
-from typing import Tuple, Callable
+from typing import Callable, Tuple
 
-from jaxtyping import Array, Num
+from jaxtyping import Array, Float, Int, Num
 from nvidia.dali import fn
 from nvidia.dali.plugin.jax import data_iterator
 
 
-DataBatch = Tuple[Num[Array, "batch ..."]]
-
-
-def get_iterator_fn(data_dir: Path, seed: int):
+def get_iterator_fn(path: Path, seed: int):
     # Common keyword arguments for all readers
     common_kwd = {
-        "file_root": data_dir,
+        "file_root": path,
         "seed": seed,
         "random_shuffle": True,
     }
@@ -29,7 +26,7 @@ def get_iterator_fn(data_dir: Path, seed: int):
         reader_name="forces",
         auto_reset=False,
     )
-    def iterator_fn() -> DataBatch:
+    def iterator_fn():
 
         forces = fn.readers.numpy(
             file_filter="*forces.npy", name="forces", **common_kwd

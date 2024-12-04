@@ -76,11 +76,6 @@ class Siren(eqx.Module):
     layers: List
     omega_0: float
 
-    # Context
-    concatenate_context: bool
-    embedding_dim: int
-    context_params: jax.Array
-
     def __init__(
         self,
         in_features: int,
@@ -89,30 +84,15 @@ class Siren(eqx.Module):
         out_features: int,
         outermost_linear: bool = False,
         omega_0: float = 30.0,
-        concatenate_context: bool = False,
-        embedding_dim: int | None = None,
         *,
         key: jr.PRNGKey,
     ):
 
         self.omega_0 = omega_0
 
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
 
         # First layer
         keys = jr.split(key, hidden_layers + 2)
-
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        if embedding_dim is not None:
-            self.context_params = jnp.zeros(shape=(embedding_dim,))
-        else:
-            self.context_params = None
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
 
         self.layers = []
 
@@ -154,19 +134,13 @@ class Siren(eqx.Module):
         self.layers.append(final_layer)
 
     def __call__(self, x):
-        if self.concatenate_context and self.embedding_dim is not None:
-            x = jnp.concatenate(
-                (x, jnp.resize(self.context_params, (self.embedding_dim,))),
-                axis=-1,
-            )
-
         for layer in self.layers[:-1]:
             x = layer(x)  # Note: Activations are already included
         return self.layers[-1](x)
 
 
 ########################################################################
-class SirenResidual(eqx.Module):
+class ResidualSiren(eqx.Module):
     """
     Siren with residual connections.
     """
@@ -175,11 +149,6 @@ class SirenResidual(eqx.Module):
     first_layer: SineLayer
     resnet_blocks: List[List[SineLayer]]
     output_layer: eqx.Module
-
-    # Context
-    concatenate_context: bool
-    embedding_dim: int
-    context_params: jax.Array
 
     def __init__(
         self,
@@ -190,8 +159,6 @@ class SirenResidual(eqx.Module):
         num_resnet_blocks: int = 2,
         num_layers_per_block: int = 2,
         omega_0: float = 30.0,
-        concatenate_context: bool = False,
-        embedding_dim: int | None = None,
         *,
         key: jr.PRNGKey,
     ):
@@ -202,17 +169,6 @@ class SirenResidual(eqx.Module):
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
         keys = jr.split(key, num_layers)
-
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        if embedding_dim is not None:
-            self.context_params = jnp.zeros(shape=(embedding_dim,))
-        else:
-            self.context_params = None
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
 
         # First layer
         self.first_layer = SineLayer(
@@ -564,7 +520,7 @@ def get_siren_model(
     return init_siren(model, key=key)
 
 
-def get_siren_residual_model(
+def get_residual_siren_model(
     in_features: int,
     hidden_features: int,
     out_features: int,
@@ -579,7 +535,7 @@ def get_siren_residual_model(
 ):
 
     # Split the key
-    model = SirenResidual(
+    model = ResidualSiren(
         in_features=in_features,
         hidden_features=hidden_features,
         out_features=out_features,

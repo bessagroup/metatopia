@@ -1,6 +1,6 @@
 run:
-  dir: runs/${now:%d-%m_%H-%M}
+  dir: runs/${experiment_name}/${now:%d-%m_%H-%M}
   
 sweep:
-  dir: multiruns/${now:%d-%m_%H-%M}
+  dir: multiruns/${experiment_name}/${now:%d-%m_%H-%M}
   subdir: ${hydra.job.num}

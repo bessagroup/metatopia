@@ -7,6 +7,7 @@ defaults:
 
 base_model:
   _target_: metatopia.models.get_siren_model
+  _partial_: True
   in_features: 3
   out_features: 1
   hidden_features: 256
@@ -15,9 +16,10 @@ base_model:
   omega_0: 60.0
   type: latent_modulated
   latent_dim: 64
-  key:
-    _target_: jax.random.PRNGKey
-    seed: 429
+
+model_key: 
+  _target_: jax.random.PRNGKey
+  seed: 0
 
 resume_from_checkpoint: # Provide a path here
 
@@ -44,3 +46,6 @@ meta_train:
   task_steps: 2
   log_every_n: 1
   batch_size: 3
+
+# Specifies the save folder
+experiment_name: modulated_siren

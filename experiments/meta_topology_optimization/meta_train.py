@@ -86,7 +86,9 @@ def main(cfg: DictConfig) -> None:
     solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
 
     # Reparameterization setup
-    base_model = instantiate(cfg.base_model)
+    base_model_partial = instantiate(cfg.base_model)
+    model_key = instantiate(cfg.model_key)
+    base_model = base_model_partial(key=model_key)
 
     # (Optional) Load a training checkpoint
     if cfg.resume_from_checkpoint:

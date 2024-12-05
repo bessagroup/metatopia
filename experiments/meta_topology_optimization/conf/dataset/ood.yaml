@@ -1,11 +1,10 @@
 name: ood
 
 meta_train:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/train
+
+  path: data/default/train
   seed: 1
 
 meta_test:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/ood
+  path: data/default/ood
   seed: 2

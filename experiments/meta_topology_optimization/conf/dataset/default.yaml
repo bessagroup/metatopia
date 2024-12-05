@@ -1,11 +1,8 @@
 name: default
-
 meta_train:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/train
-  seed: 1
+  path: data/default/train
+  seed: 2
 
 meta_test:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/test
+  path: data/default/test
   seed: 2

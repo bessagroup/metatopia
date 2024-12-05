@@ -1,6 +1,6 @@
 import functools as ft
-import os
 import time
+from pathlib import Path
 
 import equinox as eqx
 import hydra
@@ -9,6 +9,7 @@ import metatopia as mtp
 from common import get_design_parameterisation, get_loss_fn
 from hydra.utils import instantiate
 from jaxtyping import Array, Float
+from metatopia.dataset import get_iterator_fn
 from metatopia.learners import AbstractMetaLearner, get_filters, meta_learn
 from metatopia.utils import (
     get_grid_coords,
@@ -132,7 +133,12 @@ def main(cfg: DictConfig) -> None:
 
     t0 = time.time()
 
-    meta_train_iterator_fn = instantiate(cfg.dataset.meta_train)
+    current_file = Path(__file__).resolve()
+
+    meta_train_iterator_fn = get_iterator_fn(
+        path=current_file.parent / cfg.dataset.meta_train.path,
+        seed=cfg.dataset.meta_train.seed,
+    )
 
     meta_learner, meta_learned_model, metrics, meta_losses = run_meta_training(
         meta_learner,

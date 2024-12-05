@@ -20,7 +20,7 @@ from common import (
     load_learned_model,
 )
 from hydra.utils import instantiate
-from metatopia.dataset import get_next
+from metatopia.dataset import get_iterator_fn, get_next
 from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
@@ -94,7 +94,6 @@ def run_meta_testing(
         )
 
         # Only accumulate the most important results
-
         if aggregated_results is None:
             aggregated_results = summary_results
         else:
@@ -173,7 +172,12 @@ def main(cfg_test: DictConfig) -> None:
     mtp.logger.info("Loading the learned model.")
     learned_model = load_learned_model(base_model, cfg_test.model_path)
 
-    meta_test_iterator_fn = instantiate(cfg_test.dataset.meta_test)
+    current_file = Path(__file__).resolve()
+
+    meta_test_iterator_fn = get_iterator_fn(
+        path=current_file.parent / cfg_test.dataset.meta_train.path,
+        seed=cfg_test.dataset.meta_test.seed,
+    )
 
     mtp.logger.info("Testing the learned model.")
 

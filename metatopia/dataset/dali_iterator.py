@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 from typing import Callable, Tuple
 
 from jaxtyping import Array, Float, Int, Num
@@ -7,11 +8,11 @@ from nvidia.dali.plugin.jax import data_iterator
 
 
 def get_iterator_fn(path: Path, seed: int):
-    # Convert path to absolute path and resolve any symlinks
-    path = Path(path)
-    abs_path = path.absolute().resolve()
+    # Convert input path to absolute path relative to cwd
+
+    
     common_kwd = {
-        "file_root": str(abs_path),
+        "file_root": path,
         "seed": seed,
         "random_shuffle": True,
     }

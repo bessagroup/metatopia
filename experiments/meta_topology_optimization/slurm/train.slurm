@@ -13,6 +13,12 @@
 #SBATCH --nodes=1
 #SBATCH --nodelist=gnode03
 
+# Output file
+#SBATCH --output=logs/slurm-%j.out
+
+# Create logs directory if it doesn't exist
+mkdir -p logs
+
 # Activate the conda environment
 conda activate jax
 

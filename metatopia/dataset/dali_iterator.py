@@ -7,9 +7,11 @@ from nvidia.dali.plugin.jax import data_iterator
 
 
 def get_iterator_fn(path: Path, seed: int):
-    # Common keyword arguments for all readers
+    # Convert path to absolute path and resolve any symlinks
+    path = Path(path)
+    abs_path = path.absolute().resolve()
     common_kwd = {
-        "file_root": path,
+        "file_root": str(abs_path),
         "seed": seed,
         "random_shuffle": True,
     }

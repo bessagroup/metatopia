@@ -1,8 +1,0 @@
-name: siren
-hyperparameters:
-  in_features: 2
-  hidden_features: 256
-  hidden_layers: 4
-  out_features: 1
-  omega_0: 60.0
-  outermost_linear: true

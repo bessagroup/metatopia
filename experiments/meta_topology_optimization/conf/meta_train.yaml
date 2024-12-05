@@ -4,18 +4,8 @@ defaults:
 - _self_
 - hydra: default
 - top_opt: default
-
-base_model:
-  _target_: metatopia.models.get_siren_model
-  _partial_: True
-  in_features: 3
-  out_features: 1
-  hidden_features: 256
-  hidden_layers: 6
-  outermost_linear: True
-  omega_0: 60.0
-  type: latent_modulated
-  latent_dim: 64
+- base_model: latent_modulated_siren
+- dataset: default
 
 model_key: 
   _target_: jax.random.PRNGKey
@@ -28,24 +18,19 @@ meta_learner:
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-4
+    learning_rate: 1e-6
 
   task_opt:
     _target_: optax.sgd
     learning_rate: 1e-2
   
 filter_name: latent # Used to split the model
-
-dataset:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/train
-  seed: 1
-  
+ 
 meta_train:
-  meta_steps: 5
+  meta_steps: 10
   task_steps: 2
   log_every_n: 1
-  batch_size: 3
+  batch_size: 5
 
 # Specifies the save folder
-experiment_name: modulated_siren
+experiment_name: functa

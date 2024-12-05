@@ -132,7 +132,7 @@ def main(cfg: DictConfig) -> None:
 
     t0 = time.time()
 
-    meta_train_iterator_fn = instantiate(cfg.dataset)
+    meta_train_iterator_fn = instantiate(cfg.dataset.meta_train)
 
     meta_learner, meta_learned_model, metrics, meta_losses = run_meta_training(
         meta_learner,

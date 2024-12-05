@@ -1,6 +1,7 @@
 import time
 from functools import partial
 from os.path import join
+from pathlib import Path
 
 import equinox as eqx
 import hydra
@@ -172,7 +173,7 @@ def main(cfg_test: DictConfig) -> None:
     mtp.logger.info("Loading the learned model.")
     learned_model = load_learned_model(base_model, cfg_test.model_path)
 
-    meta_test_iterator_fn = instantiate(cfg_test.dataset)
+    meta_test_iterator_fn = instantiate(cfg_test.dataset.meta_test)
 
     mtp.logger.info("Testing the learned model.")
 
@@ -191,10 +192,26 @@ def main(cfg_test: DictConfig) -> None:
     elapsed = t1 - t0
     mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
-    # Optionally test the base model
-    n_inits = cfg_test.n_inits
+    # Save the results to csv
 
-    if cfg_test.test_base_model:
+    def save_results(df, save_path, filename):
+        results_path = (
+            Path(save_path)
+            / cfg_test.dataset.name
+            / "results"
+            / f"{cfg_test.meta_test.steps}_steps"
+        )
+        results_path.mkdir(parents=True, exist_ok=True)
+
+        df.to_csv(
+            results_path / filename,
+            index=False,
+        )
+        mtp.logger.info(f"Results saved to {results_path}.")
+
+    save_results(mtl_results, cfg_test.model_path, "meta_test.csv")
+
+    if cfg_test.std_model.test:
         # Load the training config for standard NRTO
         cfg_std = OmegaConf.load(
             join(cfg_test.std_model.path, ".hydra/config.yaml")
@@ -203,9 +220,9 @@ def main(cfg_test: DictConfig) -> None:
         std_model_partial = instantiate(cfg_std.base_model)
 
         # Generate random keys for multiple initializations
+        n_inits = cfg_test.std_model.n_inits
         keys = jr.split(model_key_std, n_inits)
-        model_keys = [jr.PRNGKey(i) for i in keys]
-        base_models = [std_model_partial(key=key) for key in model_keys]
+        base_models = [std_model_partial(key=key) for key in keys]
 
         for i, base_model in enumerate(base_models):
             mtp.logger.info(f"Testing base model {i + 1}/{n_inits}.")
@@ -230,9 +247,11 @@ def main(cfg_test: DictConfig) -> None:
             elapsed = t1 - t0
             mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
-        # TODO: Save the results as csv files in their respective directories
-         
-
+            save_results(
+                std_results,
+                cfg_test.std_model.path,
+                f"std_test_{i}.csv",
+            )
 
 
 if __name__ == "__main__":

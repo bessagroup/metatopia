@@ -14,7 +14,7 @@ import metatopia.utils as mtpu
 import numpy as np
 import optax
 from hydra.utils import instantiate
-from metatopia.models import get_design_parameterisation
+from metatopia.filters import get_cone_filter, get_hoyer_filter
 from omegaconf import DictConfig
 
 
@@ -30,13 +30,27 @@ def main(cfg: DictConfig) -> None:
 
     # Reparameterization model
     model = instantiate(cfg.model)
-    design_parameterisation = get_design_parameterisation(cfg)
 
-    # Data sampl
+    # Data sample
     sample = instantiate(cfg.problem)
+
+    density_filter = get_cone_filter(
+        domain_shape, filter_radius=cfg.top_opt.filter_radius
+    )
+    hoyer_filter = get_hoyer_filter()
+
+    def design_parameterisation(input, sample, params, static):
+        model = eqx.combine(params, static)
+        rho = jax.vmap(model)(input)
+        rho *= 10.0  # Boost the signal prior to filtering
+        rho = density_filter(rho, sample)  # Volume preserving
+        rho = hoyer_filter(rho, sample)  # Enforce volume
+
+        return rho.reshape(domain_shape)
 
     def loss_fn(params):
         rho = design_parameterisation(coords, sample, params, static)
+
         compliance = solver(rho, sample) / sample["reference_compliance"]
         loss = compliance
         return loss, rho
@@ -60,11 +74,13 @@ def main(cfg: DictConfig) -> None:
 
     # Only learn the latent vector
     task_filter, meta_filter = mtp.learners.get_filters("latent", model)
+    # task_filter, meta_filter = mtp.learners.get_filters("vanilla", model)
 
     params, static = eqx.partition(model, task_filter)
 
     # opt = optax.adam(1e-4)
-    opt = optax.adam(1e-2)
+    # opt = optax.sgd(1e-2)
+    opt = optax.adam(1.0)
 
     opt_state = opt.init(params)
 

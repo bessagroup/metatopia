@@ -1,24 +1,20 @@
 # @package _global_
 defaults:
 - top_opt: default
+- dataset: default
 - _self_
 
 
-model_path: runs/04-12_16-44
-
-dataset:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: experiments/meta_topology_optimization/data/default/test
-  seed: 2
+model_path: runs/functa/05-12_11-44
 
 meta_test:
   steps: 1
   min_steps: 1
   batch_size: 5
-  sample_size: 11
+  sample_size:
   tol: 1e-5
 
 std_model:
   test: True
-  path: runs/04-12_16-44
+  path: runs/functa/05-12_11-44
   n_inits: 2

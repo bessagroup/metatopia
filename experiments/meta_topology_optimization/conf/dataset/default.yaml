@@ -1,10 +1,11 @@
 name: default
-# Used at metatraining
-train_path: data/default/train
-validation_path: data/default/train
 
-test_path: data/default/test
+meta_train:
+  _target_: metatopia.dataset.get_iterator_fn
+  path: experiments/meta_topology_optimization/data/default/train
+  seed: 1
 
-# Random seeds used to shuffle the datasets
-meta_train_seed: 1
-meta_test_seed: 2
+meta_test:
+  _target_: metatopia.dataset.get_iterator_fn
+  path: experiments/meta_topology_optimization/data/default/test
+  seed: 2

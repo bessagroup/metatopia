@@ -9,21 +9,23 @@ top_opt:
   poisson: 0.3
   young_min: 1e-9
   penalty: 3.0
-  r_min: 2
+  filter_radius: 2
 
 model:
   _target_: metatopia.models.get_siren_model
   in_features: 2
   out_features: 1
   hidden_features: 256
-  hidden_layers: 6
+  hidden_layers: 4
   outermost_linear: True
-  omega_0: 60.0
+  omega_0: 5.0
   type: latent_modulated
-  latent_dim: 64
+  latent_dim: 1024
+  modulate_scale: True
+  modulate_shift: True
   key:
     _target_: jax.random.PRNGKey
-    seed: 429
+    seed: 420
 
 
 problem:

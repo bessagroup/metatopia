@@ -40,36 +40,6 @@ class SineLayer(eqx.Module):
 
 
 ###############################################################################
-class ModulatedSineLayer(eqx.Module):
-    """
-    Sine layer with a trainable shift parameter.
-    """
-
-    linear: eqx.nn.Linear
-    shift: jax.Array
-    omega_0: float
-    is_first: bool
-
-    def __init__(
-        self,
-        in_features: int,
-        out_features: int,
-        is_first: bool,
-        omega_0: float,
-        *,
-        key: jr.PRNGKey,
-    ):
-        self.omega_0 = omega_0
-        self.is_first = is_first
-        self.linear = eqx.nn.Linear(in_features, out_features, key=key)
-        self.shift = jnp.zeros((out_features,))
-
-    def __call__(self, x):
-        x = self.linear(x)
-        return jnp.sin(self.omega_0 * (x + self.shift))
-
-
-###############################################################################
 # Siren definition
 ###############################################################################
 class Siren(eqx.Module):
@@ -89,7 +59,6 @@ class Siren(eqx.Module):
     ):
 
         self.omega_0 = omega_0
-
 
         # First layer
         keys = jr.split(key, hidden_layers + 2)
@@ -234,10 +203,65 @@ class ResidualSiren(eqx.Module):
 ###############################################################################
 # Functa
 ###############################################################################
+###############################################################################
+class FiLM(eqx.Module):
+    """
+    Feature-wise linear modulation from Perez et al. (2018).
+    """
+
+    scale: jax.Array | float
+    shift: jax.Array | float
+
+    def __call__(self, x):
+        return x * self.scale + self.shift
+
+
+class ModulatedSineLayer(eqx.Module):
+    """
+    Sine layer with FiLM modulations, as introduced in Pi-GAN
+    """
+
+    linear: eqx.nn.Linear
+    film: FiLM
+    omega_0: float
+    is_first: bool
+    modulate_scale: bool = True
+    modulate_shift: bool = True
+
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        is_first: bool,
+        omega_0: float,
+        modulate_scale: bool = True,
+        modulate_shift: bool = True,
+        *,
+        key: jr.PRNGKey,
+    ):
+        self.omega_0 = omega_0
+        self.modulate_scale = modulate_scale
+        self.modulate_shift = modulate_shift
+        self.is_first = is_first
+        self.linear = eqx.nn.Linear(in_features, out_features, key=key)
+
+        scale = jnp.ones((out_features,)) if modulate_scale else 1.0
+        shift = jnp.zeros((out_features,)) if modulate_shift else 0.0
+
+        self.film = FiLM(scale=scale, shift=shift)
+
+    def __call__(self, x):
+        x = self.linear(x)
+        x = self.film(x)
+        return jnp.sin(self.omega_0 * x)
+
+
 class ModulatedSiren(eqx.Module):
     layers: List
     omega_0: float
-    shifts: List[jax.Array]
+    modulate_scale: bool = True
+    modulate_shift: bool = True
+    film: FiLM
 
     def __init__(
         self,
@@ -247,6 +271,8 @@ class ModulatedSiren(eqx.Module):
         out_features: int,
         outermost_linear: bool = False,
         omega_0: float = 30.0,
+        modulate_scale: bool = True,
+        modulate_shift: bool = True,
         *,
         key: jr.PRNGKey,
     ):
@@ -261,6 +287,8 @@ class ModulatedSiren(eqx.Module):
             hidden_features,
             is_first=True,
             omega_0=omega_0,
+            modulate_scale=modulate_scale,
+            modulate_shift=modulate_shift,
             key=keys[0],
         )
         self.layers.append(input_layer)
@@ -273,6 +301,8 @@ class ModulatedSiren(eqx.Module):
                     hidden_features,
                     is_first=False,
                     omega_0=omega_0,
+                    modulate_scale=modulate_scale,
+                    modulate_shift=modulate_shift,
                     key=keys[i + 1],
                 )
             )
@@ -288,6 +318,8 @@ class ModulatedSiren(eqx.Module):
                 out_features,
                 is_first=False,
                 omega_0=omega_0,
+                modulate_scale=False,
+                modulate_shift=False,
                 key=keys[-1],
             )
         self.layers.append(final_layer)
@@ -300,21 +332,15 @@ class ModulatedSiren(eqx.Module):
 
 
 ###############################################################################
-def is_modulated_sine(x):
-    return isinstance(x, ModulatedSineLayer)
-
-
-def get_shifts(model):
-    leaves = jt.leaves(model, is_leaf=is_modulated_sine)
-    return [x.shift for x in leaves if is_modulated_sine(x)]
-
-
 class LatentModulatedSiren(eqx.Module):
     layers: List
     omega_0: float
     latent_vector: jax.Array
-    shift_mapping: eqx.Module
-    total_shifts: int
+    film_generator: eqx.Module
+    modulate_scale: bool
+    modulate_shift: bool
+    n_film_layers: int
+    n_film_params_per_layer: int
 
     def __init__(
         self,
@@ -324,22 +350,39 @@ class LatentModulatedSiren(eqx.Module):
         out_features: int,
         latent_dim: int,
         outermost_linear: bool = False,
+        modulate_scale: bool = True,
+        modulate_shift: bool = True,
         omega_0: float = 30.0,
         *,
         key: jr.PRNGKey,
     ):
-        keys = jr.split(key, hidden_layers + 3)  # + 1 for the shift mapping
+        keys = jr.split(key, 3)  # FiLM generator, Sine network
+
+        # Initialize latent vector
         self.latent_vector = jnp.zeros((latent_dim,))
 
         self.omega_0 = omega_0
 
-        self.total_shifts = hidden_layers + 1
-        if not outermost_linear:
-            self.total_shifts += 1
+        # At least one of the two should be True
+        if not (modulate_scale or modulate_shift):
+            raise ValueError(
+                "At least one of modulate_scale or modulate_shift must be True"
+            )
+        self.modulate_scale = modulate_scale
+        self.modulate_shift = modulate_shift
 
-        self.shift_mapping = eqx.nn.MLP(
+        # Calculate number of FiLM parameters
+        n_film_layers = hidden_layers + 1  # +1 for the input layer
+        n_film_params_per_layer = hidden_features * (
+            int(modulate_scale) + int(modulate_shift)
+        )
+
+        self.n_film_layers = n_film_layers
+        self.n_film_params_per_layer = n_film_params_per_layer
+
+        self.film_generator = eqx.nn.MLP(
             in_size=latent_dim,
-            out_size=hidden_features * self.total_shifts,
+            out_size=n_film_layers * n_film_params_per_layer,
             width_size=hidden_features,
             depth=1,
             key=keys[0],
@@ -347,13 +390,17 @@ class LatentModulatedSiren(eqx.Module):
         )
 
         self.layers = []
+        layer_keys = jr.split(keys[1], hidden_layers + 2)
+
         # First layer
         input_layer = ModulatedSineLayer(
             in_features,
             hidden_features,
             is_first=True,
             omega_0=omega_0,
-            key=keys[1],
+            modulate_scale=modulate_scale,
+            modulate_shift=modulate_shift,
+            key=layer_keys[0],
         )
 
         self.layers.append(input_layer)
@@ -366,14 +413,16 @@ class LatentModulatedSiren(eqx.Module):
                     hidden_features,
                     is_first=False,
                     omega_0=omega_0,
-                    key=keys[i + 2],
+                    modulate_scale=modulate_scale,
+                    modulate_shift=modulate_shift,
+                    key=layer_keys[i + 1],
                 )
             )
 
         # Final layer
         if outermost_linear:
             final_layer = eqx.nn.Linear(
-                hidden_features, out_features, key=keys[-1]
+                hidden_features, out_features, key=layer_keys[-1]
             )
             self.layers.append(final_layer)
         else:
@@ -382,25 +431,35 @@ class LatentModulatedSiren(eqx.Module):
                 out_features,
                 is_first=False,
                 omega_0=omega_0,
-                key=keys[-1],
+                modulate_scale=False,
+                modulate_shift=False,
+                key=layer_keys[-1],
             )
             self.layers.append(final_layer)
-            self.shift_mapping_weights.append(
-                jnp.zeros((out_features, latent_dim))
-            )
-            self.shift_mapping_biases.append(jnp.zeros(out_features))
 
-    def compute_shift_modulation(self, latent_vector):
-        all_shifts = self.shift_mapping(latent_vector)
-        shifts = jnp.split(all_shifts, self.total_shifts)
-        return list(shifts)
+    def compute_film_params(self):
+        all_params = self.film_generator(self.latent_vector)
+        all_params = all_params.reshape((self.n_film_layers, -1))
+
+        def make_film_params(layer_params):
+            if self.modulate_scale and self.modulate_shift:
+                scale, shift = jnp.split(layer_params, 2)
+                return FiLM(scale + 1.0, shift)
+            elif self.modulate_scale:
+                return FiLM(layer_params + 1.0, 0.0)
+            elif self.modulate_shift:
+                return FiLM(1.0, layer_params)
+
+        return [make_film_params(p) for p in all_params]
 
     def __call__(self, x):
         # Compute shifts from latent vector
-        shifts = self.compute_shift_modulation(self.latent_vector)
+        film_params = self.compute_film_params()
 
         # Update shifts in ModulatedSineLayers
-        model = eqx.tree_at(get_shifts, self, shifts)
+        model = eqx.tree_at(
+            lambda m: [l.film for l in m.layers[:-1]], self, film_params
+        )
 
         # Forward pass
         for layer in model.layers:
@@ -472,6 +531,8 @@ def get_siren_model(
     omega_0: float,
     type: Literal["standard", "modulated", "latent_modulated"],
     latent_dim: int = 0,
+    modulate_scale: bool = False,
+    modulate_shift: bool = False,
     *,
     key: jr.PRNGKey,
 ):
@@ -494,6 +555,8 @@ def get_siren_model(
             out_features=out_features,
             outermost_linear=outermost_linear,
             omega_0=omega_0,
+            modulate_scale=modulate_scale,
+            modulate_shift=modulate_shift,
             key=key,
         )
 
@@ -511,6 +574,8 @@ def get_siren_model(
             latent_dim=latent_dim,
             outermost_linear=outermost_linear,
             omega_0=omega_0,
+            modulate_scale=modulate_scale,
+            modulate_shift=modulate_shift,
             key=key,
         )
     else:

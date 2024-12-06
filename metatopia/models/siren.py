@@ -261,7 +261,6 @@ class ModulatedSiren(eqx.Module):
     omega_0: float
     modulate_scale: bool = True
     modulate_shift: bool = True
-    film: FiLM
 
     def __init__(
         self,
@@ -327,7 +326,6 @@ class ModulatedSiren(eqx.Module):
     def __call__(self, x):
         for layer in self.layers:
             x = layer(x)
-            jax.debug.print("Layer {x}", x=layer)
         return x
 
 
@@ -380,13 +378,10 @@ class LatentModulatedSiren(eqx.Module):
         self.n_film_layers = n_film_layers
         self.n_film_params_per_layer = n_film_params_per_layer
 
-        self.film_generator = eqx.nn.MLP(
-            in_size=latent_dim,
-            out_size=n_film_layers * n_film_params_per_layer,
-            width_size=hidden_features,
-            depth=1,
+        self.film_generator = eqx.nn.Linear(
+            in_features=latent_dim,
+            out_features=n_film_layers * n_film_params_per_layer,
             key=keys[0],
-            activation=lambda x: x,
         )
 
         self.layers = []
@@ -437,8 +432,8 @@ class LatentModulatedSiren(eqx.Module):
             )
             self.layers.append(final_layer)
 
-    def compute_film_params(self):
-        all_params = self.film_generator(self.latent_vector)
+    def compute_film_params(self, latent_vector):
+        all_params = self.film_generator(latent_vector)
         all_params = all_params.reshape((self.n_film_layers, -1))
 
         def make_film_params(layer_params):
@@ -454,7 +449,11 @@ class LatentModulatedSiren(eqx.Module):
 
     def __call__(self, x):
         # Compute shifts from latent vector
-        film_params = self.compute_film_params()
+        
+        film_params = self.compute_film_params(self.latent_vector)
+
+        # print(film_params)
+        # jax.debug.print("Film params {x}", x=film_params)
 
         # Update shifts in ModulatedSineLayers
         model = eqx.tree_at(

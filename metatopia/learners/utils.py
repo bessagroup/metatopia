@@ -2,10 +2,12 @@ from typing import Callable, Tuple, Literal
 
 import equinox as eqx
 import jax.tree as jt
+import jax.tree_util as jtu
 from jaxtyping import PyTree
 
 import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
+from metatopia.models import FiLM
 
 
 def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
@@ -23,7 +25,7 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filters(
-    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "latent", "shift"],
+    name: Literal["vanilla", "ANIL", "CAVIA", "finetune", "latent", "film"],
     model: eqx.Module,
 ) -> Tuple[PyTree, PyTree]:
     """
@@ -47,14 +49,18 @@ def get_filters(
 
         return task_filter, meta_filter
 
-    def _shift_filter(model):
-        task_filter = jt.map(eqx.is_array, model.shifts)
-        task_filter = eqx.tree_at(
-            lambda tree: tree.shifts, base_filter, task_filter
-        )
+    def _film_filter(model):
+        def is_film(x):
+            return isinstance(x, FiLM)
+
+        # True for all film layers
+        task_filter = jt.map(is_film, model, is_leaf=is_film)
 
         meta_filter = eqx.tree_at(
-            lambda tree: tree.shifts, learnable_filter, False
+            lambda tree: jt.map(is_film, tree),
+            learnable_filter,
+            False,
+            is_leaf=is_film,
         )
 
         return task_filter, meta_filter
@@ -63,12 +69,9 @@ def get_filters(
         return learnable_filter, learnable_filter
 
     def _ANIL_filters(model):
-
-        task_filter = jt.map(eqx.is_array, model.layers[-1])
         task_filter = eqx.tree_at(
-            lambda tree: tree.layers[-1], base_filter, task_filter
+            lambda tree: tree.layers[-1], base_filter, True
         )
-
         meta_filter = eqx.tree_at(
             lambda tree: tree.layers[-1], learnable_filter, False
         )
@@ -108,12 +111,13 @@ def get_filters(
         "CAVIA": _CAVIA_filters,
         "finetune": _finetune_filters,
         "latent": _latent_filter,
-        "shift": _shift_filter,
+        "film": _film_filter,
     }
 
     if name not in filters.keys():
         raise ValueError(
-            f"Unknown filter set: {name}. " f"Available names are: {filters}"
+            f"Unknown filter set: {name}. "
+            f"Available names are: {list(filters.keys())}"
         )
 
     # [NOTE:] Nice patterns for solating parameters based on name

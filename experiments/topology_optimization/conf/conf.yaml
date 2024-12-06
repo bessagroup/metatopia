@@ -20,12 +20,12 @@ model:
   outermost_linear: True
   omega_0: 30.0
   type: latent_modulated
-  latent_dim: 8192
-  modulate_scale: True
+  latent_dim: 1024
+  modulate_scale: False
   modulate_shift: True
   key:
     _target_: jax.random.PRNGKey
-    seed: 420
+    seed: 69
 
 opt:
   _target_: optax.adam

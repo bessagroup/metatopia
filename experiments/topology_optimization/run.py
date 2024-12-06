@@ -71,12 +71,13 @@ def main(cfg: DictConfig) -> None:
         return (params, opt_state), (loss, rho)
 
     ####################################################################
-
-
     partial_filters = instantiate(cfg.filters)
     task_filter, _ = partial_filters(model=model)
-
     params, static = eqx.partition(model, task_filter)
+
+    print(params)
+
+    # print(params)
     opt = instantiate(cfg.opt)
 
     opt_state = opt.init(params)
@@ -100,9 +101,11 @@ def main(cfg: DictConfig) -> None:
         "Creating animation."
     )
 
-    print("Final latents:", params.latent_vector)
+    print("Film scale:", params.layers[0].film.scale)
+    print("Final latent vector:", params.latent_vector )
 
-    ####################################################################
+
+    ###################################################################
     # Create animation
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     plot_settings = {

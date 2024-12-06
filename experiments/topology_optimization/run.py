@@ -72,15 +72,12 @@ def main(cfg: DictConfig) -> None:
 
     ####################################################################
 
-    # Only learn the latent vector
-    task_filter, meta_filter = mtp.learners.get_filters("latent", model)
-    # task_filter, meta_filter = mtp.learners.get_filters("vanilla", model)
+
+    partial_filters = instantiate(cfg.filters)
+    task_filter, _ = partial_filters(model=model)
 
     params, static = eqx.partition(model, task_filter)
-
-    # opt = optax.adam(1e-4)
-    # opt = optax.sgd(1e-2)
-    opt = optax.adam(1.0)
+    opt = instantiate(cfg.opt)
 
     opt_state = opt.init(params)
 
@@ -92,7 +89,7 @@ def main(cfg: DictConfig) -> None:
         scan_fn,
         (params, opt_state),
         None,
-        length=n_steps,
+        length=n_steps + 1, # For the final loss
         kind="lax",
     )
     t1 = time.time()
@@ -141,9 +138,10 @@ def main(cfg: DictConfig) -> None:
         return [im, line]
 
     anim = animation.FuncAnimation(
-        fig, animate, frames=n_steps, interval=50, blit=True
+        fig, animate, frames=n_steps + 1, interval=50, blit=True
     )
 
+    # [TODO] Make this more robust (relative paths)
     # Get current file path
     save_name = "optimization_trajectory.gif"
     save_path = "experiments/topology_optimization/animations"

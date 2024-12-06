@@ -18,14 +18,26 @@ model:
   hidden_features: 256
   hidden_layers: 4
   outermost_linear: True
-  omega_0: 5.0
+  omega_0: 30.0
   type: latent_modulated
-  latent_dim: 1024
+  latent_dim: 8192
   modulate_scale: True
   modulate_shift: True
   key:
     _target_: jax.random.PRNGKey
     seed: 420
+
+opt:
+  _target_: optax.adam
+  learning_rate: 1e-2
+
+filters:
+  _target_: metatopia.learners.get_filters
+  _partial_: true
+  name: latent
+
+
+
 
 
 problem:

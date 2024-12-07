@@ -56,12 +56,12 @@ def get_filters(
         # True for all film layers
         task_filter = jt.map(is_film, model, is_leaf=is_film)
 
-        meta_filter = eqx.tree_at(
-            lambda tree: jt.map(is_film, tree),
-            learnable_filter,
-            False,
-            is_leaf=is_film,
-        )
+        # meta_filter = jt.map(
+        #     lambda x: eqx.is_array(x) and not is_film(x),
+        #     model,
+        #     is_leaf=is_film,
+        # )
+        meta_filter = eqx.is_array
 
         return task_filter, meta_filter
 

@@ -178,14 +178,6 @@ class ResidualSiren(eqx.Module):
             )
 
     def __call__(self, x):
-
-        if self.concatenate_context and self.embedding_dim is not None:
-
-            x = jnp.concatenate(
-                (x, jnp.resize(self.context_params, (self.embedding_dim,))),
-                axis=-1,
-            )
-
         x = self.first_layer(x)
 
         for block in self.resnet_blocks:
@@ -598,8 +590,6 @@ def get_residual_siren_model(
     num_layers_per_block: int,
     outermost_linear: bool,
     omega_0: float,
-    concatenate_context=False,
-    embedding_dim=None,
     *,
     key: jr.PRNGKey,
 ):
@@ -613,8 +603,6 @@ def get_residual_siren_model(
         num_layers_per_block=num_layers_per_block,
         outermost_linear=outermost_linear,
         omega_0=omega_0,
-        concatenate_context=concatenate_context,
-        embedding_dim=embedding_dim,
         key=key,
     )
 

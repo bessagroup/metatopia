@@ -8,6 +8,7 @@ from jaxtyping import PyTree
 
 from .base_learner import AbstractMetaLearner
 
+import jax
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
 
@@ -105,6 +106,7 @@ class MAML(AbstractMetaLearner):
             validation_batch,
             task_steps,
         )
+
 
         updates, meta_opt_state = self.meta_opt.update(
             meta_grad, meta_opt_state

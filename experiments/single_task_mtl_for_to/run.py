@@ -11,7 +11,7 @@ import metatopia as mtp
 import metatopia.learners as mtpl
 from hydra.utils import instantiate
 from metatopia.dataset import AbstractTaskIterator
-from metatopia.models import get_design_parameterisation
+from metatopia.filters import get_cone_filter, get_hoyer_filter
 from omegaconf import DictConfig
 from plot import create_topology_animation
 
@@ -104,7 +104,19 @@ def main(cfg: DictConfig) -> None:
     # Reparameterization model
     base_model = instantiate(cfg.base_model)
 
-    design_parameterisation = get_design_parameterisation(cfg)
+    density_filter = get_cone_filter(
+        domain_shape, filter_radius=cfg.top_opt.filter_radius
+    )
+    hoyer_filter = get_hoyer_filter()
+
+    def design_parameterisation(input, sample, params, static):
+        model = eqx.combine(params, static)
+        rho = jax.vmap(model)(input)
+        rho *= 10.0  # Boost the signal prior to filtering
+        rho = density_filter(rho, sample)  # Volume preserving
+        rho = hoyer_filter(rho, sample)  # Enforce volume
+
+        return rho.reshape(domain_shape)
     task_filter, meta_filter = mtp.learners.get_filters(
         name=cfg.filters, model=base_model
     )

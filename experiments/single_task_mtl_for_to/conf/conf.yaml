@@ -12,30 +12,21 @@ top_opt:
   penalty: 3.0
   filter_radius: 2
 
-# base_model:
-#   _target_: metatopia.models.get_siren_model
-#   in_features: 2
-#   out_features: 1
-#   hidden_features: 256
-#   hidden_layers: 6
-#   outermost_linear: True
-#   omega_0: 60.0
-#   key:
-#     _target_: jax.random.PRNGKey
-#     seed: 429
 base_model:
   _target_: metatopia.models.get_siren_model
   in_features: 2
   out_features: 1
   hidden_features: 256
-  hidden_layers: 6
+  hidden_layers: 10
   outermost_linear: True
-  omega_0: 60.0
+  omega_0: 30.0
   type: latent_modulated
-  latent_dim: 64
+  latent_dim: 256
+  modulate_scale: False
+  modulate_shift: True
   key:
     _target_: jax.random.PRNGKey
-    seed: 429
+    seed: 69
 
 problem:
   _target_: metatopia.dataset.mbb_beam
@@ -48,20 +39,20 @@ meta_learner:
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-4
+    learning_rate: 1e-6
 
   task_opt:
-    _target_: optax.sgd
+    _target_: optax.adam
     learning_rate: 1e-2
-    # eps_root: 1e-8
+    eps_root: 1e-8
   # first_order: True
 
 filters: latent
 
 meta_train:
-  meta_steps: 30
-  task_steps: 2
-  log_every_n: 1
+  meta_steps: 100
+  task_steps: 10
+  log_every_n: 10
 
 meta_test:
   task_steps: 10

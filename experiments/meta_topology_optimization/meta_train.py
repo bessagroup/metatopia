@@ -163,7 +163,12 @@ def main(cfg: DictConfig) -> None:
     )
 
     # Plot the meta losses
-    plot_meta_losses(meta_losses, save_path=save_path, save_name="meta_losses")
+    plot_meta_losses(
+        meta_losses,
+        save_path=save_path,
+        save_name="meta_losses",
+        clip_upper_bound=True,
+    )
 
 
 if __name__ == "__main__":

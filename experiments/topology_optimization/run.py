@@ -102,7 +102,6 @@ def main(cfg: DictConfig) -> None:
     )
 
     print("Film scale:", params.layers[0].film.scale)
-    print("Final latent vector:", params.latent_vector )
 
 
     ###################################################################

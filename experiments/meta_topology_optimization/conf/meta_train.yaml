@@ -4,7 +4,7 @@ defaults:
 - _self_
 - hydra: default
 - top_opt: default
-- base_model: latent_modulated_siren
+- base_model: residual_siren_conditioned
 - dataset: default
 
 model_key: 
@@ -21,10 +21,12 @@ meta_learner:
     learning_rate: 1e-6
 
   task_opt:
-    _target_: optax.sgd
-    learning_rate: 1e-2
+    _target_: optax.adam
+    learning_rate: 1e-4
+    eps_root: 1e-8
+
   
-filter_name: latent # Used to split the model
+filter_name: vanilla # Used to split the model
  
 meta_train:
   meta_steps: 10

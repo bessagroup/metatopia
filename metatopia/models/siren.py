@@ -441,7 +441,7 @@ class LatentModulatedSiren(eqx.Module):
 
     def __call__(self, x):
         # Compute shifts from latent vector
-        
+
         film_params = self.compute_film_params(self.latent_vector)
 
         # print(film_params)
@@ -492,7 +492,7 @@ def is_linear_layer(x):
     return isinstance(x, eqx.nn.Linear)
 
 
-def init_siren(model: Siren, *, key):
+def init_modulated_siren(model: ModulatedSiren | LatentModulatedSiren, *, key):
     # This covers the sine layers in the model
     get_weights = lambda m: [
         layer.linear.weight if is_sine_layer(layer) else layer.weight
@@ -512,6 +512,32 @@ def init_siren(model: Siren, *, key):
     ]
 
     # Biases are correctly initialised by default
+    init_model = eqx.tree_at(get_weights, model, new_weights)
+    return init_model
+
+
+def init_siren(model: Siren, *, key):
+    is_linear = lambda x: isinstance(x, eqx.nn.Linear)
+    get_weights = lambda m: [
+        x.weight
+        for x in jax.tree_util.tree_leaves(m, is_leaf=is_linear)
+        if is_linear(x)
+    ]
+
+    weights = get_weights(model)
+
+    siren_weight_init = get_siren_weight_init_fn(model.omega_0)
+    is_firsts = [True] + [False] * (len(weights) - 1)
+
+    wkeys = jr.split(key, len(weights))
+
+    new_weights = [
+        siren_weight_init(weight, subkey, is_first)
+        for weight, subkey, is_first in zip(weights, wkeys, is_firsts)
+    ]
+
+    # Biases are correctly initialised by default
+
     init_model = eqx.tree_at(get_weights, model, new_weights)
     return init_model
 
@@ -544,6 +570,8 @@ def get_siren_model(
             omega_0=omega_0,
             key=key,
         )
+
+        return init_siren(model, key=key)
     elif type == "modulated":
         model = ModulatedSiren(
             in_features=in_features,
@@ -556,6 +584,8 @@ def get_siren_model(
             modulate_shift=modulate_shift,
             key=key,
         )
+
+        return init_modulated_siren(model, key=key)
 
     elif type == "latent_modulated":
         if latent_dim == 0:
@@ -575,11 +605,11 @@ def get_siren_model(
             modulate_shift=modulate_shift,
             key=key,
         )
+        return init_modulated_siren(model, key=key)
     else:
         raise ValueError(f"Unknown Siren type: {type}")
 
     # NOTE: This will return the initialized model
-    return init_siren(model, key=key)
 
 
 def get_residual_siren_model(

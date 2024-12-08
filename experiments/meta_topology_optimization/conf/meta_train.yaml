@@ -29,9 +29,9 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 10
+  meta_steps: 100
   task_steps: 5
-  log_every_n: 1
+  log_every_n: 10
   batch_size: 1
 
 # Specifies the save folder

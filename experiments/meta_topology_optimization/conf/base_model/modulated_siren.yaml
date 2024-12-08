@@ -1,4 +1,5 @@
 _target_: metatopia.models.ModulatedSiren
+_partial_: true
 in_features: 2
 hidden_features: 256
 hidden_layers: 4
@@ -7,6 +8,3 @@ outermost_linear: True
 omega_0: 30.0
 modulate_scale: True
 modulate_shift: True
-key:
-  _target_: jax.random.PRNGKey
-  seed: 420

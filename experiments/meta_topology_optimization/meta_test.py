@@ -169,7 +169,7 @@ def main(cfg_test: DictConfig) -> None:
         meta_filter=meta_filter,
     )
 
-    mtp.logger.info("Loading the learned model.")
+    mtp.logger.info(f"Loading model weights from {cfg_test.model_path}")
     learned_model = load_learned_model(base_model, cfg_test.model_path)
 
     current_file = Path(__file__).resolve()
@@ -179,7 +179,7 @@ def main(cfg_test: DictConfig) -> None:
         seed=cfg_test.dataset.meta_test.seed,
     )
 
-    mtp.logger.info("Testing the learned model.")
+    mtp.logger.info("Testing the meta-learned model.")
 
     t0 = time.time()
     mtl_results = run_meta_testing(
@@ -192,12 +192,10 @@ def main(cfg_test: DictConfig) -> None:
         **cfg_test.meta_test,
     )
 
-    t1 = time.time()
-    elapsed = t1 - t0
-    mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
+    mtp.logger.info(f"Average loss (meta): {mtl_results['loss'].mean():.3f}")
 
     # Save the results to csv
-
+    # [TODO Move this code outside of main (?)
     def save_results(df, save_path, filename):
         results_path = (
             Path(save_path)
@@ -229,9 +227,9 @@ def main(cfg_test: DictConfig) -> None:
         base_models = [std_model_partial(key=key) for key in keys]
 
         for i, base_model in enumerate(base_models):
-            mtp.logger.info(f"Testing base model {i + 1}/{n_inits}.")
-            t0 = time.time()
-
+            mtp.logger.info(
+                f"Testing randomly initialized base model {i + 1}/{n_inits}."
+            )
             task_filter_std, _ = get_filters(
                 name=cfg_std.filter_name, model=base_model
             )
@@ -247,15 +245,21 @@ def main(cfg_test: DictConfig) -> None:
                 thresholded_loss_fn,
                 **cfg_test.meta_test,
             )
-            t1 = time.time()
-            elapsed = t1 - t0
-            mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
+
+            mtp.logger.info(
+                f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
+            )
 
             save_results(
                 std_results,
                 cfg_test.std_model.path,
                 f"std_test_{i}.csv",
             )
+
+        t1 = time.time()
+        elapsed = t1 - t0
+
+        mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

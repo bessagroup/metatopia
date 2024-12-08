@@ -5,16 +5,16 @@ defaults:
 - _self_
 
 
-model_path: /home/igork/projects/metatopia/experiments/meta_topology_optimization/runs/functa/05-12_13-30
+model_path: /home/igork/projects/metatopia/runs/MAML/08-12_19-59
 
 meta_test:
-  steps: 200
+  steps: 5
   min_steps: 5
-  batch_size: 50
-  sample_size:
+  batch_size: 5
+  sample_size: 10
   tol: 1e-5
 
 std_model:
   test: True
-  path: runs/functa/05-12_11-44
+  path: /home/igork/projects/metatopia/runs/MAML/08-12_19-59
   n_inits: 2

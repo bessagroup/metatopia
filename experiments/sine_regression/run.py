@@ -121,13 +121,9 @@ def run_meta_testing(
         params_mtl, static_mtl, meta_test_batch, task_steps
     )
 
-    jax.debug.print("Inner losses {x}", x=mtl_losses)
-
     adapted_params_std, std_losses, _ = meta_learner.adapt(
         params_std, static_std, meta_test_batch, task_steps
     )
-
-    jax.debug.print("Inner losses std {x}", x=std_losses)
 
     @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):

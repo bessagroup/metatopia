@@ -244,9 +244,8 @@ def meta_learn(
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
 
-    meta_params, meta_static = eqx.partition(
-        meta_learner.base_model, meta_learner.meta_filter
-    )
+    meta_params, meta_static = eqx.partition(meta_learner.base_model,
+                                             meta_learner.meta_filter)
 
     meta_opt_state = meta_learner.meta_opt.init(meta_params)
 

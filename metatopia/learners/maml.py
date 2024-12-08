@@ -2,13 +2,13 @@ from typing import Any, Callable, Union
 
 import equinox as eqx
 import equinox.internal as eqxi
+import jax
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
 
 from .base_learner import AbstractMetaLearner
 
-import jax
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
 
@@ -20,7 +20,6 @@ class MAML(AbstractMetaLearner):
 
     This implementation supports:
     - First-order and full MAML
-    - Multi-step adaptation loss
     - Gradient checkpointing for memory efficiency
     - Flexible parameter filtering for adaptation
     """
@@ -105,7 +104,7 @@ class MAML(AbstractMetaLearner):
             train_batch,
             validation_batch,
             task_steps,
-        )
+        )      
 
 
         updates, meta_opt_state = self.meta_opt.update(

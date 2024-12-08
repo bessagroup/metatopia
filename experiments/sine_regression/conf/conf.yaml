@@ -17,28 +17,11 @@ meta_learner:
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-6
+    learning_rate: 1e-3
 
   task_opt:
-    _target_: optax.adam
-    eps_root: 1e-8
+    _target_: optax.sgd
     learning_rate: 1e-2
-
-  # norm: true
-  # stabilize: true
-  # manifold_loss: true
-
-
-# meta_learner:
-#   _target_: metatopia.learners.Reptile
-#   _partial_: True
-#   meta_opt:
-#     _target_: optax.adam
-#     learning_rate: 1e-3
-
-#   task_opt:
-#     _target_: optax.sgd
-#     learning_rate: 1e-2
 
 
 filters: vanilla
@@ -46,16 +29,16 @@ filters: vanilla
 meta_train:
   seed: 42
   num_points: 15
-  batch_size: 1
-  meta_steps: 1
-  task_steps: 10
-  log_every_n: 1
+  batch_size: 25
+  meta_steps: 70_000
+  task_steps: 1
+  log_every_n: 1_000
 
 meta_test:
   seed: 0
-  num_points: 1_000
+  num_points: 5
   batch_size: 1
-  task_steps: 1_000
+  task_steps: 5
 
 # Output directory settings
 hydra:

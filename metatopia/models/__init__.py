@@ -1,8 +1,6 @@
 from .context_mlp import ContextMLP
 from .siren import (
     FiLM,
-    get_residual_siren_model,
-    get_siren_model,
     LatentModulatedSiren,
     ModulatedSiren,
     ResidualSiren,

@@ -4,7 +4,7 @@ defaults:
 - _self_
 - hydra: default
 - top_opt: default
-- base_model: residual_siren_conditioned
+- base_model: siren
 - dataset: default
 
 model_key: 
@@ -35,4 +35,4 @@ meta_train:
   batch_size: 1
 
 # Specifies the save folder
-experiment_name: functa
+experiment_name: MAML

@@ -79,7 +79,6 @@ def main(cfg: DictConfig) -> None:
 
     # print(params)
     opt = instantiate(cfg.opt)
-
     opt_state = opt.init(params)
 
     n_steps = 100
@@ -100,8 +99,6 @@ def main(cfg: DictConfig) -> None:
         f"Final loss: {losses[-1]:.3f}.\n"
         "Creating animation."
     )
-
-    print("Film scale:", params.layers[0].film.scale)
 
 
     ###################################################################

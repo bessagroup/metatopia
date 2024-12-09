@@ -1,8 +1,7 @@
 name: default
 meta_train:
   path: data/default/train
-  seed: 2
-
+  seed: 1
 meta_test:
   path: data/default/test
   seed: 2

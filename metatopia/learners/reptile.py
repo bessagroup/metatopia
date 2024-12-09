@@ -4,11 +4,9 @@ import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
-import jax.tree as jt
 import optax
 from jaxtyping import PyTree
 
-import metatopia as mtp
 from metatopia.utils import (
     tree_add_scalar_mul,
     tree_mean,
@@ -50,17 +48,6 @@ class Reptile(AbstractMetaLearner):
         self.meta_opt = eqxi.closure_to_pytree(meta_opt)
         self.task_loss_fn = task_loss_fn
         self.meta_loss_fn = meta_loss_fn
-
-        vanilla_filter = jt.map(eqx.is_array, base_model)
-
-        if not (
-            eqx.tree_equal(task_filter, vanilla_filter)
-            and eqx.tree_equal(meta_filter, vanilla_filter)
-        ):
-            mtp.logger.warning(
-                "Reptile only supports custom parameter filters. "
-                "Use MAML if you need parameter filtering capabilities."
-            )
 
         self.task_filter = task_filter
         self.meta_filter = meta_filter

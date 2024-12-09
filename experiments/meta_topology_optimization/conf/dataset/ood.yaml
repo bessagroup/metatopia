@@ -1,10 +1,7 @@
 name: ood
-
 meta_train:
-
   path: data/default/train
   seed: 1
-
 meta_test:
   path: data/default/ood
   seed: 2

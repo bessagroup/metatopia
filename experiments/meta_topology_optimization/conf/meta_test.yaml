@@ -5,16 +5,16 @@ defaults:
 - _self_
 
 
-model_path: /home/igork/projects/metatopia/runs/MAML/08-12_19-59
+model_path: /home/igork/projects/metatopia/runs/MAML/09-12_16-59
 
 meta_test:
-  steps: 5
-  min_steps: 5
+  steps: 200
+  min_steps: 10
   batch_size: 5
-  sample_size: 10
+  sample_size: 5
   tol: 1e-5
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/MAML/08-12_19-59
-  n_inits: 2
+  path: /home/igork/projects/metatopia/runs/MAML/09-12_16-59
+  n_inits: 1

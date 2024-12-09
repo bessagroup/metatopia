@@ -75,31 +75,28 @@ def main(cfg: DictConfig) -> None:
     task_filter, _ = partial_filters(model=model)
     params, static = eqx.partition(model, task_filter)
 
-    print(params)
-
-    # print(params)
+    # mtp.logger.info(params)
     opt = instantiate(cfg.opt)
     opt_state = opt.init(params)
 
-    n_steps = 100
-    print(f"Running optimization for {n_steps} steps.")
+    n_steps = cfg.n_steps
+    mtp.logger.info(f"Running optimization for {n_steps} steps.")
     t0 = time.time()
 
     (params, opt_state), (losses, rhos) = eqxi.scan(
         scan_fn,
         (params, opt_state),
         None,
-        length=n_steps + 1, # For the final loss
+        length=n_steps + 1,  # For the final loss
         kind="lax",
     )
     t1 = time.time()
 
-    print(
+    mtp.logger.info(
         f"Optimization finished in {t1-t0:.3f} seconds.\n"
         f"Final loss: {losses[-1]:.3f}.\n"
         "Creating animation."
     )
-
 
     ###################################################################
     # Create animation
@@ -158,7 +155,7 @@ def main(cfg: DictConfig) -> None:
     ax.set_title("Final design")
     plt.savefig(join(save_path, "final_design.png"))
 
-    print("Done.")
+    mtp.logger.info("Done.")
 
 
 if __name__ == "__main__":

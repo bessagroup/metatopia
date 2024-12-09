@@ -4,7 +4,7 @@ defaults:
 - _self_
 - hydra: default
 - top_opt: default
-- base_model: siren
+- base_model: residual_siren_conditioned
 - dataset: default
 
 model_key: 
@@ -14,7 +14,7 @@ model_key:
 resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  _target_: metatopia.learners.MAML
+  _target_: metatopia.learners.Reptile
   _partial_: True
   meta_opt:
     _target_: optax.adam
@@ -29,10 +29,10 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 100
-  task_steps: 5
+  meta_steps: 1
+  task_steps: 10
   log_every_n: 10
-  batch_size: 1
+  batch_size: 5
 
 # Specifies the save folder
 experiment_name: MAML

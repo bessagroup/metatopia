@@ -175,7 +175,7 @@ def main(cfg_test: DictConfig) -> None:
     current_file = Path(__file__).resolve()
 
     meta_test_iterator_fn = get_iterator_fn(
-        path=current_file.parent / cfg_test.dataset.meta_train.path,
+        path=current_file.parent / cfg_test.dataset.meta_test.path,
         seed=cfg_test.dataset.meta_test.seed,
     )
 

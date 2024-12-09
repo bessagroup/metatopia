@@ -179,7 +179,9 @@ def main(cfg_test: DictConfig) -> None:
         seed=cfg_test.dataset.meta_test.seed,
     )
 
-    mtp.logger.info("Testing the meta-learned model.")
+    mtp.logger.info(
+        f"Testing the meta-learned model with {cfg_test.meta_test.steps} adaptation steps."
+    )
 
     t0 = time.time()
     mtl_results = run_meta_testing(
@@ -193,6 +195,7 @@ def main(cfg_test: DictConfig) -> None:
     )
 
     mtp.logger.info(f"Average loss (meta): {mtl_results['loss'].mean():.3f}")
+    mtp.logger.info(f"Average steps (meta): {mtl_results['steps'].mean():.3f}")
 
     # Save the results to csv
     # [TODO Move this code outside of main (?)
@@ -248,6 +251,10 @@ def main(cfg_test: DictConfig) -> None:
 
             mtp.logger.info(
                 f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
+            )
+
+            mtp.logger.info(
+                f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"
             )
 
             save_results(

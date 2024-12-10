@@ -166,7 +166,7 @@ def main(cfg: DictConfig) -> None:
     # E. Plot Meta-1D landscape for different learning rates
     lr0 = h_params['inner_lr']
     lrf = lr0 * 1000
-    grid = jnp.logspace(-6, -1, 500)#jnp.array([lr0 + 10**(-i) for i in range(1, 6)])  #jnp.linspace(lr0, lrf, 2000)
+    grid = jnp.logspace(-8, -1, 5000)#jnp.array([lr0 + 10**(-i) for i in range(1, 6)])  #jnp.linspace(lr0, lrf, 2000)
     lr_list = []
     losses_list = []    
     # preqs
@@ -177,8 +177,8 @@ def main(cfg: DictConfig) -> None:
     # loop
     for lr in grid:
         # progress
-        # if len(lr_list) % 10 == 0:
-        #     print(f"Processing learning rate: {lr}")
+        if len(lr_list) % 10 == 0:
+            print(f"Processing learning rate: {lr}")
         # Set the learning rate for the inner optimizer
         meta_learner.base_model.hyper_model['inner_lr'] = lr
         # print(meta_learner.base_model.hyper_model['inner_lr'])
@@ -196,8 +196,8 @@ def main(cfg: DictConfig) -> None:
     # F. Plot the landscape
     import matplotlib.pyplot as plt
     plt.semilogx(lr_list, losses_list)
-    plt.xlabel("Learning Rate")
-    plt.ylabel("Meta-Loss")
+    plt.xlabel("hyper-param (inner LR)")
+    plt.ylabel("Outer-Loss")
     plt.show()
 
 if __name__ == "__main__":

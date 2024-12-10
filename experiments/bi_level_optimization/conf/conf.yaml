@@ -15,7 +15,7 @@ inner_model:
     seed: 0
   
 hyper_params:
-  inner_lr: 1e-1
+  inner_lr: 1e-2
 
 filters: bilevel_igor
 
@@ -37,7 +37,7 @@ meta_train:
   seed: 42
   num_points: 15
   batch_size: 1
-  task_steps: 10
+  task_steps: 5
   meta_steps: 10000
   log_every_n: 100
 

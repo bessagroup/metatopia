@@ -122,3 +122,13 @@ def get_filters(
         )
 
     return filters[name](model)
+
+
+def vec_inv_hessian_fn_cg():
+    pass
+
+def vec_inv_hessian_fn_broyden():
+    pass
+
+def vec_inv_hessian_fn_identity():
+    pass

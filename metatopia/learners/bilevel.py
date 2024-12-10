@@ -31,8 +31,10 @@ class BiLevelOpt(AbstractMetaLearner):
     task_filter: PyTree[AxisSpec]
     meta_filter: PyTree[AxisSpec]
     # Specifications for Hypergradient estimation
-    autodiff_mode: str = "UnrolledGradients-Basic"
+    inv_hessian_fn: callable = None
     autodiff_kwargs: dict = None
+    first_order: bool = False
+    use_grad_checkpointing: bool = True
 
     def __init__(
         self,
@@ -46,6 +48,8 @@ class BiLevelOpt(AbstractMetaLearner):
         *,
         autodiff_mode: str = "UnrolledGradients-Basic",
         autodiff_kwargs: dict = None,
+        first_order: bool = False,
+        use_grad_checkpointing: bool = True,
     ):
         self.base_model = base_model
         self.task_opt = eqxi.closure_to_pytree(task_opt)
@@ -55,6 +59,9 @@ class BiLevelOpt(AbstractMetaLearner):
         self.task_filter = task_filter
         self.meta_filter = meta_filter
 
+        # Prev settings
+        self.first_order = first_order
+        self.use_grad_checkpointing = use_grad_checkpointing
         # Specific settings for Autodiff
         self.inv_hessian_fn = AUTO_DIFF_MODES[autodiff_mode]
         self.autodiff_kwargs = autodiff_kwargs

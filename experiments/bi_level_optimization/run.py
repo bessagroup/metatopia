@@ -68,7 +68,6 @@ def mse_loss_fn(params, static, sample):
     pred = jax.vmap(model)(sample["x"])
     return jnp.mean((sample["y"] - pred) ** 2)
 
-
 def task_loss_fn(params, static, sample):
     model = eqx.combine(params, static)
     loss = mse_loss_fn(params, static, sample)
@@ -77,10 +76,10 @@ def task_loss_fn(params, static, sample):
 def meta_loss_fn(params, static, sample):
     loss = mse_loss_fn(params, static, sample)
     return loss, None
+
 ###############################################################################
 # Training
 ###############################################################################
-
 
 def run_meta_training(
     meta_learner,
@@ -102,7 +101,7 @@ def run_meta_training(
         task_steps=task_steps,
         log_every_n=log_every_n,
     )
-    print(metrics)  # (Meta_steps, Batch, Task_steps)
+    # print(metrics)  # (Meta_steps, Batch, Task_steps)
     return meta_learner, meta_learned_model, meta_losses, metrics
 
 
@@ -125,7 +124,7 @@ class BilevelContainerModel(eqx.Module):
 
     @property
     def params(self):
-        return self.inner_model.params
+        return self.inner_model.params  # TODO: This is not correct
     
     @property
     def hyper_params(self):
@@ -142,7 +141,7 @@ class BilevelContainerModel(eqx.Module):
 def main(cfg: DictConfig) -> None:
     # A. Make a container "base" model that contains both the inner and outer
     #    parameters.
-    inner_model = instantiate(cfg.inner_model)  # SIREN
+    inner_model = instantiate(cfg.inner_model)  # a NN model
     h_params = cfg.hyper_params  # dict {'inner_lr': 1e-3}
     # apply a float() to the hyper-parameters -- this is necessary for the
     # hyper-parameters to be used in the optimizer

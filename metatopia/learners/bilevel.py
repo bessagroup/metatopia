@@ -1,5 +1,5 @@
-from typing import Any, Callable, Union
-
+from typing import Any, Callable, Union, Tuple
+from abc import abstractmethod
 import equinox as eqx
 import equinox.internal as eqxi
 import jax.numpy as jnp
@@ -9,32 +9,36 @@ import jax
 from .base_learner import AbstractMetaLearner
 from .utils import vec_inv_hessian_fn_cg, vec_inv_hessian_fn_broyden, vec_inv_hessian_fn_identity
 from metatopia.utils.tree_utils import zeros_like
+from equinox import AbstractVar
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
 
-AUTO_DIFF_MODES = {"UnrolledGradients-Basic": None,
+AUTO_DIFF_MODES = {"UG-Basic": None,
                    "IFT-CG": vec_inv_hessian_fn_cg,
                    "IFT-Broyden": vec_inv_hessian_fn_broyden,
                    "IFT-Identity": vec_inv_hessian_fn_identity 
                 }
 
 
-class BiLevelOpt(AbstractMetaLearner):
+class AbstractBilevelOpt(AbstractMetaLearner):
     """For Bilevel optimization using hyper-gradients
+
+    Note:
+    1. autodiff_mode: str = "UG-Basic" | "IFT-CG" | "IFT-Broyden" | "IFT-Identity"
+    2. autodiff_kwargs should not contain "mode" key
     """
-    name: str = "bilevel_opt"
-    base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
-    # Specifications for Hypergradient estimation
-    inv_hessian_fn: callable = None
+    base_model: AbstractVar[eqx.Module]
+    task_opt: AbstractVar[optax.GradientTransformation]
+    meta_opt: AbstractVar[optax.GradientTransformation]
+    task_loss_fn: AbstractVar[Callable]
+    meta_loss_fn: AbstractVar[Callable]
+    task_filter: AbstractVar[PyTree[AxisSpec]]
+    meta_filter: AbstractVar[PyTree[AxisSpec]]
+    name: AbstractVar[str]
+
+    # Specifications for Metagradient estimation
+    inv_hessian_fn: Callable = None
     autodiff_kwargs: dict = None
-    first_order: bool = False
-    use_grad_checkpointing: bool = True
 
     def __init__(
         self,
@@ -46,10 +50,8 @@ class BiLevelOpt(AbstractMetaLearner):
         task_filter: PyTree[AxisSpec] = eqx.is_array,
         meta_filter: PyTree[AxisSpec] = eqx.is_array,
         *,
-        autodiff_mode: str = "UnrolledGradients-Basic",
-        autodiff_kwargs: dict = None,
-        first_order: bool = False,
-        use_grad_checkpointing: bool = True,
+        autodiff_mode: str = "UG-Basic",
+        autodiff_kwargs: dict = None
     ):
         self.base_model = base_model
         self.task_opt = eqxi.closure_to_pytree(task_opt)
@@ -59,56 +61,71 @@ class BiLevelOpt(AbstractMetaLearner):
         self.task_filter = task_filter
         self.meta_filter = meta_filter
 
-        # Prev settings
-        self.first_order = first_order
-        self.use_grad_checkpointing = use_grad_checkpointing
         # Specific settings for Autodiff
-        self.inv_hessian_fn = AUTO_DIFF_MODES[autodiff_mode]
         self.autodiff_kwargs = autodiff_kwargs
+        self._set_autodiff_settings(autodiff_mode)
 
-    def outer_loss(
-        self,
-        meta_params,
-        meta_static,
-        train_batch,
-        task_steps,
-    ):
-        """Outer loss for bilevel optimization
-        """
-        # A. Transfer knowledge from outer to inner loop
-        task_params, task_static, task_opt_state = self.outer_to_inner_interface(
-            meta_params, meta_static
-        )
-        # B. Perform inner loop optimization
-        _, task_losses, task_metrics = self.adapt(
-            task_params,
-            task_static,
-            train_batch,
-            task_steps,
-            task_opt_state,
-            self.first_order,
-            self.use_grad_checkpointing,
-        )
-        # jax.debug.print("Task losses are {x}", x=task_losses)
-        meta_loss = task_losses[0, -1].astype(float)  # Last loss in inner loop
+    @property
+    def metagrad_estimation_fn(self) -> Callable:
+        """This function will be used in "update()" method."""
+        if "UG" in self.autodiff_kwargs.get('mode'):
+            return self._hypergrad_unrolled
+        else:
+            return self._hypergrad_ift
 
-        # task_metric = meta_params.hyper_model['inner_lr']
-        return meta_loss, task_metrics
+    def __check_init__(self):
+        if "IFT" in self.autodiff_kwargs.get('mode'):
+            assert self.inv_hessian_fn is not None, \
+                "vector - Inverse Hessian product function not provided"
+        elif "UG" in self.autodiff_kwargs.get('mode'):
+            # assert that compute_outer_loss is implemented
+            assert hasattr(self, 'compute_outer_loss'), \
+                  "func compute_outer_loss() is required for unrolling"
+        else:
+            raise ValueError("Invalid autodiff_mode")
+        
+        return None
     
-    def outer_to_inner_interface(self, meta_params, meta_static):
-        """Transfer knowledge from outer to inner loop
-        """
-        model = eqx.combine(meta_params, meta_static)  # Current model
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        # Initialize task_opt_state
-        task_opt_state = self.task_opt.init(task_params)
-        # Transfer knowledge
-        task_opt_state.hyperparams['learning_rate'] = meta_params.hyper_model['inner_lr']  # This is not nice!!
-        # jax.debug.print("Lr is {x}", x=task_opt_state.hyperparams['learning_rate'])
-        return task_params, task_static, task_opt_state
+    def _set_autodiff_settings(self, autodiff_mode):
+        self.inv_hessian_fn = AUTO_DIFF_MODES[autodiff_mode]
+        # add ad_mode into autodiff_kwargs
+        if self.autodiff_kwargs is None:
+            self.autodiff_kwargs = {}
+        else:
+            assert "mode" not in self.autodiff_kwargs, \
+                  "autodiff_kwargs should not contain 'mode' key"
+        self.autodiff_kwargs['mode'] = autodiff_mode
 
-    def get_hypergrad(self, meta_params, meta_static, train_batch, task_steps):
-        """Compute hypergradient using either IFT or Unrolled Gradients.
+        # # 
+        # if "UG" in autodiff_mode:
+        #     self.metagrad_estimation_fn = self._hypergrad_unrolled
+        # else:
+        #     self.metagrad_estimation_fn = self._hypergrad_ift
+        
+        return None
+
+    def _hypergrad_unrolled(self, meta_params, meta_static, train_batch, task_steps):
+        """Compute hypergradient using unrolled gradients.
+        """
+        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
+            self.compute_outer_loss, has_aux=True
+                        )(meta_params, meta_static, train_batch, task_steps)
+        return (meta_loss, metrics), meta_grad
+
+    def compute_outer_loss(
+        self,
+        meta_params: PyTree,
+        meta_static: PyTree,
+        train_batch: Any,
+        task_steps: int,
+    ) -> Tuple[float, Any]:
+        """Outer loss for bilevel optimization.
+        Used only for unrolled gradients.
+        """
+        pass
+
+    def _hypergrad_ift(self, meta_params, meta_static, train_batch, task_steps):
+        """Compute hypergradient using IFT approximations.
         """
         # PRE-REQUISITES
         sample = train_batch
@@ -119,7 +136,7 @@ class BiLevelOpt(AbstractMetaLearner):
         )
 
         # b. Get adapted task_params: TODO: Remove gradient checkpointing and other kwargs from here; No need to calculate final task loss
-        task_params_adapted, _, _ = self.adapt(
+        task_params_adapted, _, task_metrics = self.adapt(
             task_params,
             task_static,
             train_batch,
@@ -141,15 +158,15 @@ class BiLevelOpt(AbstractMetaLearner):
         
         # create a zero pertubation tree with the same structure as task_params
         zero_perturb = zeros_like(task_params)  
-        direct_gradient, grad_outer_loss_task_params = jax.grad(
+        meta_loss, (direct_gradient, grad_outer_loss_task_params) = jax.value_and_grad(
             eval_outer_loss, has_aux=False, argnums=(0, 2))(meta_params, meta_static, zero_perturb)
         
         # d. Calculate the indirect gradients        
         task_grad_fn = jax.grad(self.task_loss_fn, has_aux=True, argnums=0)
         # d1. Compute v x H^-1, where v = dL_meta/d_task_params
         vec_inv_hess_p = self.inv_hessian_fn(task_grad_fn, grad_outer_loss_task_params,
-                                            task_params_adapted, task_static, sample,
-                                            **self.autodiff_kwargs)
+                                             task_params_adapted, task_static, sample,
+                                             **self.autodiff_kwargs)
         
         # d2. Compute M x v, where M = mixed partials and v = vec_inv_hess_p
         def eval_inner_loss(meta_params, meta_static, task_param_perturb):
@@ -169,8 +186,7 @@ class BiLevelOpt(AbstractMetaLearner):
         
         # e. Combine direct and indirect gradients
         hypergrad = eqx.apply_updates(direct_gradient, indirect_gradient)
-        return hypergrad
-
+        return (meta_loss, task_metrics), hypergrad
 
     def update(
         self,
@@ -178,28 +194,112 @@ class BiLevelOpt(AbstractMetaLearner):
         meta_static: PyTree,
         meta_opt_state: optax.OptState,
         train_batch: Any,
-        validation_batch: Any = None,
+        valid_batch: Any = None,
         task_steps: int = 10,
     ):
         """
         Returns an updated meta learner state.
 
         Outer level optimization.
+
+        This function will be JIT compiled.
         """
-        del validation_batch  # Unused
-
-        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
-            self.outer_loss, has_aux=True
-        )(
-            meta_params,
-            meta_static,
-            train_batch,
-            task_steps,
+        (meta_loss, metrics), meta_grad = self.metagrad_estimation_fn(
+            meta_params, meta_static, train_batch, task_steps
         )
-
         updates, meta_opt_state = self.meta_opt.update(
             meta_grad, meta_opt_state
         )
         meta_params = eqx.apply_updates(meta_params, updates)
-
         return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+    
+    @abstractmethod
+    def outer_to_inner_interface(self, meta_params: PyTree,
+                                 meta_static: PyTree
+                                 ) -> Tuple[PyTree, PyTree, optax.OptState]:
+        """Transfer knowledge from outer to inner loop
+        """
+        pass
+
+
+class BLOTuneInnerLR(AbstractBilevelOpt):
+    """Bilevel optimization for tuning inner learning rate.
+    """
+    base_model: eqx.Module
+    task_opt: optax.GradientTransformation
+    meta_opt: optax.GradientTransformation
+    task_loss_fn: Callable
+    meta_loss_fn: Callable
+    task_filter: PyTree[AxisSpec]
+    meta_filter: PyTree[AxisSpec]
+    name: str = "TuneInnerLR"
+
+    # Specifications for Metagradient estimation
+    inv_hessian_fn: Callable = None
+    autodiff_kwargs: dict = None
+
+    def __init__(
+        self,
+        base_model: eqx.Module,
+        task_opt: optax.GradientTransformation,
+        meta_opt: optax.GradientTransformation,
+        task_loss_fn: Callable,
+        meta_loss_fn: Callable,
+        task_filter: PyTree[AxisSpec] = eqx.is_array,
+        meta_filter: PyTree[AxisSpec] = eqx.is_array,
+        *,
+        autodiff_mode: str = "UG-Basic",
+        autodiff_kwargs: dict = None
+    ):
+        self.base_model = base_model
+        self.task_opt = eqxi.closure_to_pytree(task_opt)
+        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
+        self.task_loss_fn = task_loss_fn
+        self.meta_loss_fn = meta_loss_fn
+        self.task_filter = task_filter
+        self.meta_filter = meta_filter
+
+        # Specific settings for Autodiff
+        self.autodiff_kwargs = autodiff_kwargs
+        self._set_autodiff_settings(autodiff_mode)
+
+    def outer_to_inner_interface(self, meta_params, meta_static):
+        """Transfer knowledge from outer to inner loop
+        """
+        model = eqx.combine(meta_params, meta_static)  # Current model
+        task_params, task_static = eqx.partition(model, self.task_filter)
+        # Initialize task_opt_state
+        task_opt_state = self.task_opt.init(task_params)
+        # Transfer knowledge
+        task_opt_state.hyperparams['learning_rate'] = meta_params.hyper_model['inner_lr']  # This is not nice!!
+        # jax.debug.print("Lr is {x}", x=task_opt_state.hyperparams['learning_rate'])
+        return task_params, task_static, task_opt_state
+    
+    def compute_outer_loss(
+        self,
+        meta_params,
+        meta_static,
+        train_batch,
+        task_steps,
+    ):
+        """Outer loss for bilevel optimization.
+        Used only for unrolled gradients.
+        """
+        # A. Transfer knowledge from outer to inner loop
+        task_params, task_static, task_opt_state = self.outer_to_inner_interface(
+            meta_params, meta_static
+        )
+        # B. Perform inner loop optimization
+        _, task_losses, task_metrics = self.adapt(
+            task_params,
+            task_static,
+            train_batch,
+            task_steps,
+            task_opt_state,
+            self.autodiff_kwargs.get("first_order"),
+            self.autodiff_kwargs.get("use_grad_checkpointing"),
+        )
+        # jax.debug.print("Task losses are {x}", x=task_losses)
+        meta_loss = jnp.sum(task_losses[0, -1])  # Last task loss
+        # task_metric = meta_params.hyper_model['inner_lr']
+        return meta_loss, task_metrics

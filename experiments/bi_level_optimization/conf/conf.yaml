@@ -24,14 +24,14 @@ task_opt:
   name: "sgd"
 
 meta_learner:
-  _target_: metatopia.learners.bilevel.BiLevelOpt
+  _target_: metatopia.learners.bilevel.BLOTuneInnerLR
   _partial_: True
   meta_opt:
     _target_: optax.adam
     learning_rate: 1e-5
-
-  first_order: False
-  use_grad_checkpointing: true
+  autodiff_kwargs:
+    first_order: False
+    use_grad_checkpointing: true
 
 meta_train:
   seed: 42

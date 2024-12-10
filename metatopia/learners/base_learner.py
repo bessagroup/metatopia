@@ -253,6 +253,7 @@ def meta_learn(
     task_steps: int = 1,
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
+    """Performs meta-learning using the provided meta-learner."""
     
     meta_params, meta_static = eqx.partition(
         meta_learner.base_model, meta_learner.meta_filter

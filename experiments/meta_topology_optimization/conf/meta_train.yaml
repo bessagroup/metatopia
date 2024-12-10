@@ -8,7 +8,7 @@ defaults:
 - dataset: default
 
 model_key: 
-  _target_: jax.random.PRNGKey
+  _target_: jax.random.key
   seed: 0
 
 resume_from_checkpoint: # Provide a path here
@@ -35,4 +35,4 @@ meta_train:
   batch_size: 5
 
 # Specifies the save folder
-experiment_name: MAML
+experiment_name: Reptile

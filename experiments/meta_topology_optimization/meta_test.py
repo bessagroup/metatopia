@@ -117,6 +117,7 @@ def run_meta_testing(
         "loss_bw": aggregated_results.losses_bw,
         "steps": aggregated_results.steps,
         "compliance": aggregated_results.outer_metrics["compliance"],
+        "volume": aggregated_results.outer_metrics["volume"],
     }
 
     return pd.DataFrame(column_map)

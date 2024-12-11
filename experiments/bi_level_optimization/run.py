@@ -25,12 +25,11 @@ from dataset import sin_task_iterator
 from hydra.utils import instantiate
 from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
-from plot import plot_sinusoids
 import optax
 import matplotlib.pyplot as plt
 
 # disable jit fof debugging
-# jax.config.update("jax_disable_jit", True)
+jax.config.update("jax_disable_jit", True)
 
 jax.config.update("jax_enable_x64", True)
 

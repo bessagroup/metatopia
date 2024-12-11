@@ -29,6 +29,7 @@ meta_learner:
   meta_opt:
     _target_: optax.adam
     learning_rate: 1e-5
+  autodiff_mode: IFT-Identity
   autodiff_kwargs:
     first_order: False
     use_grad_checkpointing: true

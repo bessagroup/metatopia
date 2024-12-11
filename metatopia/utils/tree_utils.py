@@ -117,4 +117,4 @@ def zeros_like(tree):
     
     If the leaves are arrays, zero matrix with the same shape is produced.
     """
-    return jt.tree_map(jnp.zeros_like, tree)
+    return jt.map(jnp.zeros_like, tree)

@@ -133,6 +133,14 @@ def get_filters(
             f"Unknown filter set: {name}. " f"Available names are: {filters}"
         )
 
+    # [NOTE:] Nice patterns for solating parameters based on name
+    # def is_omega_0(path, _):
+    #     return "omega_0" in path[-1].name
+
+    # filter_spec = jax.tree_util.tree_map_with_path(
+    #     lambda p, x: is_omega_0(p, x), base_model
+    # )
+
     return filters[name](model)
 
 

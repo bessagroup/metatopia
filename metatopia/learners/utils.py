@@ -1,10 +1,10 @@
-from typing import Callable, Tuple, Literal
-
+from typing import Tuple, Literal
 import equinox as eqx
 import jax.tree as jt
 from jaxtyping import PyTree
 import jax
-import metatopia as mtp
+from jax import numpy as jnp
+from jax import lax
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 
 
@@ -136,8 +136,37 @@ def get_filters(
     return filters[name](model)
 
 
-def vec_inv_hessian_fn_cg():
+def vec_inv_hessian_fn_cg(grad_fn, vec,
+                          *grad_fn_params,
+                          **autodiff_kwargs):
+    """Pending testing."""
+    _, hvp_fn = jax.linearize(grad_fn, grad_fn_params)
+    # Use CG to solve the linear system
     pass
+
+
+def vec_inv_hessian_fn_neumann(grad_fn, vec,
+                               *grad_fn_params,
+                               **autodiff_kwargs):
+    """Pending testing."""
+    # hyper-params
+    i = autodiff_kwargs.get("i", 3)
+    inner_lr = autodiff_kwargs.get("inner_lr", 0.01)
+    # Compute neumann series approx
+    _, hvp_fn = jax.linearize(grad_fn, grad_fn_params)
+    # Define the scan function
+
+    def scan_fn(carry, _):
+        vec, sum_p = carry
+        vec -= inner_lr * hvp_fn(vec)
+        sum_p += vec
+        return (vec, sum_p), None
+
+    # Initialize the carry: (current vector, sum_p)
+    carry = (vec, vec)
+    # Apply lax.scan
+    (final_vec, sum_p), _ = lax.scan(scan_fn, carry, jnp.arange(i))
+    return sum_p
 
 
 def vec_inv_hessian_fn_broyden():

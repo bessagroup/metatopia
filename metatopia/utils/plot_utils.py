@@ -65,7 +65,7 @@ def plot_meta_losses(
     window_size=100,
     save_path=None,
     save_name=None,
-    clip_upper_bound=False,
+    clip_percentile=99,
 ):
     colors = sns.color_palette()
     fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
@@ -82,6 +82,10 @@ def plot_meta_losses(
         )
 
     for meta_loss, color in zip(meta_losses, colors):
+        upper_bound = np.percentile(meta_loss, clip_percentile)
+        meta_loss = np.clip(
+            meta_loss, None, upper_bound
+        )  # Filter out outliers
         ax.plot(
             meta_loss,
             label="Meta-loss",
@@ -105,13 +109,7 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss))
-
-    if clip_upper_bound:
-        y_upper_bound = min(1.0, max(meta_loss))
-    else:
-        y_upper_bound = 1.1 * meta_loss[0]
-
-    ax.set_ylim(0.0, y_upper_bound)
+    ax.set_ylim(0.0, min(1.0, max(meta_loss)))
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
 

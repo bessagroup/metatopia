@@ -50,25 +50,24 @@ def main(cfg: DictConfig) -> None:
 
     def loss_fn(params):
         rho = design_parameterisation(coords, sample, params, static)
-
         compliance = solver(rho, sample) / sample["reference_compliance"]
         loss = compliance
-        return loss, rho
+        return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, rho), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
+        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
             params
         )
 
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)
 
-        return params, opt_state, loss, rho
+        return params, opt_state, loss, metrics
 
     def scan_fn(carry, _):
         params, opt_state = carry
-        params, opt_state, loss, rho = make_step(params, opt_state)
-        return (params, opt_state), (loss, rho)
+        params, opt_state, loss, metrics = make_step(params, opt_state)
+        return (params, opt_state), (loss, metrics)
 
     ####################################################################
     partial_filters = instantiate(cfg.filters)
@@ -83,13 +82,14 @@ def main(cfg: DictConfig) -> None:
     mtp.logger.info(f"Running optimization for {n_steps} steps.")
     t0 = time.time()
 
-    (params, opt_state), (losses, rhos) = eqxi.scan(
+    (params, opt_state), (losses, metrics) = eqxi.scan(
         scan_fn,
         (params, opt_state),
         None,
         length=n_steps + 1,  # For the final loss
         kind="lax",
     )
+    rhos = metrics["rho"]
     t1 = time.time()
 
     mtp.logger.info(
@@ -156,6 +156,7 @@ def main(cfg: DictConfig) -> None:
     plt.savefig(join(save_path, "final_design.png"))
 
     mtp.logger.info("Done.")
+
 
 
 if __name__ == "__main__":

@@ -167,8 +167,6 @@ def main(cfg: DictConfig) -> None:
         meta_losses,
         save_path=save_path,
         save_name="meta_losses",
-        clip_upper_bound=False,
-        windows_size=100,
     )
 
 

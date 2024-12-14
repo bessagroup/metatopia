@@ -1,10 +1,13 @@
 from .context_mlp import ContextMLP
 from .siren import (
     FiLM,
+    SineLayer,
+    ModulatedSineLayer,
     LatentModulatedSiren,
     ModulatedSiren,
     ResidualSiren,
     Siren,
+    siren_weight_init
 )
 
 

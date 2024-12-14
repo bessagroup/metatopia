@@ -237,7 +237,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 def meta_learn(
     meta_learner: AbstractMetaLearner,
     train_iterator_fn: Callable,
-    validation_iterator_fn: Callable,
     batch_size: int = 1,
     meta_steps: int = 1,
     task_steps: int = 1,
@@ -255,8 +254,8 @@ def meta_learn(
     meta_losses = []
     metrics_list = []
 
+    # [NOTE For now, we don't use a separate validation iterator
     train_iterator = train_iterator_fn(batch_size=batch_size)
-    validation_iterator = validation_iterator_fn(batch_size=batch_size)
 
     # Default value
     if not log_every_n:
@@ -264,13 +263,6 @@ def meta_learn(
 
     for step in range(meta_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
-        # validation_batch = mtp.dataset.get_next(validation_iterator)
-
-        # assert eqx.tree_equal(train_batch, validation_batch)
-        # jax.debug.print(
-        #     "Control sums: {x}", x=jax.tree.map(jnp.sum, train_batch)
-        # )
-
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,
             meta_static,

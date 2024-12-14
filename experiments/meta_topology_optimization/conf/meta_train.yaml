@@ -29,7 +29,7 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 100
+  meta_steps: 1
   task_steps: 10
   log_every_n: 1
   batch_size: 5

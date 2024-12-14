@@ -42,7 +42,6 @@ def run_meta_training(
     meta_learned_model, meta_losses, metrics = meta_learn(
         meta_learner=meta_learner,
         train_iterator_fn=meta_train_iterator_fn,
-        validation_iterator_fn=meta_train_iterator_fn,
         batch_size=batch_size,
         meta_steps=meta_steps,
         task_steps=task_steps,

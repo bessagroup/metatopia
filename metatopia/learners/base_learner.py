@@ -264,19 +264,19 @@ def meta_learn(
 
     for step in range(meta_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
-        validation_batch = mtp.dataset.get_next(validation_iterator)
+        # validation_batch = mtp.dataset.get_next(validation_iterator)
 
-        assert eqx.tree_equal(train_batch, validation_batch)
-        jax.debug.print(
-            "Control sums: {x}", x=jax.tree.map(jnp.sum, train_batch)
-        )
+        # assert eqx.tree_equal(train_batch, validation_batch)
+        # jax.debug.print(
+        #     "Control sums: {x}", x=jax.tree.map(jnp.sum, train_batch)
+        # )
 
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,
             meta_static,
             meta_opt_state,
             train_batch,
-            validation_batch,
+            train_batch,
             task_steps,
         )
 

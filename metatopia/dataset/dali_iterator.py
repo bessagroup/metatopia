@@ -9,8 +9,6 @@ from nvidia.dali.plugin.jax import data_iterator
 
 def get_iterator_fn(path: Path, seed: int):
     # Convert input path to absolute path relative to cwd
-
-    
     common_kwd = {
         "file_root": path,
         "seed": seed,
@@ -30,7 +28,6 @@ def get_iterator_fn(path: Path, seed: int):
         auto_reset=False,
     )
     def iterator_fn():
-
         forces = fn.readers.numpy(
             file_filter="*forces.npy", name="forces", **common_kwd
         )

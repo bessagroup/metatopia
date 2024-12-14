@@ -29,10 +29,16 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 1
+  meta_steps: 20
   task_steps: 10
-  log_every_n: 1
-  batch_size: 5
+  log_every_n: 1_000
+  batch_size: 1
 
 # Specifies the save folder
-experiment_name: Reptile
+experiment_name: ReptileConditionedSirenTuning
+
+hydra:
+  sweeper:
+    params:
+      meta_learner.meta_opt.learning_rate: 1e-6, 1e-5
+      base_model.omega_0: 30.0, 60.0

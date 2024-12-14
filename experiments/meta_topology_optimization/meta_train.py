@@ -149,6 +149,19 @@ def main(cfg: DictConfig) -> None:
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
+    # Calculate the average loss over the first and last 10% of the meta steps
+    # to get a sense of the convergence
+    first_10_mean = meta_losses[: int(0.1 * len(meta_losses))].mean()
+    last_10_mean = meta_losses[int(0.9 * len(meta_losses)) :].mean()
+
+    mtp.logger.info(
+        f"Average loss over the first 10% of meta steps: {first_10_mean:.5f}"
+    )
+
+    mtp.logger.info(
+        f"Average loss over the last 10% of meta steps: {last_10_mean:.5f}"
+    )
+
     save_path = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
 
     # Save the model

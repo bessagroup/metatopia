@@ -34,6 +34,11 @@ def main(cfg: DictConfig) -> None:
     # Data sample
     sample = instantiate(cfg.problem)
 
+    reference_rho = np.ones(domain_shape) * sample["target_vf"]
+    reference_compliance = solver(reference_rho, sample)
+
+    sample = eqx.tree_at(lambda x: x["reference_compliance"], sample, reference_compliance)
+    
     density_filter = get_cone_filter(
         domain_shape, filter_radius=cfg.top_opt.filter_radius
     )

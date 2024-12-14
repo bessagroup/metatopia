@@ -18,7 +18,7 @@ meta_learner:
   _partial_: True
   meta_opt:
     _target_: optax.adam
-    learning_rate: 1e-4
+    learning_rate: 1e-6
 
   task_opt:
     _target_: optax.adam

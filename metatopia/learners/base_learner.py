@@ -244,8 +244,9 @@ def meta_learn(
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
 
-    meta_params, meta_static = eqx.partition(meta_learner.base_model,
-                                             meta_learner.meta_filter)
+    meta_params, meta_static = eqx.partition(
+        meta_learner.base_model, meta_learner.meta_filter
+    )
 
     meta_opt_state = meta_learner.meta_opt.init(meta_params)
 
@@ -264,6 +265,11 @@ def meta_learn(
     for step in range(meta_steps):
         train_batch = mtp.dataset.get_next(train_iterator)
         validation_batch = mtp.dataset.get_next(validation_iterator)
+
+        assert eqx.tree_equal(train_batch, validation_batch)
+        jax.debug.print(
+            "Control sums: {x}", x=jax.tree.map(jnp.sum, train_batch)
+        )
 
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,

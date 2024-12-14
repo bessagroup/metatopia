@@ -1,11 +1,11 @@
 # @package _global_
 
 defaults: 
-  - model: residual_siren
+  - model: siren
   - _self_
 
 model: 
-  omega_0: 30.0
+  omega_0: 60.0
 
 opt:
   _target_: optax.adam

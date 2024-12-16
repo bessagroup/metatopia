@@ -1,3 +1,4 @@
+"""CVXOPT throws Typeerror: buffer format when not using float64"""
 import cvxopt
 import cvxopt.cholmod
 import jax
@@ -6,13 +7,15 @@ import numpy as np
 from omegaconf import DictConfig
 
 
-def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
+def get_elem_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
+    """Obtain the stiffness matrix for a single element.
+
+    Assumes a 2D plane stress problem with Quad4 elements.  
+    """
     H = Ly / Ny
     W = Lx / Nx
-
     # Element stiffness matrix (scaled)
     E, nu = young, poisson
-
     k = np.array(
         [
             12 * H**2 - 6 * W**2 * nu + 6 * W**2,
@@ -25,7 +28,6 @@ def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
             36 * H * W * (0.125 - 0.375 * nu),
         ]
     )
-
     return (
         E
         / (36 * W * H * (1 - nu**2))
@@ -44,7 +46,7 @@ def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
     )
 
 
-def young_modulus(x, E_0, E_min, p=3):
+def young_modulus(x, E_0, E_min, p=3.0):
     return E_min + x**p * (E_0 - E_min)
 
 
@@ -122,9 +124,17 @@ def displace_cvxopt(
     return u_values[index_map]
 
 
-def compliance(x_phys, u, ke):
+def compliance(Ny, Nx, u, ke):
+    """Computes un-scaled compliance of the structure.
+
+    c(x) = \Sum_{e=1}^{Nx*Ny} u^T @ ke @ u 
+         = \Sum_{e=1}^{Nx*Ny} E(xe) u^T @ ke0 @ u
+
+    This function calculates u^T @ ke0 @ u for each element.
+    """
+    # TODO: Cant this just be F @ u?
     # index map
-    Ny, Nx = x_phys.shape
+    # Ny, Nx = x_phys.shape
     ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))  # x, y coords
 
     # nodes
@@ -149,17 +159,16 @@ def compliance(x_phys, u, ke):
     # select from u matrix
     u_selected = u[all_ixs]
 
-    # compute x^penalty * U.T @ ke @ U in a vectorized way
+    # compute U.T @ ke @ U in a vectorized way
     ke_u = np.einsum("ij,jkl->ikl", ke, u_selected)
     ce = np.einsum("ijk,ijk->jk", u_selected, ke_u)
-    return ce.T
+    return ce.T  # This is elementwise compliances [same shape as x_phys]
 
 
 def setup_solver_cvxopt(cfg: DictConfig):
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+    ke = get_elem_stiffness_matrix(
+        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny)
 
     def compliance_fn_cvxopt(x, normals, forces):
         x = np.asarray(x)
@@ -180,12 +189,12 @@ def setup_solver_cvxopt(cfg: DictConfig):
             E_min=cfg.young_min,
             E_0=cfg.young,
         )
-
-        ce = compliance(x, u, ke)
+        Ny, Nx = x.shape
+        ce = compliance(Ny, Nx, u, ke)
 
         return ce
 
-    @jax.custom_jvp
+    # @jax.custom_jvp
     def compliance_fn(x, problem):
         def _compliance_fn_host(x, normals, forces, id):
             try:
@@ -213,12 +222,12 @@ def setup_solver_cvxopt(cfg: DictConfig):
             vectorized=False,
         )
 
-    @compliance_fn.defjvp
-    def f_jvp(primals, tangents):
-        (x, problem) = primals
-        (x_dot, p_dot) = tangents
-        ce = compliance_fn(x, problem)  # Primal out
-        return ce, ce
+    # @compliance_fn.defjvp
+    # def f_jvp(primals, tangents):
+    #     (x, problem) = primals
+    #     (x_dot, p_dot) = tangents
+    #     ce = compliance_fn(x, problem)  # Primal out
+    #     return ce, ce
 
     # Variables aliases
     E_min = cfg.young_min
@@ -228,7 +237,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
     def simp(x):
         return E_min + x ** (p) * (E_0 - E_min)
 
-    @jax.custom_vjp
+    @jax.custom_vjp  # TODO: Convert to custom_jvp
     def compliance_loss_jax(x, problem):
         ce = compliance_fn(x, problem)
         c = ce * simp(x)  # SIMP law
@@ -239,7 +248,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
         c = ce * simp(x)
         return jnp.sum(c), (x, ce)
 
-    def compliance_bwd(res, g):
+    def compliance_bwd(res, g):  # TODO: This is incorrect
         x, ce = res
         c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
         return (c, None)
@@ -248,13 +257,142 @@ def setup_solver_cvxopt(cfg: DictConfig):
     return compliance_loss_jax
 
 
+########### TESTING a new solver ################
+
+def setup_solver_cvxopt_test(cfg: DictConfig):
+    """Returns a function that computes the compliance.
+
+    This function has the following properties:
+    1. Wrapped with a custom JAX VJP / JVP rule
+    2. JITable using pure_callback
+
+    Accepts the following arguments:
+    - x: Design variables after all filtering
+    - penalty: The SIMP penalty
+
+    Note:
+    Assumes SIMP interpolation law.
+    """
+    # Get details from config
+    young_mod, young_min, poisson, Nx, Ny, Lx, Ly = (
+        cfg.young, cfg.young_min, cfg.poisson, cfg.Nx, cfg.Ny, cfg.Lx, cfg.Ly)
+
+    # prereqs for compliance calculation
+    ke = get_elem_stiffness_matrix(young_mod, poisson, Lx, Ly, Nx, Ny)
+
+    # Host-side calculations involving cvxopt
+
+    def _compliance_fn_cvxopt(x, normals, forces, penalty):
+        """Computes the compliance using cvxopt.
+
+        Completely blacbox
+        """
+        x = np.asarray(x)
+        normals = np.ravel(normals)
+        forces = np.ravel(forces)
+        penalty = np.asarray(penalty)
+        fixdofs = np.flatnonzero(normals.ravel())
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
+        freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
+        u = displace_cvxopt(
+            x,
+            ke,
+            forces,
+            freedofs,
+            fixdofs,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young_mod)
+        ce = compliance(Ny, Nx, u, ke)  # TODO: This should be full compliance
+        return ce
+
+    # Wrap host-side with pure_callback
+    def compliance_fn(x, problem, penalty):
+        """Returns a pure_callback compliant function for compliance."""
+
+        def _compliance_fn_host(x, normals, forces, id, penalty):
+            try:
+                result = _compliance_fn_cvxopt(x, normals, forces, penalty)
+            except ArithmeticError:
+                # Skip the result if there is an error
+                result = np.zeros_like(x)
+                print(
+                    f"Skipping problem {id} due to arithmetic error",
+                )
+            return result.astype(x.dtype)
+
+        result_shape_dtypes = jax.ShapeDtypeStruct(
+            jnp.broadcast_shapes(x.shape), x.dtype)
+        return jax.pure_callback(
+            _compliance_fn_host,
+            result_shape_dtypes,
+            x,
+            problem["normals"],
+            problem["forces"],
+            problem["id"],
+            penalty,
+            vectorized=False)
+
+    @jax.custom_vjp
+    def compliance_loss_fn(x_filtered, problem, penalty):
+        ce = compliance_fn(x_filtered, problem, penalty)
+        # E(x_e) * ce
+        c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+        return jnp.sum(c)
+
+    def compliance_loss_fn_forward(x_filtered, problem, penalty):
+        ce = compliance_fn(x_filtered, problem, penalty)
+        c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+        return jnp.sum(c), (ce, x_filtered, penalty)
+
+    def compliance_loss_fn_backward(res, g):
+        ce, x_filtered, penalty = res
+        dcdx = -ce * penalty * \
+            x_filtered**(penalty - 1) * (young_mod - young_min)
+        dcdp = -ce * (x_filtered**penalty) * \
+            (young_mod - young_min) * jnp.log(x_filtered)
+        return (dcdx * g, None, jnp.sum(dcdp) * g)
+
+    compliance_loss_fn.defvjp(
+        compliance_loss_fn_forward, compliance_loss_fn_backward)
+
+    # @jax.custom_jvp(nondiff_argnums=(1,))
+    # def compliance_loss_fn(x_filtered, problem, penalty):
+    #     ce = compliance_fn(x_filtered, problem, penalty)
+    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+    #     return jnp.sum(c)
+
+    # @compliance_loss_fn.defjvp
+    # def compliance_loss_fn_fwd(problem, primals, tangents):
+    #     x_filtered, penalty = primals
+    #     x_dot, p_dot = tangents
+    #     # Calculate primals output
+    #     ce = compliance_fn(x_filtered, problem, penalty)
+    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+    #     primals_out = jnp.sum(c)
+    #     # Calculate tangents output - two parts
+    #     dcdx = -ce * penalty * \
+    #         x_filtered**(penalty - 1) * (young_mod - young_min)
+    #     contrib_from_x = jnp.sum(dcdx * x_dot)
+    #     dcdp = -ce * (x_filtered**penalty) * \
+    #         (young_mod - young_min) * jnp.log(x_filtered)
+    #     contrib_from_p = jnp.sum(dcdp * p_dot)
+    #     tangents_out = contrib_from_x + contrib_from_p
+    #     return primals_out, tangents_out
+
+    return compliance_loss_fn
+
+
+# Forlater
+
+
 def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     """
     This solver only has forward mode implemented but returns strain energies
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
+    ke = get_elem_stiffness_matrix(
         cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
     )
 
@@ -311,7 +449,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
     E_0 = cfg.young
     p = cfg.penalty
 
-    simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
+    def simp(x): return E_min + x ** (p) * (E_0 - E_min)
 
     def compliance_loss_elementwise(x, problem):
         ce = compliance_fn(x, problem)
@@ -319,3 +457,48 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
         return jnp.sum(c), ce
 
     return compliance_loss_elementwise
+
+
+# test some functions
+
+if __name__ == "__main__":
+    # enabel x64 for CVXOPT
+    jax.config.update("jax_enable_x64", True)
+    from metatopia.dataset import mbb_beam
+    # create a dictconfig for testing
+    cfg = DictConfig(
+        {
+            "young": 1.0,
+            "poisson": 0.3,
+            "Nx": 20,
+            "Ny": 10,
+            "Lx": 2,
+            "Ly": 1,
+            "penalty": 3.0,
+            "young_min": 1e-9,
+            "volfrac": 0.3,
+        }
+    )
+    problem_sample = mbb_beam(width=cfg.Nx, height=cfg.Ny,
+                              target_vf=cfg.volfrac)
+    x_filtered = jnp.ones((cfg.Ny, cfg.Nx)) * cfg.volfrac
+    # get the solver
+    compliance_loss_fn = setup_solver_cvxopt_test(cfg)
+
+    # # test the compliance loss
+    # comp_val = compliance_loss_fn(x_filtered, problem_sample, cfg.penalty)
+    # print(comp_val)
+    # # Check the gradient
+    # grad_x = jax.grad(compliance_loss_fn, argnums=0)(
+    #     x_filtered, problem_sample, cfg.penalty)
+    # print(grad_x)
+    # # Check grad w.rt penalty
+    # grad_p = jax.grad(compliance_loss_fn, argnums=2)(
+    #     x_filtered, problem_sample, cfg.penalty)
+    # print(grad_p)
+
+    # Chck using finite difference
+    from jax.test_util import check_grads
+    def comp_fn_x(p): return compliance_loss_fn(x_filtered, problem_sample, p)
+    check_grads(comp_fn_x, (cfg.penalty, ),
+                order=1, modes=["rev"])

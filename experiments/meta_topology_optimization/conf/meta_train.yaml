@@ -1,20 +1,23 @@
 # @package _global_
 
 defaults:
-- _self_
 - hydra: default
 - top_opt: default
 - base_model: siren_conditioned
 - dataset: default
+- _self_
 
 model_key: 
   _target_: jax.random.key
   seed: 0
 
+base_model:
+  omega_0: 60.0
+
 resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  _target_: metatopia.learners.Reptile
+  _target_: metatopia.learners.MAML
   _partial_: True
   meta_opt:
     _target_: optax.adam
@@ -29,9 +32,9 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 20
-  task_steps: 10
-  log_every_n: 1_000
+  meta_steps: 500
+  task_steps: 2
+  log_every_n: 50
   batch_size: 1
 
 # Specifies the save folder
@@ -40,5 +43,5 @@ experiment_name: ReptileConditionedSirenTuning
 hydra:
   sweeper:
     params:
-      meta_learner.meta_opt.learning_rate: 1e-6, 1e-5
+      dataset.meta_train.seed: 0, 1
       base_model.omega_0: 30.0, 60.0

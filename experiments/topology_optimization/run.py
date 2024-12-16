@@ -37,8 +37,10 @@ def main(cfg: DictConfig) -> None:
     reference_rho = np.ones(domain_shape) * sample["target_vf"]
     reference_compliance = solver(reference_rho, sample)
 
-    sample = eqx.tree_at(lambda x: x["reference_compliance"], sample, reference_compliance)
-    
+    sample = eqx.tree_at(
+        lambda x: x["reference_compliance"], sample, reference_compliance
+    )
+
     density_filter = get_cone_filter(
         domain_shape, filter_radius=cfg.top_opt.filter_radius
     )
@@ -60,9 +62,9 @@ def main(cfg: DictConfig) -> None:
         return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
-            params
-        )
+        (loss, metrics), grads = eqx.filter_value_and_grad(
+            loss_fn, has_aux=True
+        )(params)
 
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)
@@ -161,7 +163,6 @@ def main(cfg: DictConfig) -> None:
     plt.savefig(join(save_path, "final_design.png"))
 
     mtp.logger.info("Done.")
-
 
 
 if __name__ == "__main__":

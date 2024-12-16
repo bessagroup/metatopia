@@ -17,14 +17,14 @@ def siren_weight_init(
     *,
     key: jr.PRNGKey,
 ):
-    out, in_ = weight.shape
+    f_out, f_in = weight.shape
 
     if is_first:
-        lim = 1.0 / in_
+        lim = 1.0 / f_in
     else:
-        lim = math.sqrt(6.0 / in_) / omega_0
+        lim = math.sqrt(6.0 / f_in) / omega_0
 
-    return jr.uniform(key, (out, in_), weight.dtype, minval=-lim, maxval=lim)
+    return jr.uniform(key, (f_out, f_in), weight.dtype, minval=-lim, maxval=lim)
 
 
 def init_siren_weights(
@@ -131,6 +131,7 @@ class ModulatedSineLayer(eqx.Module):
 ###############################################################################
 class Siren(eqx.Module):
     layers: List
+    name: str = "Siren"
 
     def __init__(
         self,
@@ -175,8 +176,7 @@ class Siren(eqx.Module):
             final_layer = eqx.nn.Linear(
                 hidden_features, out_features, key=keys[-1]
             )
-            # [NOTE: The last linear layer uses the same initialization as
-            # sine layers
+            # [NOTE] LInear layers require explicit initialization
             final_layer = init_siren_weights(
                 final_layer, omega_0=omega_0, is_first=False, key=keys[-1]
             )
@@ -193,7 +193,7 @@ class Siren(eqx.Module):
 
     def __call__(self, x):
         for layer in self.layers[:-1]:
-            x = layer(x)  # Note: Activations are already included
+            x = layer(x)
         return self.layers[-1](x)
 
 
@@ -206,6 +206,7 @@ class ResidualSiren(eqx.Module):
     first_layer: SineLayer
     resnet_blocks: List[List[SineLayer]]
     output_layer: eqx.Module
+    name: str = "ResidualSiren"
 
     def __init__(
         self,
@@ -288,6 +289,7 @@ class ResidualSiren(eqx.Module):
 ###############################################################################
 class ModulatedSiren(eqx.Module):
     layers: List
+    name: str = "ModulatedSiren"
 
     def __init__(
         self,
@@ -368,6 +370,7 @@ class LatentModulatedSiren(eqx.Module):
     modulate_shift: bool
     n_film_layers: int
     n_film_params_per_layer: int
+    name: str = "LatentModulatedSiren"
 
     def __init__(
         self,

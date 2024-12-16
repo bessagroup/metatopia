@@ -242,7 +242,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
     def compliance_bwd(res, g):
         x, ce = res
         c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
-        return (c, None)
+        return (g * c, None)
 
     compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)
     return compliance_loss_jax

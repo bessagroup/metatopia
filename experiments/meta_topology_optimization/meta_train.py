@@ -124,6 +124,9 @@ def main(cfg: DictConfig) -> None:
     )
 
     mtp.logger.info(
+        f"Using {base_model.name} with ω₀={base_model.layers[0].omega_0:.2f}."
+    )
+    mtp.logger.info(
         f"Training {meta_learner.name} for "
         f"{cfg.meta_train.meta_steps} outer steps, "
         f"{cfg.meta_train.task_steps} inner steps, "

@@ -260,8 +260,8 @@ def meta_learn(
     # Default value
     if not log_every_n:
         log_every_n = max(1, meta_steps // 10)
-
     for step in range(meta_steps):
+
         train_batch = mtp.dataset.get_next(train_iterator)
         meta_params, meta_static, meta_opt_state, meta_loss, metrics = update(
             meta_params,

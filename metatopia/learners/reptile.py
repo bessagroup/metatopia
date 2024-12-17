@@ -4,13 +4,9 @@ import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
+import jax.tree as jt
 import optax
 from jaxtyping import PyTree
-
-from metatopia.utils import (
-    tree_add_scalar_mul,
-    tree_mean,
-)
 
 from .base_learner import (
     AbstractMetaLearner,
@@ -53,7 +49,7 @@ class Reptile(AbstractMetaLearner):
         self.meta_filter = meta_filter
 
     def meta_loss_value_and_grad(
-        self, params, static, train_batch, validation_batch, task_steps
+        self, params, static, train_batch, task_steps
     ) -> Tuple[Tuple[jax.Array, MetaMetrics], PyTree]:
         (
             adapted_params,
@@ -63,12 +59,11 @@ class Reptile(AbstractMetaLearner):
             meta_losses,
             meta_metrics,
         ) = self.adapt_and_evaluate(
-            params, static, train_batch, validation_batch, task_steps
+            params, static, train_batch, train_batch, task_steps
         )
 
-        adapted_params = tree_mean(adapted_params)
-        meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
-
+        adapted_params = jt.map(lambda x: x.mean(axis=0), adapted_params)
+        meta_grad = jt.map(jnp.subtract, params, adapted_params)
         meta_loss = jnp.mean(meta_losses)
 
         return (meta_loss, meta_metrics), meta_grad
@@ -90,7 +85,6 @@ class Reptile(AbstractMetaLearner):
             meta_params,
             meta_static,
             train_batch,
-            validation_batch,
             task_steps,
         )
 

@@ -65,6 +65,7 @@ def get_loss_fn(
     design_parameterisation: Callable,
     condition_on_strain_energy: bool,
     kind: Literal["thresholded", "standard"] = "standard",
+    return_design: bool = False,
 ) -> Tuple[Callable, Callable]:
 
     ####################################################################
@@ -90,7 +91,17 @@ def get_loss_fn(
         loss = compliance / sample["reference_compliance"]
         volume = jnp.mean(rho)
 
-        return loss, {"compliance": compliance, "volume": volume}
+        if not return_design:
+            return loss, {
+                "compliance": compliance,
+                "volume": volume,
+            }
+        else:
+            return loss, {
+                "compliance": compliance,
+                "volume": volume,
+                "design": rho,
+            }
 
     return loss_fn
 
@@ -254,4 +265,3 @@ def load_learned_model(
     meta_learned_model = mtpu.load_tree(generic_model, path, "learned_model")
 
     return meta_learned_model
-

@@ -120,7 +120,9 @@ def run_meta_testing(
         "volume": aggregated_results.outer_metrics["volume"],
     }
 
-    return pd.DataFrame(column_map)
+    df = pd.DataFrame(column_map)
+
+    return df
 
 
 ###############################################################################

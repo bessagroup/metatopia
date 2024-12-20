@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from omegaconf import DictConfig
+from functools import partial
 
 
 def get_elem_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
@@ -194,7 +195,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
 
         return ce
 
-    # @jax.custom_jvp
+    @jax.custom_jvp
     def compliance_fn(x, problem):
         def _compliance_fn_host(x, normals, forces, id):
             try:
@@ -222,12 +223,12 @@ def setup_solver_cvxopt(cfg: DictConfig):
             vectorized=False,
         )
 
-    # @compliance_fn.defjvp
-    # def f_jvp(primals, tangents):
-    #     (x, problem) = primals
-    #     (x_dot, p_dot) = tangents
-    #     ce = compliance_fn(x, problem)  # Primal out
-    #     return ce, ce
+    @compliance_fn.defjvp
+    def f_jvp(primals, tangents):
+        (x, problem) = primals
+        (x_dot, p_dot) = tangents
+        ce = compliance_fn(x, problem)  # Primal out
+        return ce, ce
 
     # Variables aliases
     E_min = cfg.young_min
@@ -307,6 +308,7 @@ def setup_solver_cvxopt_test(cfg: DictConfig):
         return ce
 
     # Wrap host-side with pure_callback
+    @jax.custom_jvp
     def compliance_fn(x, problem, penalty):
         """Returns a pure_callback compliant function for compliance."""
 
@@ -333,6 +335,13 @@ def setup_solver_cvxopt_test(cfg: DictConfig):
             penalty,
             vectorized=False)
 
+    @compliance_fn.defjvp
+    def f_jvp(primals, tangents):
+        (x, problem) = primals
+        (x_dot, p_dot) = tangents
+        ce = compliance_fn(x, problem)  # Primal out
+        return ce, ce
+
     @jax.custom_vjp
     def compliance_loss_fn(x_filtered, problem, penalty):
         ce = compliance_fn(x_filtered, problem, penalty)
@@ -356,29 +365,32 @@ def setup_solver_cvxopt_test(cfg: DictConfig):
     compliance_loss_fn.defvjp(
         compliance_loss_fn_forward, compliance_loss_fn_backward)
 
-    # @jax.custom_jvp(nondiff_argnums=(1,))
+    # @partial(jax.custom_jvp, nondiff_argnums=(1,))
     # def compliance_loss_fn(x_filtered, problem, penalty):
     #     ce = compliance_fn(x_filtered, problem, penalty)
-    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
-    #     return jnp.sum(c)
+    #     return ce
 
     # @compliance_loss_fn.defjvp
     # def compliance_loss_fn_fwd(problem, primals, tangents):
     #     x_filtered, penalty = primals
     #     x_dot, p_dot = tangents
     #     # Calculate primals output
-    #     ce = compliance_fn(x_filtered, problem, penalty)
-    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
-    #     primals_out = jnp.sum(c)
+    #     primals_out = ce = compliance_loss_fn(x_filtered, problem, penalty)
+
     #     # Calculate tangents output - two parts
     #     dcdx = -ce * penalty * \
     #         x_filtered**(penalty - 1) * (young_mod - young_min)
-    #     contrib_from_x = jnp.sum(dcdx * x_dot)
+    #     contrib_from_x = dcdx * x_dot
     #     dcdp = -ce * (x_filtered**penalty) * \
     #         (young_mod - young_min) * jnp.log(x_filtered)
-    #     contrib_from_p = jnp.sum(dcdp * p_dot)
+    #     contrib_from_p = dcdp * p_dot
     #     tangents_out = contrib_from_x + contrib_from_p
     #     return primals_out, tangents_out
+
+    # def compliance_loss_summed(x_filtered, problem, penalty):
+    #     ce = compliance_loss_fn(x_filtered, problem, penalty)
+    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+    #     return jnp.sum(c)
 
     return compliance_loss_fn
 
@@ -470,8 +482,8 @@ if __name__ == "__main__":
         {
             "young": 1.0,
             "poisson": 0.3,
-            "Nx": 20,
-            "Ny": 10,
+            "Nx": 4,
+            "Ny": 2,
             "Lx": 2,
             "Ly": 1,
             "penalty": 3.0,
@@ -486,11 +498,11 @@ if __name__ == "__main__":
     compliance_loss_fn = setup_solver_cvxopt_test(cfg)
 
     # # test the compliance loss
-    # comp_val = compliance_loss_fn(x_filtered, problem_sample, cfg.penalty)
+    comp_val = compliance_loss_fn(x_filtered, problem_sample, cfg.penalty)
     # print(comp_val)
     # # Check the gradient
-    # grad_x = jax.grad(compliance_loss_fn, argnums=0)(
-    #     x_filtered, problem_sample, cfg.penalty)
+    grad_x = jax.grad(compliance_loss_fn, argnums=0)(
+        x_filtered, problem_sample, cfg.penalty)
     # print(grad_x)
     # # Check grad w.rt penalty
     # grad_p = jax.grad(compliance_loss_fn, argnums=2)(

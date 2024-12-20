@@ -1,3 +1,14 @@
+"""Run bilevel optimization for topology optimization.
+
+Consider neural TO as a single task.
+Thus, it is unconstrained.
+
+Exp 1. Tune "p" and "beta"
+    - Inner loss = compliance c
+    - Outer loss = c@p=1 + discreteness measure + vol frac violation
+
+
+"""
 import time
 from typing import Callable
 
@@ -14,13 +25,16 @@ from metatopia.dataset import AbstractTaskIterator
 from metatopia.models import get_design_parameterisation
 from omegaconf import DictConfig
 from plot import create_topology_animation
+from utils import discreteness_measure
 
-
+jax.config.update("jax_disable_jit", True)
 jax.config.update("jax_enable_x64", True)
 
 ###############################################################################
 # Data iterators
 ###############################################################################
+
+
 class MockTaskIterator(AbstractTaskIterator):
     generator_fn: Callable
     batch_size: int
@@ -91,6 +105,33 @@ def run_meta_testing(
     return (adapted_params_mtl, adapted_params_std, metrics_mtl, metrics_std)
 
 
+class BilevelContainerModel(eqx.Module):
+    """
+    A container for the inner model and the hyper model.
+    """
+
+    inner_model: eqx.Module
+    hyper_model: dict
+
+    def __init__(
+            self,
+            inner_model: eqx.Module,
+            hyper_model: dict = None):
+        self.inner_model = inner_model
+        self.hyper_model = hyper_model
+
+    @property
+    def params(self):
+        return self.inner_model.params  # TODO: This is not correct
+
+    @property
+    def hyper_params(self):
+        return self.hyper_model
+
+    def __call__(self, x):
+        return self.inner_model(x)
+
+
 ###############################################################################
 # Main script
 ###############################################################################
@@ -99,28 +140,41 @@ def main(cfg: DictConfig) -> None:
     # Topology optimization setup
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtp.utils.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
-
-    # Reparameterization model
-    base_model = instantiate(cfg.base_model)
-
+    solver = mtp.solver.setup_solver_cvxopt_test(cfg.top_opt)
     design_parameterisation = get_design_parameterisation(cfg)
-    task_filter, meta_filter = mtp.learners.get_filters(
-        name=cfg.filters, model=base_model
-    )
+    sample = instantiate(cfg.problem)
 
-    def loss_fn(params, static, sample):
+    def loss_fn(params, static, sample, penalty):
+        """Task loss function.
+
+        Calculates compliance and normalizes it by the reference compliance.
+        """
+        rho = design_parameterisation(coords, sample, params, static)
+        compliance = solver(rho, sample, penalty)
+        loss = compliance  # / sample["reference_compliance"]
+        return loss, {"rho": rho, "compliance": compliance}
+
+    def outer_loss_fn(params, static, sample):
+        """Outer loss function.
+
+        Calculates compliance and normalizes it by the reference compliance.
+        """
         rho = design_parameterisation(coords, sample, params, static)
         compliance = solver(rho, sample)
         loss = compliance / sample["reference_compliance"]
         return loss, {"rho": rho, "compliance": compliance}
 
-    sample = instantiate(cfg.problem)
+    # Inner and Outer models
+    inner_model = instantiate(cfg.base_model)
+    hyper_model = {k: jnp.array(v) for k, v in cfg.hyper_params.items()}
+    base_model = BilevelContainerModel(
+        inner_model=inner_model, hyper_model=hyper_model)
+    task_filter, meta_filter = mtp.learners.get_filters(
+        name=cfg.filters, model=base_model)
 
     # Calculate the reference compliance
     reference_compliance = solver(
-        jnp.ones(domain_shape) * sample["target_vf"], sample
-    )
+        jnp.ones(domain_shape) * sample["target_vf"], sample, 3.0)
     sample["reference_compliance"] = reference_compliance
 
     def mock_iterator_fn(batch_size):

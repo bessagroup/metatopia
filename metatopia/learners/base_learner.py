@@ -1,5 +1,5 @@
 """
-Module description
+Main module for meta-learning.
 """
 
 # Modules
@@ -36,6 +36,7 @@ __status__ = "Stable"
 
 
 # =============================================================================
+
 class AbstractMetaLearner(eqx.Module, strict=True):
     base_model: AbstractVar[eqx.Module]
     task_opt: AbstractVar[optax.GradientTransformation]
@@ -87,6 +88,35 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     - CAVIA: adapt only the 'context' parameters
     
     """
+    @abstractmethod
+    def inject_meta_params_into_task(self,
+                                     meta_params: PyTree,
+                                     meta_static: PyTree
+                                     ) -> Tuple[PyTree, PyTree, optax.OptState, dict]:
+        """Configures the task optimization with meta parameters.
+
+        Provides the link between the meta-parameters and the inner
+        task optimization process. This function is used to inject
+        parameters such as:
+        - optimizer hyper-parameters (e.g. MetaSGD)
+        - task-specific hyper-parameters (e.g. inner model initialization)
+
+        This function is called once before each task optimization.
+
+        This should return the task-parameters to be updated by the task optimizer
+        as well as the task state, which contains the task-specific hyper-parameters
+        and the task optimizer state, which can be updated during the task optimization.
+        """
+        pass
+
+    @abstractmethod
+    def task_callback(self, task_opt_state: optax.OptState,
+                      dynamic_params: dict):
+        """Called after each inner adaptation step.
+
+        Should return the updated task optimizer state and dynamic parameters.
+        """
+        pass
 
     def adapt(
         self,
@@ -95,6 +125,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         batch: Any,
         task_steps: int,
         task_opt_state: optax.OptState,
+        dynamic_params: dict,
         first_order: bool = False,
         use_grad_checkpointing: bool = False,
     ) -> Tuple[PyTree, PyTree, jax.Array, TaskMetrics]:
@@ -131,6 +162,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             sample: Any,
             task_steps: int,
             task_opt_state: optax.OptState,
+            dynamic_params: dict
         ):
             """
             Single task adaptation.
@@ -140,50 +172,53 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             """
 
             def scan_fn(carry, _):
-                task_params, opt_state = carry
+                task_params, opt_state, dynamic_params = carry
                 (loss, metrics), grads = eqx.filter_value_and_grad(
-                    self.task_loss_fn, has_aux=True
-                )(task_params, task_static, sample)
+                    self.task_loss_fn, has_aux=True)(
+                    task_params, task_static, sample,
+                    dynamic_params)
 
                 if first_order:
                     grads = jax.lax.stop_gradient(grads)
 
-                updates, opt_state = self.task_opt.update(grads, opt_state)
+                updates, opt_state = self.task_opt.update(grads,
+                                                          opt_state)
                 task_params = eqx.apply_updates(task_params, updates)
-
-                return (task_params, opt_state), (
+                # update the hyper-parameters
+                opt_state, dynamic_params = self.task_callback(
+                    opt_state, dynamic_params)
+                return (task_params, opt_state, dynamic_params), (
                     loss,
                     metrics,
                 )
 
-            # opt_state = self.task_opt.init(task_params)
-            # opt_state['learning_rate'] = meta_params['learning_rate']
-
-            (task_params, task_opt_state), (losses, metrics) = eqxi.scan(
+            (task_params, task_opt_state, dynamic_params), (losses, metrics) = eqxi.scan(
                 scan_fn,
-                (task_params, task_opt_state),
+                (task_params, task_opt_state, dynamic_params),
                 None,
                 length=task_steps,
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
-            # TODO: Have to comment the following lines later for efficiency
-            # ...
-            final_loss, final_metrics = self.task_loss_fn(
-                task_params, task_static, sample
-            )
+            # # TODO: Have to comment the following lines later for efficiency
+            # # ...
+            # final_loss, final_metrics = self.task_loss_fn(
+            #     task_params, task_static, sample
+            # )
 
-            losses = tree_extend(losses, final_loss)
-            metrics = tree_extend(metrics, final_metrics)
+            # losses = tree_extend(losses, final_loss)
+            # metrics = tree_extend(metrics, final_metrics)
             # ...
 
             return task_params, task_static, losses, metrics
 
-        # Perform the adaptation
+        # Perform the adaptation by vmapping over a batch
         adapted_params, _, losses, metrics = eqx.filter_vmap(
-            _adapt, in_axes=(None, None, 0, None, None)
-        )(task_params, task_static, batch, task_steps, task_opt_state)
+            _adapt, in_axes=(None, None, 0, None, None, None)
+        )(task_params, task_static, batch, task_steps, task_opt_state,
+          dynamic_params)
 
-        return adapted_params, losses, metrics  # The losses here represent the losses at each step of inner loop
+        # The losses here represent the losses at each step of inner loop
+        return adapted_params, losses, metrics
 
     # [NOTE] This function is used to obtain meta gradients
     def adapt_and_evaluate(
@@ -254,7 +289,7 @@ def meta_learn(
     log_every_n: int = None,
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
     """Performs meta-learning using the provided meta-learner."""
-    
+
     meta_params, meta_static = eqx.partition(
         meta_learner.base_model, meta_learner.meta_filter
     )

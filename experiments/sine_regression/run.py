@@ -14,7 +14,8 @@ from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
 from plot import plot_sinusoids
 
-
+# disable jit
+# jax.config.update("jax_disable_jit", True)
 jax.config.update("jax_enable_x64", True)
 
 
@@ -54,12 +55,13 @@ def mse_loss_fn(params, static, sample):
     return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def task_loss_fn(params, static, sample):
+def task_loss_fn(params, static, sample, dynamic_params=None):
     loss = mse_loss_fn(params, static, sample)
     return loss, None
 
 
-def meta_loss_fn(params, static, sample):
+def meta_loss_fn(params, static, sample, dynamic_params=None,
+                 meta_params=None):
     loss = mse_loss_fn(params, static, sample)
     return loss, None
 
@@ -107,23 +109,22 @@ def run_meta_testing(
     meta_test_batch,
     task_steps,
 ):
-
     mtp.logger.info(f"Running meta-testing with {task_steps} steps.")
-
+    # With meta-learning
     params_mtl, static_mtl = eqx.partition(
-        meta_learned_model, meta_learner.task_filter
-    )
+        meta_learned_model, meta_learner.task_filter)
+    # Without meta-learning
     params_std, static_std = eqx.partition(
-        base_model, meta_learner.task_filter
-    )
-
-    adapted_params_mtl, _, _ = meta_learner.adapt(
-        params_mtl, static_mtl, meta_test_batch, task_steps
-    )
-
-    adapted_params_std, _, _ = meta_learner.adapt(
-        params_std, static_std, meta_test_batch, task_steps
-    )
+        base_model, meta_learner.task_filter)
+    # Adapt the models to the meta-test tasks
+    adapted_params_mtl, *_ = meta_learner.adapt(
+        params_mtl, static_mtl, meta_test_batch, task_steps,
+        meta_learner.task_opt.init(params_mtl),
+        dynamic_params=None)
+    adapted_params_std, *_ = meta_learner.adapt(
+        params_std, static_std, meta_test_batch, task_steps,
+        meta_learner.task_opt.init(params_std),
+        dynamic_params=None)
 
     @partial(jax.vmap, in_axes=(0, None, None))
     def apply_model(params, static, X):

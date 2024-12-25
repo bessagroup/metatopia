@@ -1,12 +1,15 @@
 """
 Main module for meta-learning.
+
+Checks required by Igor
+1. Should we vamp over teh dynamic_params when calculating the meta_loss?
+2. Threading dynamic_params through the task_loss_fn and meta_loss_fn
 """
 
 # Modules
 # =============================================================================
 from abc import abstractmethod
-from typing import Any, Callable, Tuple, Union
-
+from typing import Any, Callable, Tuple, Union, NamedTuple
 import equinox as eqx
 import equinox.internal as eqxi
 import jax
@@ -14,7 +17,6 @@ import jax.numpy as jnp
 import optax
 from equinox import AbstractVar
 from jaxtyping import Array, Float, PyTree
-
 import metatopia as mtp
 
 # Custom types
@@ -25,7 +27,7 @@ from metatopia._custom_types import (
     TaskLosses,
     TaskMetrics,
 )
-from metatopia.utils import tree_extend, tree_stack
+from metatopia.utils import tree_stack
 
 
 # Authorship and Credits
@@ -37,6 +39,14 @@ __status__ = "Stable"
 
 # =============================================================================
 
+class MetaAuxData(NamedTuple):
+    """Auxiliary data for meta-learning."""
+    meta_metrics: Any
+    task_losses: Any
+    task_metrics: Any
+    adapted_task_params: Any
+
+
 class AbstractMetaLearner(eqx.Module, strict=True):
     base_model: AbstractVar[eqx.Module]
     task_opt: AbstractVar[optax.GradientTransformation]
@@ -47,8 +57,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     meta_filter: AbstractVar[PyTree[AxisSpec]]
     name: AbstractVar[str]
 
-    """Abstract base class for meta-learning algorithms.
-    
+    """
+    Abstract base class for meta-learning algorithms.
+
     Parameters
     ----------
     base_model : eqx.Module
@@ -56,29 +67,31 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         that serves as the base learner in the meta-learning process.
     task_opt : optax.GradientTransformation
         Optimizer used for adapting the base learner during the inner loop.
-        Controls how the adaptable parameters are updated during task adaptation.
     meta_opt : optax.GradientTransformation
         Optimizer used for meta-learning. Controls how the meta-parameters
         are updated to improve the adaptation process across tasks.
     task_loss_fn : Callable
-        Loss function used during the inner loop adaptation. Should have signature:
-        (params, static, batch) -> (loss, metrics)
-        where metrics contains the updated  metrics.
-    meta_loss_fn : Callablehparams
+        Loss function used during the inner loop adaptation.
+        Should have signature:
+        (params, static, batch, dynamic_params) -> (loss, metrics)
+        where metrics contains the updated metrics.
+    meta_loss_fn : Callable
         Loss function used for meta-optimization. Should have signature:
-        (params, static, batch) -> (loss, metrics)
+        (params, static, batch, dynamic_params, meta_params) -> (loss, metrics)
         Evaluates the performance of the adapted model.
     task_filter : PyTree[AxisSpec]
-        PyTree of boolean or Callable values matching the structure of base_model.
-        Determines which parameters are adapted in the inner loop.
+        PyTree of boolean or Callable values matching the structure
+        of base_model. Determines which parameters are adapted
+        in the inner loop.
         True/callable indicates parameters to be adapted.
     meta_filter : PyTree[AxisSpec]
-        PyTree of boolean or Callable values matching the structure of base_model.
-        Determines which parameters are meta-learned in the outer loop.
+        PyTree of boolean or Callable values matching the structure
+        of base_model.Determines which parameters are meta-learned
+        in the outer loop.
         True/callable indicates parameters to be meta-learned.
     name : str
         Identifier for the meta-learning algorithm.
-        
+
     Notes
     -----
     The combination of task_filter and meta_filter enables implementation
@@ -86,37 +99,15 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     - MAML: adapt and meta-learn all parameters
     - ANIL: adapt only the last layer
     - CAVIA: adapt only the 'context' parameters
-    
+
+    Important details
+    -----------------
+    1. task_loss_fn signature:
+        def task_loss_fn(task_params, task_static, train_batch, dynamic_params)
+    2. meta_loss_fn signature:
+        def meta_loss_fn(task_params, task_static, validation_batch,
+                         dynamic_params, meta_params)
     """
-    @abstractmethod
-    def inject_meta_params_into_task(self,
-                                     meta_params: PyTree,
-                                     meta_static: PyTree
-                                     ) -> Tuple[PyTree, PyTree, optax.OptState, dict]:
-        """Configures the task optimization with meta parameters.
-
-        Provides the link between the meta-parameters and the inner
-        task optimization process. This function is used to inject
-        parameters such as:
-        - optimizer hyper-parameters (e.g. MetaSGD)
-        - task-specific hyper-parameters (e.g. inner model initialization)
-
-        This function is called once before each task optimization.
-
-        This should return the task-parameters to be updated by the task optimizer
-        as well as the task state, which contains the task-specific hyper-parameters
-        and the task optimizer state, which can be updated during the task optimization.
-        """
-        pass
-
-    @abstractmethod
-    def task_callback(self, task_opt_state: optax.OptState,
-                      dynamic_params: dict):
-        """Called after each inner adaptation step.
-
-        Should return the updated task optimizer state and dynamic parameters.
-        """
-        pass
 
     def adapt(
         self,
@@ -127,7 +118,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         task_opt_state: optax.OptState,
         dynamic_params: dict,
         first_order: bool = False,
-        use_grad_checkpointing: bool = False,
+        use_grad_checkpointing: bool = True,
+        truncated_unroll: bool = False,
+        unrolled_last_steps: int = 1,
     ) -> Tuple[PyTree, PyTree, jax.Array, TaskMetrics]:
         """
         Adapt the base learner to a batch of tasks.
@@ -148,6 +141,11 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         use_grad_checkpointing : bool, optional
             If True, uses gradient checkpointing to reduce memory usage at the cost
             of increased computation time, by default False.
+        truncated_unroll : bool, optional
+            If True, uses truncated backpropagation through time, by default False.
+        unrolled_last_steps : int, optional
+            Number of steps to unroll the last steps of the adaptation process,
+            by default 1 for truncated backpropagation.
 
         Notes
         -----
@@ -155,6 +153,45 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         contains any additional information to be returned from the
         adaptation process.
         """
+        # def _adapt_new(task_params: PyTree,
+        #                task_static: PyTree,
+        #                sample: Any,
+        #                task_steps: int,
+        #                task_opt_state: optax.OptState,
+        #                dynamic_params: dict):
+        #     if truncated_unroll:
+        #         num_steps_to_run = task_steps - unrolled_last_steps
+        #         # Run the first steps
+        #         (task_params, opt_state, dynamic_params), (
+        #             loss,
+        #             metrics,
+        #         ) = _adapt(
+        #             task_params, task_static, sample,
+        #             jax.lax.stop_gradient(num_steps_to_run),
+        #             jax.lax.stop_gradient(task_opt_state),
+        #             jax.lax.stop_gradient(dynamic_params)
+        #         )
+        #         # Run the last steps
+        #         (task_params, opt_state, dynamic_params), (
+        #             loss,
+        #             metrics,
+        #         ) = _adapt(
+        #             task_params, task_static, sample,
+        #             unrolled_last_steps,
+        #             task_opt_state,
+        #             dynamic_params
+        #         )
+        #     else:
+        #         (task_params, opt_state, dynamic_params), (
+        #             loss,
+        #             metrics,
+        #         ) = _adapt(
+        #             task_params, task_static, sample,
+        #             task_steps,
+        #             task_opt_state,
+        #             dynamic_params
+        #         )
+        #     return task_params, task_static, loss, metrics, dynamic_params
 
         def _adapt(
             task_params: PyTree,
@@ -199,82 +236,268 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 length=task_steps,
                 kind=("checkpoint" if use_grad_checkpointing else "lax"),
             )
-            # # TODO: Have to comment the following lines later for efficiency
-            # # ...
-            # final_loss, final_metrics = self.task_loss_fn(
-            #     task_params, task_static, sample
-            # )
-
-            # losses = tree_extend(losses, final_loss)
-            # metrics = tree_extend(metrics, final_metrics)
-            # ...
-
-            return task_params, task_static, losses, metrics
+            return task_params, task_static, losses, metrics, dynamic_params
 
         # Perform the adaptation by vmapping over a batch
-        adapted_params, _, losses, metrics = eqx.filter_vmap(
+        adapted_params, _, losses, metrics, dynamic_params = eqx.filter_vmap(
             _adapt, in_axes=(None, None, 0, None, None, None)
         )(task_params, task_static, batch, task_steps, task_opt_state,
           dynamic_params)
 
         # The losses here represent the losses at each step of inner loop
-        return adapted_params, losses, metrics
+        return adapted_params, losses, metrics, dynamic_params
 
-    # [NOTE] This function is used to obtain meta gradients
-    def adapt_and_evaluate(
-        self,
-        meta_params,
-        meta_static,
-        train_batch,
-        validation_batch,
-        task_steps,
-        first_order=False,
-        use_grad_checkpointing=False,
-    ) -> Tuple[
-        PyTree, PyTree, TaskLosses, TaskMetrics, MetaLosses, MetaMetrics
-    ]:
+    def _get_direct_meta_grads(self, meta_params, adapted_task_params,
+                               task_static,
+                               validation_batch,
+                               dynamic_params):
         """
-        Performs adaptation on a batch of tasks and evaluates the adapted model.
+        Returns the direct meta gradients.
         """
-        model = eqx.combine(meta_params, meta_static)
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        task_opt_state = self.task_opt.init(task_params)
+        def meta_loss(meta_params, task_params):
+            vampped_meta_loss_fn = eqx.filter_vmap(
+                self.meta_loss_fn, in_axes=(0, None, 0, None, None))
+            meta_losses, meta_metrics = vampped_meta_loss_fn(
+                task_params, task_static, validation_batch,
+                dynamic_params, meta_params)
+            return jnp.mean(meta_losses, axis=0), meta_metrics
 
-        task_params, task_losses, task_metrics = self.adapt(
-            task_params,
-            task_static,
-            train_batch,
-            task_steps,
-            task_opt_state,
-            first_order=first_order,
-            use_grad_checkpointing=use_grad_checkpointing,
-        )
+        grad_fn = jax.value_and_grad(meta_loss, has_aux=True, argnums=(0, 1))
+        (loss, meta_metrics), (grad_meta, grad_param) = grad_fn(
+            meta_params, adapted_task_params)
+        return loss, meta_metrics, grad_meta, grad_param
 
-        meta_losses, meta_metrics = eqx.filter_vmap(
-            self.meta_loss_fn, in_axes=(0, None, 0)
-        )(task_params, task_static, validation_batch)
+    def _eval_vec_inv_hess_prod(self, vec, inv_hess_approx_fn,
+                                adapted_task_params, task_static,
+                                train_batch,
+                                autodiff_kwargs):
+        """
+        Returns the vector inverse Hessian product.
+        """
+        task_grad_fn = jax.grad(eqx.filter_vmap(
+                                self.task_loss_fn, in_axes=(0, None, 0)),
+                                has_aux=True, argnums=0)
+        # d1. Compute v x H^-1, where v = dL_meta/d_task_params
+        vec_inv_hess_p = inv_hess_approx_fn(task_grad_fn, vec,
+                                            adapted_task_params, task_static,
+                                            train_batch,
+                                            **autodiff_kwargs)
+        return vec_inv_hess_p
 
-        return (
-            task_params,
-            task_static,
-            task_losses,
-            task_metrics,
-            meta_losses,
-            meta_metrics,
-        )
+    def _eval_vec_mixed_partial_prod(self, vec, train_batch, task_params_adapted,
+                                     task_static):
 
-    @abstractmethod
-    def update(
-        self,
-        meta_params: PyTree,
-        meta_static: PyTree,
-        meta_opt_state: optax.OptState,
-        train_batch: Any,
-        validation_batch: Any,
-        task_steps: int,
-    ) -> Tuple[PyTree, PyTree, optax.OptState, MetaLosses, MetaMetrics]:
+        def inner_loss(meta_params, meta_static):
+            task_params, task_static, _ = self.inject_meta_params_into_task(
+                meta_params, meta_static)
+            return jnp.sum(
+                eqx.filter_vmap(self.task_loss_fn, in_axes=(0, None, 0))(
+                    task_params, task_static, train_batch)[0])
+
+        def task_grad_wrt_meta_params(task_params):
+            """The gradient of this function wrt task_params is the mixed partials."""
+            meta_params, meta_static = eqx.partition(
+                eqx.combine(task_params, task_static), self.meta_filter)
+            grad = jax.grad(inner_loss, has_aux=False, argnums=0)(
+                meta_params, meta_static)
+            return grad
+
+        indirect_gradient = eqx.filter_jvp(task_grad_wrt_meta_params,
+                                           (task_params_adapted,),
+                                           (vec, ))[1]
+        return indirect_gradient
+
+    def meta_grad_ift(self, meta_params, meta_static,
+                      train_batch, validation_batch, task_steps
+                      ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
+        """Returns meta-gradient using implicit function theorem."""
+        # a. Get the adapted task parameters
+        (task_params, task_static, task_opt_state,
+         dynamic_params) = self.configure_task_with_meta_params(
+            meta_params, meta_static)
+        (adapted_task_params, task_losses,
+         task_metrics, dynamic_params) = self.adapt(
+            task_params, task_static, train_batch, task_steps, task_opt_state,
+            dynamic_params)
+        # b. Get the direct meta gradients
+        (meta_loss, meta_metrics,
+         grad_meta, grad_param) = self._get_direct_meta_grads(
+            meta_params, adapted_task_params, task_static, validation_batch,
+            dynamic_params)
+        # c. Get the vec - inverse Hessian product
+        vec = grad_meta
+        inv_hess_approx_fn = vec_inv_hessian_fn
+        vec_inv_hess_p = self._eval_vec_inv_hess_prod(
+            vec, inv_hess_approx_fn, adapted_task_params, task_static,
+            train_batch, autodiff_kwargs={})
+        # d. Get the vec - mixed partials product
+        vec_mixed_partials_p = self._eval_vec_mixed_partial_prod(
+            vec, train_batch, adapted_task_params, task_static)
+        # e. Compute the meta-gradient
+        meta_grad = grad_param + vec_inv_hess_p - vec_mixed_partials_p
+        return (meta_loss, MetaAuxData(task_metrics, task_losses,
+                                       task_metrics, adapted_task_params)), meta_grad
+
+    def meta_grad_unrolling(self, meta_params, meta_static,
+                            train_batch, validation_batch, task_steps,
+                            *, first_order: bool = False,
+                            use_grad_checkpointing: bool = True,
+                            truncated_unroll: bool = False,
+                            unrolled_last_steps: int = 1
+                            ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
+        """Returns meta-gradient using unrolling.
+
+        Note:
+        -----
+        Currently, only works with reverse-mode AD.
+        Average of the meta-losses across the batch is returned.
+        """
+        def eval_meta_loss(meta_params):
+            """Evaluates the meta-loss."""
+            meta_losses, meta_aux_data = self.perform_meta_forward_pass(
+                meta_params, meta_static, train_batch, validation_batch,
+                task_steps, first_order, use_grad_checkpointing,
+                truncated_unroll, unrolled_last_steps)
+            meta_loss = jnp.mean(meta_losses, axis=0)
+            return meta_loss, meta_aux_data
+
+        (meta_loss, aux), meta_grad = eqx.filter_value_and_grad(
+            eval_meta_loss, has_aux=True)(meta_params)
+        return (meta_loss, aux), meta_grad
+
+    def perform_meta_forward_pass(self, meta_params: PyTree,
+                                  meta_static: PyTree,
+                                  train_batch, validation_batch, task_steps,
+                                  first_order: bool = False,
+                                  use_grad_checkpointing: bool = True,
+                                  truncated_unroll: bool = False,
+                                  unrolled_last_steps: int = 1
+                                  ) -> Tuple[MetaLosses, MetaAuxData]:
+        """Forward pass for the meta-learner.
+
+        Parameters
+        ----------
+        meta_params : PyTree
+            Meta-parameters of the model.
+        meta_static : PyTree
+            Static parameters of the base learner.
+        train_batch : Any
+            Training batch data.
+        validation_batch : Any
+            Validation batch data.
+        task_steps : int
+            Number of adaptation steps to perform.
+
+        Returns
+        -------
+        Tuple[PyTree, PyTree, PyTree, PyTree, PyTree]
+            Meta-losses, meta-metrics, task-losses, task-metrics, and adapted task parameters.
+        """
+        # a. Inject
+        (task_params, task_static, task_opt_state,
+         dynamic_params) = self.configure_task_with_meta_params(
+            meta_params, meta_static)
+        # b. Adapt - Run inner optimization
+        (adapted_task_params, task_losses,
+         task_metrics, dynamic_params) = self.adapt(
+            task_params, task_static, train_batch, task_steps, task_opt_state,
+            dynamic_params, first_order, use_grad_checkpointing,
+            truncated_unroll, unrolled_last_steps)
+        # adapted_params represent a bag of parameters, one for each task
+        # c. Evaluate meta loss
+        vmapped_meta_loss_fn = eqx.filter_vmap(
+            self.meta_loss_fn, in_axes=(0, None, 0, None, None))
+        # TODO: Igor has to check this
+        meta_losses, meta_metrics = vmapped_meta_loss_fn(
+            adapted_task_params, task_static, validation_batch, dynamic_params,
+            meta_params)
+        aux_data = MetaAuxData(meta_metrics, task_losses,
+                               task_metrics, adapted_task_params)
+        return meta_losses, aux_data
+
+    @ abstractmethod
+    def configure_task_with_meta_params(self, meta_params: PyTree,
+                                        meta_static: PyTree
+                                        ) -> Tuple[PyTree, PyTree,
+                                                   optax.OptState, dict]:
+        """
+        Configures the task optimization with meta parameters.
+
+        Provides the link between the meta-parameters and the inner
+        task optimization process. This function is used to inject
+        parameters such as:
+        - optimizer hyper-parameters (e.g. MetaSGD)
+        - task-specific hyper-parameters (e.g. inner model initialization)
+
+        This function is called once before each task optimization.
+
+        Parameters
+        ----------
+        meta_params : PyTree
+            Meta-parameters of the model.
+        meta_static : PyTree
+            Static parameters of the base learner.
+
+        Returns
+        -------
+        Tuple[PyTree, PyTree, optax.OptState, dict]
+            Task parameters, static parameters, task optimizer state,
+            and dynamic parameters.
+        """
+        pass
+
+    @ abstractmethod
+    def task_callback(self, task_opt_state: optax.OptState,
+                      dynamic_params: dict
+                      ) -> Tuple[optax.OptState, dict]:
+        """
+        Called after each inner adaptation step.
+
+        Should return the updated task optimizer state and dynamic parameters.
+
+        Parameters
+        ----------
+        task_opt_state : optax.OptState
+            State of the task optimizer.
+        dynamic_params : dict
+            Dynamic parameters for the task.
+
+        Returns
+        -------
+        Tuple[optax.OptState, dict]
+            Updated task optimizer state and dynamic parameters.
+        """
+        pass
+
+    @ abstractmethod
+    def update(self, meta_params: PyTree, meta_static: PyTree,
+               meta_opt_state: optax.OptState, train_batch: Any,
+               validation_batch: Any, task_steps: int
+               ) -> Tuple[PyTree, PyTree, optax.OptState, MetaLosses,
+                          MetaMetrics]:
         """
         Returns an updated meta learner state given the meta-batch.
+
+        Parameters
+        ----------
+        meta_params : PyTree
+            Meta-parameters of the model.
+        meta_static : PyTree
+            Static parameters of the base learner.
+        meta_opt_state : optax.OptState
+            State of the meta optimizer.
+        train_batch : Any
+            Training batch data.
+        validation_batch : Any
+            Validation batch data.
+        task_steps : int
+            Number of adaptation steps to perform.
+
+        Returns
+        -------
+        Tuple[PyTree, PyTree, optax.OptState, MetaLosses, MetaMetrics]
+            Updated meta-parameters, static parameters, meta optimizer state,
+            meta losses, and meta metrics.
         """
         pass
 
@@ -294,7 +517,7 @@ def meta_learn(
         meta_learner.base_model, meta_learner.meta_filter
     )
     meta_opt_state = meta_learner.meta_opt.init(meta_params)
-
+    # Filter_jit does not trace non-array values i.e. task_steps
     update = eqx.filter_jit(meta_learner.update)
 
     meta_losses = []

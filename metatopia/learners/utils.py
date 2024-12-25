@@ -144,6 +144,15 @@ def get_filters(
     return filters[name](model)
 
 
+def combine_to_model(params, static):
+    return eqx.combine(params, static)
+
+
+def partition_model(model, filter):
+    params, static = eqx.partition(model, filter)
+    return params, static
+
+
 def vec_inv_hessian_fn_cg(grad_fn, vec,
                           *grad_fn_params,
                           **autodiff_kwargs):

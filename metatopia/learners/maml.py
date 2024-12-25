@@ -1,4 +1,4 @@
-from typing import Any, Callable, Union
+from typing import Any, Callable, Union, Tuple, Dict
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -61,54 +61,39 @@ class MAML(AbstractMetaLearner):
         self.first_order = first_order
         self.use_grad_checkpointing = use_grad_checkpointing
 
-    def meta_loss(
-        self,
-        meta_params,
-        meta_static,
-        train_batch,
-        validation_batch,
-        task_steps,
-    ):
-        _, _, _, _, meta_losses, metrics = self.adapt_and_evaluate(
-            meta_params,
-            meta_static,
-            train_batch,
-            validation_batch,
-            task_steps,
-            self.first_order,
-            self.use_grad_checkpointing,
-        )
+    def configure_task_with_meta_params(self,
+                                        meta_params: PyTree,
+                                        meta_static: PyTree
+                                        ) -> Tuple[PyTree, PyTree, optax.OptState,
+                                                   Dict]:
+        model = eqx.combine(meta_params, meta_static)
+        task_params, task_static = eqx.partition(model, self.task_filter)
+        task_opt_state = self.task_opt.init(task_params)
+        dynamic_params = {}
+        return task_params, task_static, task_opt_state, dynamic_params
 
-        meta_loss = jnp.mean(meta_losses, axis=0)
+    def task_callback(self, task_opt_state, dynamic_params):
+        return task_opt_state, dynamic_params
 
-        return meta_loss, metrics
-
-    def update(
-        self,
-        meta_params: PyTree,
-        meta_static: PyTree,
-        meta_opt_state: optax.OptState,
-        train_batch: Any,
-        validation_batch: Any,
-        task_steps: int,
-    ):
-        """
-        Returns an updated meta learner state given the meta-batch.
-        """
-
-        (meta_loss, metrics), meta_grad = eqx.filter_value_and_grad(
-            self.meta_loss, has_aux=True
-        )(
+    def update(self,
+               meta_params: PyTree,
+               meta_static: PyTree,
+               meta_opt_state: optax.OptState,
+               train_batch: Any,
+               validation_batch: Any,
+               task_steps: int,):
+        # get the meta_gradient
+        (meta_loss, aux), meta_grad = self.meta_grad_unrolling(
             meta_params,
             meta_static,
             train_batch,
             validation_batch,
             task_steps,
         )
-
         updates, meta_opt_state = self.meta_opt.update(
             meta_grad, meta_opt_state
         )
         meta_params = eqx.apply_updates(meta_params, updates)
-
+        metrics = aux.meta_metrics  # TODO: fix this
         return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+

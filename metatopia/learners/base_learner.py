@@ -307,9 +307,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                                            (vec, ))[1]
         return indirect_gradient
 
-    def meta_grad_ift(self, meta_params, meta_static,
-                      train_batch, validation_batch, task_steps
-                      ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
+    def _meta_grad_ift(self, meta_params, meta_static,
+                       train_batch, validation_batch, task_steps
+                       ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
         """Returns meta-gradient using implicit function theorem."""
         # a. Get the adapted task parameters
         (task_params, task_static, task_opt_state,
@@ -338,13 +338,13 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         return (meta_loss, MetaAuxData(task_metrics, task_losses,
                                        task_metrics, adapted_task_params)), meta_grad
 
-    def meta_grad_unrolling(self, meta_params, meta_static,
-                            train_batch, validation_batch, task_steps,
-                            *, first_order: bool = False,
-                            use_grad_checkpointing: bool = True,
-                            truncated_unroll: bool = False,
-                            unrolled_last_steps: int = 1
-                            ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
+    def _meta_grad_unrolling(self, meta_params, meta_static,
+                             train_batch, validation_batch, task_steps,
+                             *, first_order: bool = False,
+                             use_grad_checkpointing: bool = True,
+                             truncated_unroll: bool = False,
+                             unrolled_last_steps: int = 1
+                             ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
         """Returns meta-gradient using unrolling.
 
         Note:
@@ -364,6 +364,37 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         (meta_loss, aux), meta_grad = eqx.filter_value_and_grad(
             eval_meta_loss, has_aux=True)(meta_params)
         return (meta_loss, aux), meta_grad
+
+    def meta_grad(self, meta_params, meta_static,
+                  train_batch, validation_batch, task_steps,
+                  *,
+                  use_ift: bool = False,
+                  vec_invHess_fn: Callable = None,
+                  **other_ad_kwargs: dict
+                  ) -> Tuple[Tuple[Float, MetaAuxData], PyTree]:
+        """Returns the meta-gradient using the specified method."""
+        if use_ift:
+            if vec_invHess_fn is None:
+                raise ValueError(
+                    "`vec_invHess_fn` must be provided when `use_ift=True`.")
+            return self._meta_grad_ift(
+                meta_params,
+                meta_static,
+                train_batch,
+                validation_batch,
+                task_steps,
+                vec_invHess_fn=vec_invHess_fn,
+                **other_ad_kwargs,
+            )
+
+        return self._meta_grad_unrolling(
+            meta_params,
+            meta_static,
+            train_batch,
+            validation_batch,
+            task_steps,
+            **other_ad_kwargs,
+        )
 
     def perform_meta_forward_pass(self, meta_params: PyTree,
                                   meta_static: PyTree,
@@ -415,7 +446,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                                task_metrics, adapted_task_params)
         return meta_losses, aux_data
 
-    @ abstractmethod
+    @abstractmethod
     def configure_task_with_meta_params(self, meta_params: PyTree,
                                         meta_static: PyTree
                                         ) -> Tuple[PyTree, PyTree,
@@ -446,7 +477,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         pass
 
-    @ abstractmethod
+    @abstractmethod
     def task_callback(self, task_opt_state: optax.OptState,
                       dynamic_params: dict
                       ) -> Tuple[optax.OptState, dict]:
@@ -469,10 +500,12 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         pass
 
-    @ abstractmethod
+    @abstractmethod
     def update(self, meta_params: PyTree, meta_static: PyTree,
                meta_opt_state: optax.OptState, train_batch: Any,
-               validation_batch: Any, task_steps: int
+               validation_batch: Any, task_steps: int, *,
+               use_ift: bool = False, vec_invHess_fn: Callable = None,
+               **other_ad_kwargs: dict
                ) -> Tuple[PyTree, PyTree, optax.OptState, MetaLosses,
                           MetaMetrics]:
         """
@@ -492,6 +525,14 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             Validation batch data.
         task_steps : int
             Number of adaptation steps to perform.
+        use_ift : bool, optional
+            If True, uses the implicit function theorem to compute the meta-gradient,
+            by default False.
+        vec_invHess_fn : Callable, optional
+            Function to compute the vector-inverse Hessian product, by default None.
+            Necessary when `use_ift=True`.
+        other_ad_kwargs : dict
+            Additional arguments for the automatic differentiation
 
         Returns
         -------
@@ -510,6 +551,9 @@ def meta_learn(
     meta_steps: int = 1,
     task_steps: int = 1,
     log_every_n: int = None,
+    use_ift: bool = False,
+    vec_invHess_fn: Callable = None,
+    **other_ad_kwargs: dict
 ) -> Tuple[eqx.Module, MetaLosses, MetaMetrics]:
     """Performs meta-learning using the provided meta-learner."""
 
@@ -539,6 +583,9 @@ def meta_learn(
             train_batch,
             validation_batch,
             task_steps,
+            use_ift=use_ift,
+            vec_invHess_fn=vec_invHess_fn,
+            **other_ad_kwargs,
         )
 
         if step == 0 or step % log_every_n == 0 or step == meta_steps - 1:

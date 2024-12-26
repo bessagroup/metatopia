@@ -64,7 +64,8 @@ class MAML(AbstractMetaLearner):
     def configure_task_with_meta_params(self,
                                         meta_params: PyTree,
                                         meta_static: PyTree
-                                        ) -> Tuple[PyTree, PyTree, optax.OptState,
+                                        ) -> Tuple[PyTree, PyTree,
+                                                   optax.OptState,
                                                    Dict]:
         model = eqx.combine(meta_params, meta_static)
         task_params, task_static = eqx.partition(model, self.task_filter)
@@ -81,14 +82,18 @@ class MAML(AbstractMetaLearner):
                meta_opt_state: optax.OptState,
                train_batch: Any,
                validation_batch: Any,
-               task_steps: int,):
+               task_steps: int,
+               use_ift: bool = False,
+               **other_ad_kwargs):
         # get the meta_gradient
-        (meta_loss, aux), meta_grad = self.meta_grad_unrolling(
+        (meta_loss, aux), meta_grad = self.meta_grad(
             meta_params,
             meta_static,
             train_batch,
             validation_batch,
             task_steps,
+            use_ift=use_ift,
+            **other_ad_kwargs
         )
         updates, meta_opt_state = self.meta_opt.update(
             meta_grad, meta_opt_state
@@ -96,4 +101,3 @@ class MAML(AbstractMetaLearner):
         meta_params = eqx.apply_updates(meta_params, updates)
         metrics = aux.meta_metrics  # TODO: fix this
         return meta_params, meta_static, meta_opt_state, meta_loss, metrics
-

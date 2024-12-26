@@ -29,10 +29,6 @@ meta_learner:
   meta_opt:
     _target_: optax.adam
     learning_rate: 1e-5
-  autodiff_mode: IFT-Identity
-  autodiff_kwargs:
-    first_order: False
-    use_grad_checkpointing: true
 
 meta_train:
   seed: 42
@@ -41,6 +37,15 @@ meta_train:
   task_steps: 5
   meta_steps: 10000
   log_every_n: 100
+
+# Specifics for gradient estimation
+autodiff_args:
+  use_IFT: False
+  vec_invHess_fn: "identity"
+  kwargs:
+    first_order: False
+    use_grad_checkpointing: True
+
 
 # Output directory settings
 hydra:

@@ -1,0 +1,30 @@
+# Main configuration file for the test experiments  
+hyper_params:
+  a: 20.0
+
+filters: test_ift
+
+meta_learner:
+  _target_: metatopia.learners.bilevel.test_BLO_IFT
+  _partial_: True
+  meta_opt:
+    _target_: optax.adam
+    learning_rate: 1e-3
+  task_opt:
+    _target_: optax.adam
+    learning_rate: 1e-3
+
+meta_train:
+  seed: 42
+  num_points: 1
+  batch_size: 1
+  task_steps: 100
+  meta_steps: 50
+  log_every_n: 100
+
+# Output directory settings
+hydra:
+  job:
+    name: "sine_regression_tune_lr"  
+  run:
+    dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"

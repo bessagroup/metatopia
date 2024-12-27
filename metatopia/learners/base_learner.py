@@ -267,13 +267,36 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             meta_losses, meta_metrics = vampped_meta_loss_fn(
                 task_params, task_static, validation_batch,
                 dynamic_params, meta_params)
-            return jnp.mean(meta_losses, axis=0), meta_metrics
+            return jnp.sum(jnp.mean(meta_losses, axis=0)), meta_metrics
 
         grad_fn = jax.value_and_grad(scalar_meta_loss, has_aux=True,
                                      argnums=(0, 1))
         (loss, meta_metrics), (grad_meta, grad_param) = grad_fn(
             meta_params, adapted_task_params)
         return loss, meta_metrics, grad_meta, grad_param
+
+    def _eval_full_hessian(self, task_params, task_static, train_batch,
+                           dynamic_params):
+        """Computes the full Hessian of the task loss."""
+        # Define the task gradient function
+        vmapped_task_loss_fn = eqx.filter_vmap(
+            self.task_loss_fn, in_axes=(0, None, 0, None))
+
+        def scalar_task_loss(task_params, task_static, train_batch,
+                             dynamic_params):
+            """Evaluates the task loss.
+
+            Computes: w* -> L_task
+            """
+            losses, aux = vmapped_task_loss_fn(
+                task_params, task_static, train_batch, dynamic_params)
+            return jnp.mean(losses, axis=0), aux
+
+        task_hess_fn = eqx.filter_hessian(scalar_task_loss,
+                                          has_aux=True)
+        hess, _ = task_hess_fn(task_params, task_static, train_batch,
+                               dynamic_params)
+        return hess
 
     def _eval_vec_inv_hess_prod(self, vec, vec_invHess_fn,
                                 adapted_task_params, task_static,
@@ -321,8 +344,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             Computes: lambda -> L_task
             without inner loop adaptation.
             """
-            task_params, task_static = eqx.partition(
-                eqx.combine(meta_params, meta_static), self.task_filter)
+            (task_params, task_static, _,
+             dynamic_params) = self.configure_task_with_meta_params(
+                meta_params, meta_static)
             losses, _ = vmapped_task_loss_fn(
                 task_params, task_static, train_batch, dynamic_params)
             return jnp.mean(losses, axis=0)

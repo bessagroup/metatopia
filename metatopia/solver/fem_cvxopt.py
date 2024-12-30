@@ -260,33 +260,51 @@ def setup_solver_cvxopt(cfg: DictConfig):
 
 ########### TESTING a new solver ################
 
-def setup_solver_cvxopt_test(cfg: DictConfig):
+def setup_solver_cvx_opt_ad_wrapped(cfg: DictConfig,
+                                    with_jvp: bool = False):
     """Returns a function that computes the compliance.
 
-    This function has the following properties:
-    1. Wrapped with a custom JAX VJP / JVP rule
-    2. JITable using pure_callback
+    Args:
+    -----
+    cfg: DictConfig
+        Configuration for the solver.
+    with_jvp: bool
+        Whether to use JVP rules or not. If yes, assumes that the
+        compliance is calculated from the unscaled element-wise compliance
+        by first scaling with SIMP and then summing them up.
 
-    Accepts the following arguments:
-    - x: Design variables after all filtering
-    - penalty: The SIMP penalty
+    Returns:
+    --------
+    total_compliance: Callable
+        A function that computes the total compliance of the structure.
+        Signature: total_compliance(x_filtered, problem, penalty)
+        where x_filtered is the filtered design variable, problem is the
+        problem dictionary and penalty is the SIMP penalty.
 
-    Note:
-    Assumes SIMP interpolation law.
+    NOTE:
+    -----
+    1. CVXOPT needs float64 for the calculations.
+    2. The JVP rule has been written for a part of the computational graph, 
+        assuming how the rest of the graph looks like. This is a bit of a hack.
+        a. For rho ----> c, we know dc/drho, the total derivative.
+                 = -ce * p * (x ** (p - 1) * (E_0 - E_min))
+        b. If rho ---> ce and ce, rho ---> c, then we can calculate
+            partial derivatives of c w.r.t rho and ce.
+        c. Thus, the total derivative should be teh same whether we choose
+            the first comp graph or the second. Thus, we can find,
+            the jacobian of ce w.r.t rho.
     """
     # Get details from config
     young_mod, young_min, poisson, Nx, Ny, Lx, Ly = (
         cfg.young, cfg.young_min, cfg.poisson, cfg.Nx, cfg.Ny, cfg.Lx, cfg.Ly)
-
     # prereqs for compliance calculation
     ke = get_elem_stiffness_matrix(young_mod, poisson, Lx, Ly, Nx, Ny)
 
     # Host-side calculations involving cvxopt
-
-    def _compliance_fn_cvxopt(x, normals, forces, penalty):
+    def _elem_unscaled_comp_cvxopt(x, normals, forces, penalty):
         """Computes the compliance using cvxopt.
 
-        Completely blacbox
+        Completely blackbox.
         """
         x = np.asarray(x)
         normals = np.ravel(normals)
@@ -304,29 +322,27 @@ def setup_solver_cvxopt_test(cfg: DictConfig):
             penalty=penalty,
             E_min=young_min,
             E_0=young_mod)
-        ce = compliance(Ny, Nx, u, ke)  # TODO: This should be full compliance
+        ce = compliance(Ny, Nx, u, ke)
         return ce
 
     # Wrap host-side with pure_callback
-    @jax.custom_jvp
-    def compliance_fn(x, problem, penalty):
+    @partial(jax.custom_jvp, nondiff_argnums=(1,))
+    def elem_unscaled_comp(x, problem, penalty):
         """Returns a pure_callback compliant function for compliance."""
 
-        def _compliance_fn_host(x, normals, forces, id, penalty):
+        def _elem_unscaled_comp_with_error_catch(x, normals, forces, id, penalty):  # noqa
             try:
-                result = _compliance_fn_cvxopt(x, normals, forces, penalty)
+                result = _elem_unscaled_comp_cvxopt(
+                    x, normals, forces, penalty)
             except ArithmeticError:
-                # Skip the result if there is an error
                 result = np.zeros_like(x)
-                print(
-                    f"Skipping problem {id} due to arithmetic error",
-                )
+                print(f"Skipping problem {id} due to arithmetic error")
             return result.astype(x.dtype)
 
         result_shape_dtypes = jax.ShapeDtypeStruct(
             jnp.broadcast_shapes(x.shape), x.dtype)
-        return jax.pure_callback(
-            _compliance_fn_host,
+        ce = jax.pure_callback(
+            _elem_unscaled_comp_with_error_catch,
             result_shape_dtypes,
             x,
             problem["normals"],
@@ -334,65 +350,68 @@ def setup_solver_cvxopt_test(cfg: DictConfig):
             problem["id"],
             penalty,
             vectorized=False)
+        return ce
 
-    @compliance_fn.defjvp
-    def f_jvp(primals, tangents):
-        (x, problem) = primals
+    # Define JVP rule
+    @elem_unscaled_comp.defjvp
+    def elem_unscaled_comp_jvp(problem, primals, tangents):
+        (x, penalty) = primals
         (x_dot, p_dot) = tangents
-        ce = compliance_fn(x, problem)  # Primal out
-        return ce, ce
+        # Calculate primals output
+        ce = elem_unscaled_comp(x, problem, penalty)
+        # Calculate tangents output
+        # a.1 get partial derivatives of compliance
 
-    @jax.custom_vjp
-    def compliance_loss_fn(x_filtered, problem, penalty):
-        ce = compliance_fn(x_filtered, problem, penalty)
-        # E(x_e) * ce
-        c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
-        return jnp.sum(c)
+        def _total_compliance(ce, x, p):
+            scaled_ce = young_modulus(x, young_mod, young_min, p) * ce
+            return jnp.sum(scaled_ce)
 
-    def compliance_loss_fn_forward(x_filtered, problem, penalty):
-        ce = compliance_fn(x_filtered, problem, penalty)
-        c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
-        return jnp.sum(c), (ce, x_filtered, penalty)
+        part_c_ce, part_c_x, part_c_p = jax.grad(
+            _total_compliance, (0, 1, 2))(ce, x, penalty)
+        # a.2 Get total derivative
+        dc_dx = -ce * penalty * \
+            x**(penalty - 1) * (young_mod - young_min)
+        dc_dp = jnp.sum(-ce * (x**penalty) *
+                        (young_mod - young_min) * jnp.log(x))
 
-    def compliance_loss_fn_backward(res, g):
-        ce, x_filtered, penalty = res
-        dcdx = -ce * penalty * \
-            x_filtered**(penalty - 1) * (young_mod - young_min)
-        dcdp = -ce * (x_filtered**penalty) * \
-            (young_mod - young_min) * jnp.log(x_filtered)
-        return (dcdx * g, None, jnp.sum(dcdp) * g)
+        # a. tangent from x_dot
+        Jvp_xdot = ((dc_dx - part_c_x) / part_c_ce) * x_dot
+        # b. tangent from p_dot
+        Jvp_pdot = ((dc_dp - part_c_p) / part_c_ce) * p_dot
+        ce_dot = Jvp_pdot + Jvp_xdot
+        return ce, ce_dot
 
-    compliance_loss_fn.defvjp(
-        compliance_loss_fn_forward, compliance_loss_fn_backward)
+    if with_jvp:
+        def total_compliance(x_filtered, problem, penalty):
+            ce = elem_unscaled_comp(x_filtered, problem, penalty)
+            ce_scaled = young_modulus(
+                x_filtered, young_mod, young_min, penalty) * ce
+            return jnp.sum(ce_scaled)
+    else:
+        @jax.custom_vjp
+        def total_compliance(x_filtered, problem, penalty):
+            ce = elem_unscaled_comp(x_filtered, problem, penalty)
+            # E(x_e) * ce
+            c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+            return jnp.sum(c)
 
-    # @partial(jax.custom_jvp, nondiff_argnums=(1,))
-    # def compliance_loss_fn(x_filtered, problem, penalty):
-    #     ce = compliance_fn(x_filtered, problem, penalty)
-    #     return ce
+        def total_compliance_forward(x_filtered, problem, penalty):
+            ce = elem_unscaled_comp(x_filtered, problem, penalty)
+            c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
+            return jnp.sum(c), (ce, x_filtered, penalty)
 
-    # @compliance_loss_fn.defjvp
-    # def compliance_loss_fn_fwd(problem, primals, tangents):
-    #     x_filtered, penalty = primals
-    #     x_dot, p_dot = tangents
-    #     # Calculate primals output
-    #     primals_out = ce = compliance_loss_fn(x_filtered, problem, penalty)
+        def total_compliance_backward(res, g):
+            ce, x_filtered, penalty = res
+            dcdx = -ce * penalty * \
+                x_filtered**(penalty - 1) * (young_mod - young_min)
+            dcdp = -ce * (x_filtered**penalty) * \
+                (young_mod - young_min) * jnp.log(x_filtered)
+            return (dcdx * g, None, jnp.sum(dcdp) * g)
 
-    #     # Calculate tangents output - two parts
-    #     dcdx = -ce * penalty * \
-    #         x_filtered**(penalty - 1) * (young_mod - young_min)
-    #     contrib_from_x = dcdx * x_dot
-    #     dcdp = -ce * (x_filtered**penalty) * \
-    #         (young_mod - young_min) * jnp.log(x_filtered)
-    #     contrib_from_p = dcdp * p_dot
-    #     tangents_out = contrib_from_x + contrib_from_p
-    #     return primals_out, tangents_out
+        total_compliance.defvjp(
+            total_compliance_forward, total_compliance_backward)
 
-    # def compliance_loss_summed(x_filtered, problem, penalty):
-    #     ce = compliance_loss_fn(x_filtered, problem, penalty)
-    #     c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce
-    #     return jnp.sum(c)
-
-    return compliance_loss_fn
+    return total_compliance
 
 
 # Forlater

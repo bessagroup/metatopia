@@ -16,8 +16,8 @@ def test_topopt_ad(with_jvp=False):
         {
             "young": 1.0,
             "poisson": 0.3,
-            "Nx": 4,
-            "Ny": 2,
+            "Nx": 10,
+            "Ny": 5,
             "Lx": 2,
             "Ly": 1,
             "penalty": 3.0,
@@ -27,7 +27,9 @@ def test_topopt_ad(with_jvp=False):
     )
     problem_sample = mbb_beam(width=cfg.Nx, height=cfg.Ny,
                               target_vf=cfg.volfrac)
-    x_filtered = jnp.ones((cfg.Ny, cfg.Nx)) * cfg.volfrac
+    # x_filtered = jnp.ones((cfg.Ny, cfg.Nx)) * cfg.volfrac
+    x_filtered = jax.random.uniform(
+        jax.random.PRNGKey(0), (cfg.Ny, cfg.Nx), minval=0.0, maxval=1.0)
     # get the solver
     compliance_loss_fn = setup_solver_cvx_opt_ad_wrapped(cfg,
                                                          with_jvp=with_jvp)
@@ -57,16 +59,28 @@ def test_topopt_ad(with_jvp=False):
     # Check for VJP mode
     if with_jvp:
         check_grads(comp_fn_x, (x_filtered, ),
-                    order=1, modes=["fwd"])
+                    order=1, modes=["fwd", 'rev'], rtol=1e-3)
+        print("# First order gradient check for x passed")
+
         check_grads(comp_fn_x, (x_filtered, ),
-                    order=1, modes=["fwd", 'rev'])
+                    order=2, modes=["rev", "fwd"], rtol=5*1e-2, atol=1e-5,
+                    eps=1e-4)
+        print("# Second order gradient check for x passed")
+
         check_grads(comp_fn_p, (cfg.penalty, ),
                     order=1, modes=["fwd", 'rev'])
+        print("# First order gradient check for p passed")
+
+        check_grads(comp_fn_p, (cfg.penalty, ),
+                    order=2, modes=["rev", "fwd"], rtol=1e-3)
+        print("# Second order gradient check for p passed")
     else:
         check_grads(comp_fn_x, (x_filtered, ),
                     order=2, modes=["rev"], rtol=1e-1, atol=1e-5, eps=1e-8)
+        print("# Second order gradient check for x passed")
         check_grads(comp_fn_p, (cfg.penalty, ),
                     order=1, modes=["rev"])
+        print("# First order gradient check for p passed")
 
 
 if __name__ == "__main__":

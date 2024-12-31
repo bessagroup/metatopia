@@ -371,13 +371,14 @@ def setup_solver_cvx_opt_ad_wrapped(cfg: DictConfig,
         # a.2 Get total derivative
         dc_dx = -ce * penalty * \
             x**(penalty - 1) * (young_mod - young_min)
-        dc_dp = jnp.sum(-ce * (x**penalty) *
-                        (young_mod - young_min) * jnp.log(x))
+        dc_dp_e = -ce * (x**penalty) * \
+            (young_mod - young_min) * jnp.log(x)
 
         # a. tangent from x_dot
         Jvp_xdot = ((dc_dx - part_c_x) / part_c_ce) * x_dot
         # b. tangent from p_dot
-        Jvp_pdot = ((dc_dp - part_c_p) / part_c_ce) * p_dot
+        # Jvp_pdot = ((dc_dp - part_c_p) / part_c_ce) * p_dot
+        Jvp_pdot = (2 * dc_dp_e / part_c_ce) * p_dot
         ce_dot = Jvp_pdot + Jvp_xdot
         return ce, ce_dot
 

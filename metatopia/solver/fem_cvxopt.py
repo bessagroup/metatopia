@@ -1,4 +1,8 @@
-"""CVXOPT throws Typeerror: buffer format when not using float64"""
+"""CVXOPT throws Typeerror: buffer format when not using float64
+
+https://github.com/jax-ml/jax/discussions/25704
+
+"""
 import cvxopt
 import cvxopt.cholmod
 import jax
@@ -323,10 +327,11 @@ def setup_solver_cvx_opt_ad_wrapped(cfg: DictConfig,
             E_min=young_min,
             E_0=young_mod)
         ce = compliance(Ny, Nx, u, ke)
+        # ce = np.ones_like(x)
         return ce
 
     # Wrap host-side with pure_callback
-    @partial(jax.custom_jvp, nondiff_argnums=(1,))
+    @partial(jax.custom_jvp)  # Dont use non_diff_args with tracers
     def elem_unscaled_comp(x, problem, penalty):
         """Returns a pure_callback compliant function for compliance."""
 
@@ -354,9 +359,9 @@ def setup_solver_cvx_opt_ad_wrapped(cfg: DictConfig,
 
     # Define JVP rule
     @elem_unscaled_comp.defjvp
-    def elem_unscaled_comp_jvp(problem, primals, tangents):
-        (x, penalty) = primals
-        (x_dot, p_dot) = tangents
+    def elem_unscaled_comp_jvp(primals, tangents):
+        (x, problem, penalty) = primals
+        (x_dot, _, p_dot) = tangents
         # Calculate primals output
         ce = elem_unscaled_comp(x, problem, penalty)
         # Calculate tangents output
@@ -489,48 +494,3 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
         return jnp.sum(c), ce
 
     return compliance_loss_elementwise
-
-
-# test some functions
-
-if __name__ == "__main__":
-    # enabel x64 for CVXOPT
-    jax.config.update("jax_enable_x64", True)
-    from metatopia.dataset import mbb_beam
-    # create a dictconfig for testing
-    cfg = DictConfig(
-        {
-            "young": 1.0,
-            "poisson": 0.3,
-            "Nx": 4,
-            "Ny": 2,
-            "Lx": 2,
-            "Ly": 1,
-            "penalty": 3.0,
-            "young_min": 1e-9,
-            "volfrac": 0.3,
-        }
-    )
-    problem_sample = mbb_beam(width=cfg.Nx, height=cfg.Ny,
-                              target_vf=cfg.volfrac)
-    x_filtered = jnp.ones((cfg.Ny, cfg.Nx)) * cfg.volfrac
-    # get the solver
-    compliance_loss_fn = setup_solver_cvxopt_test(cfg)
-
-    # # test the compliance loss
-    comp_val = compliance_loss_fn(x_filtered, problem_sample, cfg.penalty)
-    # print(comp_val)
-    # # Check the gradient
-    grad_x = jax.grad(compliance_loss_fn, argnums=0)(
-        x_filtered, problem_sample, cfg.penalty)
-    # print(grad_x)
-    # # Check grad w.rt penalty
-    # grad_p = jax.grad(compliance_loss_fn, argnums=2)(
-    #     x_filtered, problem_sample, cfg.penalty)
-    # print(grad_p)
-
-    # Chck using finite difference
-    from jax.test_util import check_grads
-    def comp_fn_x(p): return compliance_loss_fn(x_filtered, problem_sample, p)
-    check_grads(comp_fn_x, (cfg.penalty, ),
-                order=1, modes=["rev"])

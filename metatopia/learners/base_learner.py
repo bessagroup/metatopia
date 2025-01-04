@@ -6,7 +6,6 @@ Checks required by Igor
 2. Threading dynamic_params through the task_loss_fn and meta_loss_fn
 3. Should we average the meta-losses/task-losses across the batch?
    - Currently, we are averaging the losses across the batch.
-   - 
 """
 
 # Modules
@@ -250,31 +249,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         # The losses here represent the losses at each step of inner loop
         return adapted_params, losses, metrics, dynamic_params
 
-    def _get_direct_meta_grads(self, meta_params, adapted_task_params,
-                               task_static,
-                               validation_batch,
-                               dynamic_params):
-        """
-        Returns the direct meta gradients.
-        """
-        def scalar_meta_loss(meta_params, task_params):
-            """Evaluates the meta-loss from meta_params.
-
-            Computes: lambda, w* -> L_meta
-            """
-            vampped_meta_loss_fn = eqx.filter_vmap(
-                self.meta_loss_fn, in_axes=(0, None, 0, None, None))
-            meta_losses, meta_metrics = vampped_meta_loss_fn(
-                task_params, task_static, validation_batch,
-                dynamic_params, meta_params)
-            return jnp.sum(jnp.mean(meta_losses, axis=0)), meta_metrics
-
-        grad_fn = jax.value_and_grad(scalar_meta_loss, has_aux=True,
-                                     argnums=(0, 1))
-        (loss, meta_metrics), (grad_meta, grad_param) = grad_fn(
-            meta_params, adapted_task_params)
-        return loss, meta_metrics, grad_meta, grad_param
-
     def _eval_full_hessian(self, task_params, task_static, train_batch,
                            dynamic_params):
         """Computes the full Hessian of the task loss."""
@@ -386,9 +360,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         meta_params, meta_static = eqx.partition(model, self.meta_filter)
         # b. Get the direct meta gradients
         (meta_loss, meta_metrics,
-         grad_meta, grad_param) = self._get_direct_meta_grads(
+         grad_meta, grad_param) = _get_direct_meta_grads(
             meta_params, adapted_task_params, task_static, validation_batch,
-            dynamic_params)
+            dynamic_params, self.meta_loss_fn)
         # c. Get the vec - inverse Hessian product
         vec = grad_param
         vec_inv_hess_p = self._eval_vec_inv_hess_prod(
@@ -671,3 +645,31 @@ def meta_learn(
         meta_losses = tree_stack(meta_losses)
 
     return meta_learned_model, meta_losses, metrics
+
+
+def _get_direct_meta_grads(meta_params, adapted_task_params,
+                           task_static,
+                           validation_batch,
+                           dynamic_params,
+                           meta_loss_fn):
+    """
+    Returns the direct meta gradients.
+    """
+    vampped_meta_loss_fn = eqx.filter_vmap(
+        meta_loss_fn, in_axes=(0, None, 0, None, None))
+
+    def scalar_meta_loss(meta_params, task_params):
+        """Evaluates the meta-loss from meta_params.
+
+        Computes: lambda, w* -> L_meta
+        """
+        meta_losses, meta_metrics = vampped_meta_loss_fn(
+            task_params, task_static, validation_batch,
+            dynamic_params, meta_params)
+        return jnp.mean(meta_losses), meta_metrics
+
+    grad_fn = jax.value_and_grad(scalar_meta_loss, has_aux=True,
+                                 argnums=(0, 1))
+    (loss, meta_metrics), (grad_meta, grad_param) = grad_fn(
+        meta_params, adapted_task_params)
+    return loss, meta_metrics, grad_meta, grad_param

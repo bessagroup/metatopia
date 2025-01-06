@@ -8,8 +8,8 @@ from .utils import (
 )
 
 # Get Autodiff functions
-from .utils import (vec_inv_hessian_fn_cg, vec_inv_hessian_fn_neumann,
-                    vec_inv_hessian_fn_identity)
+from .ad_utils import (vec_inv_hessian_fn_cg, vec_inv_hessian_fn_neumann,
+                       vec_inv_hessian_fn_identity)
 
 AUTODIFF_IFT_INV_HESS_FNS = {"cg": vec_inv_hessian_fn_cg,
                              "neumann": vec_inv_hessian_fn_neumann,

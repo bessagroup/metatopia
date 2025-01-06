@@ -76,7 +76,7 @@ class AbstractBilevelOpt(AbstractMetaLearner):
         return meta_params, meta_static, meta_opt_state, meta_loss, metrics
 
 
-class BLOTuneInnerLR(AbstractMetaLearner):
+class BLOTuneInnerLR(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate.
     """
     base_model: eqx.Module
@@ -105,7 +105,7 @@ class BLOTuneInnerLR(AbstractMetaLearner):
         return task_opt_state, dynamic_params
 
 
-class test_BLO_IFT(AbstractMetaLearner):
+class test_BLO_IFT(AbstractBilevelOpt):
     """For testing purposes only.
 
     Assumes a particular structure of the model.
@@ -136,7 +136,7 @@ class test_BLO_IFT(AbstractMetaLearner):
         return task_opt_state, dynamic_params
 
 
-class BLOTO_TEST(AbstractMetaLearner):
+class BLOTO_TEST(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate.
     """
     base_model: eqx.Module

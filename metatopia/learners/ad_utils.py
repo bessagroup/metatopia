@@ -5,6 +5,47 @@ import equinox as eqx
 import jax.lax as lax
 
 
+# def _adapt_new(task_params: PyTree,
+#                task_static: PyTree,
+#                sample: Any,
+#                task_steps: int,
+#                task_opt_state: optax.OptState,
+#                dynamic_params: dict):
+#     if truncated_unroll:
+#         num_steps_to_run = task_steps - unrolled_last_steps
+#         # Run the first steps
+#         (task_params, opt_state, dynamic_params), (
+#             loss,
+#             metrics,
+#         ) = _adapt(
+#             task_params, task_static, sample,
+#             jax.lax.stop_gradient(num_steps_to_run),
+#             jax.lax.stop_gradient(task_opt_state),
+#             jax.lax.stop_gradient(dynamic_params)
+#         )
+#         # Run the last steps
+#         (task_params, opt_state, dynamic_params), (
+#             loss,
+#             metrics,
+#         ) = _adapt(
+#             task_params, task_static, sample,
+#             unrolled_last_steps,
+#             task_opt_state,
+#             dynamic_params
+#         )
+#     else:
+#         (task_params, opt_state, dynamic_params), (
+#             loss,
+#             metrics,
+#         ) = _adapt(
+#             task_params, task_static, sample,
+#             task_steps,
+#             task_opt_state,
+#             dynamic_params
+#         )
+#     return task_params, task_static, loss, metrics, dynamic_params
+
+
 def _get_direct_meta_grads(meta_params, adapted_task_params,
                            task_static,
                            validation_batch,

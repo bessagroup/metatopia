@@ -190,6 +190,5 @@ saved_runs/
 
 # Equinox saved PyTrees
 *.eqx
-experiments/test_diff.py
-experiments/test_solver_ad.ipynb
-experiments/bi_level_optimization/debug.ipynb
+experiments/dev_files*
+

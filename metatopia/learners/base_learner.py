@@ -6,19 +6,22 @@ Checks required by Igor
 2. Threading dynamic_params through the task_loss_fn and meta_loss_fn
 3. Should we average the meta-losses/task-losses across the batch?
    - Currently, we are averaging the losses across the batch.
+4. eqxi.scan is not reverse mode AD compatible. Should we use it?
+ - Change to lax mode for forward mode AD.
+ - Checkpoint mode for reverse mode AD.
 """
 
 # Modules
 # =============================================================================
 from abc import abstractmethod
-from typing import Any, Callable, Tuple, Union, NamedTuple
+from typing import Any, Callable, Tuple, NamedTuple
 import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import optax
 from equinox import AbstractVar
-from jaxtyping import Array, Float, PyTree
+from jaxtyping import Float, PyTree
 import metatopia as mtp
 
 # Custom types
@@ -26,7 +29,7 @@ from metatopia._custom_types import (
     AxisSpec,
     MetaLosses,
     MetaMetrics,
-    TaskLosses,
+    # TaskLosses,
     TaskMetrics,
 )
 from metatopia.utils import tree_stack
@@ -158,45 +161,6 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         contains any additional information to be returned from the
         adaptation process.
         """
-        # def _adapt_new(task_params: PyTree,
-        #                task_static: PyTree,
-        #                sample: Any,
-        #                task_steps: int,
-        #                task_opt_state: optax.OptState,
-        #                dynamic_params: dict):
-        #     if truncated_unroll:
-        #         num_steps_to_run = task_steps - unrolled_last_steps
-        #         # Run the first steps
-        #         (task_params, opt_state, dynamic_params), (
-        #             loss,
-        #             metrics,
-        #         ) = _adapt(
-        #             task_params, task_static, sample,
-        #             jax.lax.stop_gradient(num_steps_to_run),
-        #             jax.lax.stop_gradient(task_opt_state),
-        #             jax.lax.stop_gradient(dynamic_params)
-        #         )
-        #         # Run the last steps
-        #         (task_params, opt_state, dynamic_params), (
-        #             loss,
-        #             metrics,
-        #         ) = _adapt(
-        #             task_params, task_static, sample,
-        #             unrolled_last_steps,
-        #             task_opt_state,
-        #             dynamic_params
-        #         )
-        #     else:
-        #         (task_params, opt_state, dynamic_params), (
-        #             loss,
-        #             metrics,
-        #         ) = _adapt(
-        #             task_params, task_static, sample,
-        #             task_steps,
-        #             task_opt_state,
-        #             dynamic_params
-        #         )
-        #     return task_params, task_static, loss, metrics, dynamic_params
 
         def _adapt(
             task_params: PyTree,
@@ -284,7 +248,8 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         vec = vec_inv_hess_p
         indirect_grad = _eval_vec_mixed_partial_prod(
             vec, adapted_task_params, task_static, train_batch,
-            dynamic_params, self.task_loss_fn, self.configure_task_with_meta_params,
+            dynamic_params, self.task_loss_fn,
+            self.configure_task_with_meta_params,
             self.meta_filter)
         # e. Compute the meta-gradient
         meta_grad = eqx.apply_updates(grad_meta, indirect_grad)

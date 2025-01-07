@@ -1,22 +1,19 @@
 # @package _global_
 
 defaults: 
-  - model: latent_modulated_siren
+  - model: fourier_mlp
   - _self_
-
-model: 
-  omega_0: 30.0
 
 opt:
   _target_: optax.adam
-  learning_rate: 1e-2
+  learning_rate: 1e-3
 
 filters:
   _target_: metatopia.learners.get_filters
   _partial_: true
-  name: latent
+  name: vanilla
 
-n_steps: 100
+n_steps: 200
 
 top_opt: 
   Nx: 128 # Number of elements in x direction

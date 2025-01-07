@@ -1,23 +1,27 @@
 from .context_mlp import ContextMLP
+from .fourier_mlp import FourierFeatures, FourierMLP
 from .siren import (
     FiLM,
-    SineLayer,
-    ModulatedSineLayer,
     LatentModulatedSiren,
+    ModulatedSineLayer,
     ModulatedSiren,
     ResidualSiren,
+    SineLayer,
     Siren,
-    siren_weight_init
+    siren_weight_init,
 )
 
 
 __all__ = [
-    "get_siren_model",
-    "get_residual_siren_model",
     "ContextMLP",
     "FiLM",
     "Siren",
     "ResidualSiren",
     "ModulatedSiren",
     "LatentModulatedSiren",
+    "ModulatedSineLayer",
+    "SineLayer",
+    "FourierFeatures",
+    "FourierMLP",
+    "siren_weight_init",
 ]

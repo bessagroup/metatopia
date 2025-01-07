@@ -1,5 +1,4 @@
 from .base_learner import AbstractMetaLearner, meta_learn
-from .leap import Leap
 from .maml import MAML
 from .reptile import Reptile
 from .utils import (

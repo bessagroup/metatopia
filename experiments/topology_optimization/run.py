@@ -97,8 +97,8 @@ def main(cfg: DictConfig) -> None:
     rhos = metrics["rho"]
     t1 = time.time()
 
-    mtp.logger.info(f"Optimization finished in {t1-t0:.3f} seconds.\n"
-                    f"Final loss: {losses[-1]:.3f}.\n"
+    mtp.logger.info(f"Optimization finished in {t1-t0:.3f} seconds. "
+                    f"Final loss: {losses[-1]:.3f}. "
                     "Creating animation.")
 
     ###################################################################

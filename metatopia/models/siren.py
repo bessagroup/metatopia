@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree as jt
 
+
 ###############################################################################
 # Custom initialization utils
 ###############################################################################
@@ -24,7 +25,9 @@ def siren_weight_init(
     else:
         lim = math.sqrt(6.0 / f_in) / omega_0
 
-    return jr.uniform(key, (f_out, f_in), weight.dtype, minval=-lim, maxval=lim)
+    return jr.uniform(
+        key, (f_out, f_in), weight.dtype, minval=-lim, maxval=lim
+    )
 
 
 def init_siren_weights(
@@ -220,7 +223,6 @@ class ResidualSiren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
-
 
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
@@ -483,6 +485,16 @@ class LatentModulatedSiren(eqx.Module):
     def __call__(self, x):
         # Compute shifts from latent vector
         film_params = self.compute_film_params(self.latent_vector)
+
+        for param in film_params:
+            if self.modulate_scale:
+                print(
+                    "Scale stats:", jnp.mean(param.scale), jnp.std(param.scale)
+                )
+            if self.modulate_shift:
+                print(
+                    "Shift stats:", jnp.mean(param.shift), jnp.std(param.shift)
+                )
 
         # Update shifts in ModulatedSineLayers
         model = eqx.tree_at(

@@ -210,7 +210,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vectorized=False,
+            vmap_method="legacy_vectorized"
         )
 
     @compliance_fn.defjvp
@@ -302,7 +302,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vectorized=False,
+            vmap_method="legacy_vectorized"
         )
 
         # Variables aliases

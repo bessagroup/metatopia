@@ -175,7 +175,6 @@ def xu_volume_preserving_filter(
 
     return transform_design(design, sol.value)
 
-# [NOTE] Could have a better name 
 def _threshold_design(rho: jax.Array, target_vf: float) -> jax.Array:
     k = jnp.floor(np.size(rho) * target_vf).astype(int)
 
@@ -202,5 +201,5 @@ def threshold_design(rho, problem):
         result_shape_dtypes,
         rho,
         problem["target_vf"],
-        vectorized=False,
+        vmap_method="legacy_vectorized"
     )

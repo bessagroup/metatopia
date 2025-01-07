@@ -37,13 +37,11 @@ def main(cfg: DictConfig) -> None:
     reference_rho = np.ones(domain_shape) * sample["target_vf"]
     reference_compliance = solver(reference_rho, sample)
 
-    sample = eqx.tree_at(
-        lambda x: x["reference_compliance"], sample, reference_compliance
-    )
+    sample = eqx.tree_at(lambda x: x["reference_compliance"], sample,
+                         reference_compliance)
 
-    density_filter = get_cone_filter(
-        domain_shape, filter_radius=cfg.top_opt.filter_radius
-    )
+    density_filter = get_cone_filter(domain_shape,
+                                     filter_radius=cfg.top_opt.filter_radius)
     hoyer_filter = get_hoyer_filter()
 
     def design_parameterisation(input, sample, params, static):
@@ -62,9 +60,9 @@ def main(cfg: DictConfig) -> None:
         return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, metrics), grads = eqx.filter_value_and_grad(
-            loss_fn, has_aux=True
-        )(params)
+        (loss,
+         metrics), grads = eqx.filter_value_and_grad(loss_fn,
+                                                     has_aux=True)(params)
 
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)
@@ -99,11 +97,9 @@ def main(cfg: DictConfig) -> None:
     rhos = metrics["rho"]
     t1 = time.time()
 
-    mtp.logger.info(
-        f"Optimization finished in {t1-t0:.3f} seconds.\n"
-        f"Final loss: {losses[-1]:.3f}.\n"
-        "Creating animation."
-    )
+    mtp.logger.info(f"Optimization finished in {t1-t0:.3f} seconds.\n"
+                    f"Final loss: {losses[-1]:.3f}.\n"
+                    "Creating animation.")
 
     ###################################################################
     # Create animation
@@ -117,7 +113,7 @@ def main(cfg: DictConfig) -> None:
     # Set static axes for loss plot
     ax2.set_xlim(0, n_steps)
     ax2.set_ylim(jnp.min(losses), jnp.max(losses))
-    (line,) = ax2.plot([], [], "b-", linewidth=2.0)
+    (line, ) = ax2.plot([], [], "b-", linewidth=2.0)
 
     def animate(i):
         # Structure plot
@@ -131,7 +127,7 @@ def main(cfg: DictConfig) -> None:
 
         # Update loss plot
         xdata = range(i + 1)
-        ydata = losses[: i + 1]
+        ydata = losses[:i + 1]
         line.set_data(xdata, ydata)
         ax2.set_title(f"Compliance: {losses[i]:.4f}")
         ax2.set_xlabel("Iteration")
@@ -140,9 +136,11 @@ def main(cfg: DictConfig) -> None:
 
         return [im, line]
 
-    anim = animation.FuncAnimation(
-        fig, animate, frames=n_steps + 1, interval=50, blit=True
-    )
+    anim = animation.FuncAnimation(fig,
+                                   animate,
+                                   frames=n_steps + 1,
+                                   interval=50,
+                                   blit=True)
 
     # [TODO] Make this more robust (relative paths)
     # Get current file path

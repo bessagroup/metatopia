@@ -3,7 +3,7 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: siren_conditioned
+- base_model: residual_siren_conditioned
 - dataset: default
 - _self_
 
@@ -17,7 +17,7 @@ base_model:
 resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  _target_: metatopia.learners.MAML
+  _target_: metatopia.learners.Reptile
   _partial_: True
   meta_opt:
     _target_: optax.adam
@@ -28,17 +28,18 @@ meta_learner:
     learning_rate: 1e-4
     eps_root: 1e-8
 
+
   
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 500
-  task_steps: 2
-  log_every_n: 50
-  batch_size: 1
+  meta_steps: 200
+  task_steps: 10
+  log_every_n: 10
+  batch_size: 5
 
 # Specifies the save folder
-experiment_name: ReptileConditionedSirenTuning
+experiment_name: LetsGoBack
 
 hydra:
   sweeper:

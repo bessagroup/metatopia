@@ -8,11 +8,7 @@ import jax.tree as jt
 import optax
 from jaxtyping import PyTree
 
-from .base_learner import (
-    AbstractMetaLearner,
-    AxisSpec,
-    MetaMetrics,
-)
+from .base_learner import AbstractMetaLearner, AxisSpec, OuterMetrics
 
 
 class Reptile(AbstractMetaLearner):
@@ -22,35 +18,35 @@ class Reptile(AbstractMetaLearner):
 
     name: str = "Reptile"
     base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: PyTree[AxisSpec]
+    outer_filter: PyTree[AxisSpec]
 
     def __init__(
         self,
         base_model: eqx.Module,
-        task_opt: optax.GradientTransformation,
-        meta_opt: optax.GradientTransformation,
-        task_loss_fn: Callable,
-        meta_loss_fn: Callable,
-        task_filter: PyTree[AxisSpec],
-        meta_filter: PyTree[AxisSpec],
+        inner_opt: optax.GradientTransformation,
+        outer_opt: optax.GradientTransformation,
+        inner_loss_fn: Callable,
+        outer_loss_fn: Callable,
+        inner_filter: PyTree[AxisSpec],
+        outer_filter: PyTree[AxisSpec],
     ):
         self.base_model = base_model
-        self.task_opt = eqxi.closure_to_pytree(task_opt)
-        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
-        self.task_loss_fn = task_loss_fn
-        self.meta_loss_fn = meta_loss_fn
+        self.inner_opt = eqxi.closure_to_pytree(inner_opt)
+        self.outer_opt = eqxi.closure_to_pytree(outer_opt)
+        self.inner_loss_fn = inner_loss_fn
+        self.outer_loss_fn = outer_loss_fn
 
-        self.task_filter = task_filter
-        self.meta_filter = meta_filter
+        self.inner_filter = inner_filter
+        self.outer_filter = outer_filter
 
     def meta_loss_value_and_grad(
-        self, params, static, train_batch, task_steps
-    ) -> Tuple[Tuple[jax.Array, MetaMetrics], PyTree]:
+        self, params, static, train_batch, inner_steps
+    ) -> Tuple[Tuple[jax.Array, OuterMetrics], PyTree]:
         (
             adapted_params,
             _,
@@ -59,7 +55,7 @@ class Reptile(AbstractMetaLearner):
             meta_losses,
             meta_metrics,
         ) = self.adapt_and_evaluate(
-            params, static, train_batch, train_batch, task_steps
+            params, static, train_batch, train_batch, inner_steps
         )
 
         adapted_params = jt.map(lambda x: x.mean(axis=0), adapted_params)
@@ -70,26 +66,26 @@ class Reptile(AbstractMetaLearner):
 
     def update(
         self,
-        meta_params: PyTree,
-        meta_static: PyTree,
-        meta_opt_state: optax.OptState,
+        outer_params: PyTree,
+        outer_static: PyTree,
+        outer_opt_state: optax.OptState,
         train_batch: Any,
         validation_batch: Any,
-        task_steps: int,
+        inner_steps: int,
     ):
         """
-        Returns an updated meta learner state given the meta-batch.
+        Returns an updated outer learner state given the meta-batch.
         """
 
         (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
-            meta_params,
-            meta_static,
+            outer_params,
+            outer_static,
             train_batch,
-            task_steps,
+            inner_steps,
         )
 
-        updates, meta_opt_state = self.meta_opt.update(
-            meta_grad, meta_opt_state
+        updates, outer_opt_state = self.outer_opt.update(
+            meta_grad, outer_opt_state
         )
-        meta_params = eqx.apply_updates(meta_params, updates)
-        return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+        outer_params = eqx.apply_updates(outer_params, updates)
+        return outer_params, outer_static, outer_opt_state, meta_loss, metrics

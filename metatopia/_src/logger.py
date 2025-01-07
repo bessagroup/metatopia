@@ -14,7 +14,7 @@ handler = logging.StreamHandler()
 # Create a formatter
 formatter = logging.Formatter(
     "[%(levelname)s %(asctime)s] %(name)s: %(message)s",
-    datefmt="%m-%d %H:%M:%S",
+    datefmt="%d-%m %H:%M:%S",
 )  # noqa
 
 # Add the formatter to the handler

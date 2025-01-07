@@ -109,7 +109,7 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss))
-    ax.set_ylim(0.0, min(1.0, max(meta_loss)))
+    ax.set_ylim(0.0, 1.1 * meta_loss[0])
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
 

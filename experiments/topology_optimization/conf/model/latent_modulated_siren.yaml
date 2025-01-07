@@ -5,9 +5,9 @@ hidden_layers: 4
 out_features: 1
 outermost_linear: True
 omega_0: 30.0
-modulate_scale: False
+modulate_scale: True
 modulate_shift: True
-latent_dim: 1024
+latent_dim: 512
 key:
   _target_: jax.random.PRNGKey
   seed: 420

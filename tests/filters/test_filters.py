@@ -102,6 +102,5 @@ def test_design_threshold(
 
 
 # Test differentiability as well
-
 if __name__ == "__main__":
     test_hoyer_filter(10, 10, 0.3)

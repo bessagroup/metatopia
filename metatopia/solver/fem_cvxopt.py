@@ -86,8 +86,6 @@ def get_k(stiffness, ke):
 
 def inverse_permutation(indices):
     inverse_perm = np.zeros(len(indices), dtype=np.int64)
-    # inverse_perm = inverse_perm.at[indices].set(
-    #     np.arange(len(indices), dtype=np.int64))
     inverse_perm[indices] = np.arange(len(indices), dtype=np.int64)
     return inverse_perm
 
@@ -155,11 +153,11 @@ def compliance(x_phys, u, ke):
     return ce.T
 
 
-def setup_solver_cvxopt(cfg: DictConfig):
+def setup_solver_cvxopt(
+    young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
+):
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+    ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
 
     def compliance_fn_cvxopt(x, normals, forces):
         x = np.asarray(x)
@@ -167,7 +165,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
 
         u = displace_cvxopt(
@@ -176,9 +174,9 @@ def setup_solver_cvxopt(cfg: DictConfig):
             forces,
             freedofs,
             fixdofs,
-            penalty=cfg.penalty,
-            E_min=cfg.young_min,
-            E_0=cfg.young,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young,
         )
 
         ce = compliance(x, u, ke)
@@ -210,7 +208,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vmap_method="legacy_vectorized"
+            vmap_method="sequential",
         )
 
     @compliance_fn.defjvp
@@ -221,9 +219,9 @@ def setup_solver_cvxopt(cfg: DictConfig):
         return ce, ce
 
     # Variables aliases
-    E_min = cfg.young_min
-    E_0 = cfg.young
-    p = cfg.penalty
+    E_min = young_min
+    E_0 = young
+    p = penalty
 
     def simp(x):
         return E_min + x ** (p) * (E_0 - E_min)
@@ -302,7 +300,7 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vmap_method="legacy_vectorized"
+            vmap_method="sequential",
         )
 
         # Variables aliases

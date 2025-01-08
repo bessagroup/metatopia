@@ -18,3 +18,10 @@ class AbstractTaskIterator:
     def __next__(self):
         self.key, subkey = jr.split(self.key)
         return self.generator_fn(self.batch_size, key=subkey)
+
+def get_next(iterator):
+    try:
+        return next(iterator)
+    except StopIteration:
+        iterator.reset()
+        return next(iterator)

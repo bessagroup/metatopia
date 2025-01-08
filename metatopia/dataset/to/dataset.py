@@ -63,11 +63,3 @@ def get_iterator_fn(path: Path, seed: int):
         )
 
     return iterator_fn
-
-
-def get_next(iterator):
-    try:
-        return next(iterator)
-    except StopIteration:
-        iterator.reset()
-        return next(iterator)

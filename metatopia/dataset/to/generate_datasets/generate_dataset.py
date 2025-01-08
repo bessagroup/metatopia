@@ -1,4 +1,3 @@
-import os
 import time
 from pathlib import Path
 
@@ -8,7 +7,7 @@ import jax.numpy as jnp
 import metatopia as mtp
 import numpy as np
 import numpy.random as npr
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from utils import random_problem
 
 
@@ -19,6 +18,54 @@ def process_strain_energy(ce):
     ce = np.log(ce)
     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
     return ce
+
+def process_files(directory, remove_npz=False):
+    """
+    Processes all .npz files in the specified directory.
+
+    Args:
+    directory (str): Path to the directory containing .npz files.
+    remove_npz (bool): Whether to remove .npz files after processing. 
+    """
+    # Convert directory to Path object
+    directory = Path(directory)
+    
+    # Get a list of all .npz files in the directory
+    npz_files = list(directory.glob("*.npz"))
+    processed_ids = set()
+
+    # Process each .npz file
+    for npz_file in npz_files:
+        # Load the .npz file
+        data = np.load(npz_file)
+
+        # Get base filename without extension
+        base_filename = npz_file.stem
+
+        # Create problem id by splitting the filename on _
+        id = int(base_filename.split("_")[1])
+
+        # Iterate through each key in the .npz file
+        for key in data.keys():
+            if key == "id":
+                continue
+            npy_filename = f"{base_filename}_{key}.npy"
+            save_path = npz_file.parent / npy_filename
+
+            # Save the data under the current key to a .npy file
+            np.save(save_path, data[key])
+
+        if id in processed_ids:
+            continue
+
+        # Save problem id to a separate .npy file
+        save_path = npz_file.parent / f"{base_filename}_id.npy"
+        np.save(save_path, id)
+        processed_ids.add(id)
+
+        # Optionally remove the .npz file
+        if remove_npz:
+            npz_file.unlink()
 
 
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
@@ -86,6 +133,15 @@ def main(cfg: DictConfig):
 
     mtp.logger.info(f"Time per problem: {(t1 - t0)/cfg.n_problems:.2f} s")
     mtp.logger.info(f"Skipped {skipped_problems} problems.")
+
+    process_files(data_path, remove_npz=True)
+
+    # [TODO] Save the config to the same folder
+    # with the dataset for reproducibility
+    yaml_config = OmegaConf.to_yaml(cfg)
+    with open(f"{data_path}/conf.yaml", "w") as f:
+        f.write(yaml_config)
+    
 
 
 if __name__ == "__main__":

@@ -19,11 +19,11 @@ resume_from_checkpoint: # Provide a path here
 meta_learner:
   _target_: metatopia.learners.Reptile
   _partial_: True
-  meta_opt:
+  outer_opt:
     _target_: optax.adam
     learning_rate: 1e-6
 
-  task_opt:
+  inner_opt:
     _target_: optax.adam
     learning_rate: 1e-4
     eps_root: 1e-8
@@ -33,10 +33,10 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  meta_steps: 200
-  task_steps: 10
+  outer_steps: 10
+  inner_steps: 10
   log_every_n: 10
-  batch_size: 5
+  batch_size: 1
 
 # Specifies the save folder
 experiment_name: LetsGoBack

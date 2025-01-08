@@ -11,7 +11,8 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-from equinox import AbstractVar
+
+from ..common import AbstractTaskIterator
 
 
 # Authorship and Credits
@@ -61,22 +62,6 @@ def generate_sin_tasks(
         return {"x": x_train, "y": y_train, "amp": amp, "phase": phase}
     elif split == "val":
         return {"x": x_val, "y": y_val, "amp": amp, "phase": phase}
-
-
-class AbstractTaskIterator:
-    generator_fn: AbstractVar[Callable]
-    batch_size: AbstractVar[int]
-    key: AbstractVar[jr.PRNGKey]
-
-    def init_key(self, seed: int) -> None:
-        return jr.PRNGKey(seed)
-
-    def __iter__(self) -> "AbstractTaskIterator":
-        return self
-
-    def __next__(self):
-        self.key, subkey = jr.split(self.key)
-        return self.generator_fn(self.batch_size, key=subkey)
 
 
 class SinTaskIterator(AbstractTaskIterator):

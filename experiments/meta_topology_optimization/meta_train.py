@@ -9,7 +9,7 @@ import metatopia as mtp
 from common import get_design_parameterisation, get_loss_fn
 from hydra.utils import instantiate
 from jaxtyping import Array, Float
-from metatopia.dataset import get_iterator_fn
+from metatopia.dataset.to import get_iterator_fn
 from metatopia.learners import AbstractMetaLearner, get_filters, meta_learn
 from metatopia.utils import (
     get_grid_coords,
@@ -19,7 +19,7 @@ from metatopia.utils import (
     serialise_tree,
 )
 from nvidia.dali.plugin.jax import DALIGenericIterator
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 
 jax.config.update("jax_enable_x64", True)
@@ -33,8 +33,8 @@ def run_meta_training(
     meta_train_iterator_fn: DALIGenericIterator,
     *,
     batch_size: int,
-    task_steps: int,
-    meta_steps: int,
+    inner_steps: int,
+    outer_steps: int,
     log_every_n: int | None = None,
 ):
 
@@ -43,8 +43,8 @@ def run_meta_training(
         meta_learner=meta_learner,
         train_iterator_fn=meta_train_iterator_fn,
         batch_size=batch_size,
-        meta_steps=meta_steps,
-        task_steps=task_steps,
+        outer_steps=outer_steps,
+        inner_steps=inner_steps,
         log_every_n=log_every_n,
     )
 
@@ -80,10 +80,17 @@ def serialise(
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="meta_train")
 def main(cfg: DictConfig) -> None:
+    # Load the dataset configuration
+    current_file = Path(__file__).resolve()
+    root_path = current_file.parents[2]
+    train_path = root_path / "data" / cfg.dataset.meta_train.name
+    dataset_cfg = OmegaConf.load(train_path / "conf.yaml")
+
     # Topology optimization setup
-    domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
+    domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
     coords = get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
+
+    solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
 
     # Reparameterization setup
     base_model_partial = instantiate(cfg.base_model)
@@ -109,7 +116,7 @@ def main(cfg: DictConfig) -> None:
         kind="standard",
     )
 
-    task_filter, meta_filter = get_filters(
+    inner_filter, outer_filter = get_filters(
         name=cfg.filter_name, model=base_model
     )
 
@@ -117,24 +124,23 @@ def main(cfg: DictConfig) -> None:
     meta_learner_partial = instantiate(cfg.meta_learner)
     meta_learner = meta_learner_partial(
         base_model=base_model,
-        meta_loss_fn=loss_fn,
-        task_loss_fn=loss_fn,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
+        outer_loss_fn=loss_fn,
+        inner_loss_fn=loss_fn,
+        inner_filter=inner_filter,
+        outer_filter=outer_filter,
     )
     mtp.logger.info(
         f"Training {meta_learner.name} for "
-        f"{cfg.meta_train.meta_steps} outer steps, "
-        f"{cfg.meta_train.task_steps} inner steps, "
+        f"{cfg.meta_train.outer_steps} outer steps, "
+        f"{cfg.meta_train.inner_steps} inner steps, "
         f"{cfg.meta_train.batch_size} task(s) per batch."
     )
 
     t0 = time.time()
 
-    current_file = Path(__file__).resolve()
-
+    # Get the meta-training iterator function
     meta_train_iterator_fn = get_iterator_fn(
-        path=current_file.parent / cfg.dataset.meta_train.path,
+        path=train_path,
         seed=cfg.dataset.meta_train.seed,
     )
 

@@ -32,8 +32,8 @@ class Reptile(AbstractMetaLearner):
         outer_opt: optax.GradientTransformation,
         inner_loss_fn: Callable,
         outer_loss_fn: Callable,
-        inner_filter: PyTree[AxisSpec],
-        outer_filter: PyTree[AxisSpec],
+        inner_filter: PyTree[AxisSpec] = eqx.is_array,
+        outer_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
         self.base_model = base_model
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
@@ -41,8 +41,17 @@ class Reptile(AbstractMetaLearner):
         self.inner_loss_fn = inner_loss_fn
         self.outer_loss_fn = outer_loss_fn
 
-        self.inner_filter = inner_filter
-        self.outer_filter = outer_filter
+        if inner_filter != eqx.is_array or outer_filter != eqx.is_array:
+            import warnings
+            warnings.warn(
+                "Reptile uses eqx.is_array for both inner and outer filters "
+                "regardless of the provided filter values. The provided filters "
+                "will be ignored.",
+                UserWarning
+            )
+
+        self.inner_filter = eqx.is_array
+        self.outer_filter = eqx.is_array
 
     def meta_loss_value_and_grad(
         self, params, static, train_batch, inner_steps
@@ -53,7 +62,7 @@ class Reptile(AbstractMetaLearner):
             _,
             _,
             meta_losses,
-            meta_metrics,
+            outer_metrics,
         ) = self.adapt_and_evaluate(
             params, static, train_batch, train_batch, inner_steps
         )
@@ -62,7 +71,7 @@ class Reptile(AbstractMetaLearner):
         meta_grad = jt.map(jnp.subtract, params, adapted_params)
         meta_loss = jnp.mean(meta_losses)
 
-        return (meta_loss, meta_metrics), meta_grad
+        return (meta_loss, outer_metrics), meta_grad
 
     def update(
         self,

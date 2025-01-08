@@ -8,8 +8,8 @@ import jax
 import jax.numpy as jnp
 import metatopia as mtp
 import metatopia.learners as mtpl
-from dataset import sin_task_iterator
 from hydra.utils import instantiate
+from metatopia.dataset import sin_task_iterator
 from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
 from plot import plot_sinusoids

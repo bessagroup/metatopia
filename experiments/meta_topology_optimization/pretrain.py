@@ -22,7 +22,7 @@ def main(cfg: DictConfig) -> None:
     # Set up the solver and define loss functions
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
 
     # Create a random key for use in the script
     key = jr.PRNGKey(cfg.seed)

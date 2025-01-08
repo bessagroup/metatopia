@@ -1,18 +1,7 @@
-import os
-import time
 from functools import partial
-from pathlib import Path
-from typing import NamedTuple
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 import numpy.random as npr
-
-import metatopia as mtp
-
-
-jax.config.update("jax_enable_x64", True)
 
 
 def random_nodes(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
@@ -386,102 +375,6 @@ def random_problem(
             "strain_energy": strain_energy,
             "id": id,
         }
+    
 
-
-# ----------------------------------------------------------
-# Configuration
-# ----------------------------------------------------------
-npr.seed(0)  # seed for reproducibility, 0 for test and train, 1 for validation
-Nx, Ny = 256, 256
-Lx, Ly = 64, 64
-
-
-class TopOptConfig(NamedTuple):
-    Nx: int
-    Ny: int
-    Lx: float
-    Ly: float
-    young: float
-    poisson: float
-    young_min: float
-    penalty: float
-    r_min: float
-
-
-to_cfg = TopOptConfig(
-    Nx=Nx,
-    Ny=Ny,
-    Lx=Lx,
-    Ly=Ly,
-    young=1.0,
-    poisson=0.3,
-    young_min=1e-9,
-    penalty=3.0,
-    r_min=2.0,
-)
-
-
-# directory = "experiments/topology_optimisation/data/default/ood"
-
-
-def process_strain_energy(ce):
-    ce = np.log(ce)
-    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
-    return ce
-
-
-def generate_dataset(data_path):
-    vf_min = 0.1
-    vf_max = 0.5
-    n_problems = 1_000  # for the for loop
-    p_edge = 100.0  # probability ratio of drawing nodes at the edges/middle of the domain
-
-    solver = mtp.solver.setup_solver_cvxopt_elementwise(to_cfg)
-    domain_shape = (Nx, Ny)
-
-    mtp.logger.info(f"Generating dataset. Saving to {data_path}")
-
-    j = 0
-    skipped_problems = 0
-
-    t0 = time.time()
-
-    while j < n_problems:
-        random_vf = npr.uniform(low=vf_min, high=vf_max)
-
-        problem = random_problem(
-            Nx=Nx,
-            Ny=Ny,
-            target_vf=random_vf,
-            p_edge=p_edge,
-        )
-
-        ref_design = jnp.ones(domain_shape) * problem["target_vf"]
-        init_compliance, init_ce = solver(ref_design, problem)
-
-        if init_compliance > 0.0 and not (init_ce <= 0.0).any():
-            problem["reference_compliance"] = init_compliance
-            problem["strain_energy"] = process_strain_energy(init_ce)
-            data = problem
-
-            np.savez(f"{data_path}/problem_{j:06d}.npz", **data)
-            j += 1
-
-            if j % 100 == 0:
-                print(f"Generated {j} problems.")
-        else:
-            print("Skipping problem.")
-            skipped_problems += 1
-
-    print("Dataset generation completed.")
-
-    t1 = time.time()
-
-    print(f"Time per problem: {(t1 - t0)/n_problems:.2f} s")
-    print(f"Skipped {skipped_problems} problems.")
-
-
-if __name__ == "__main__":
-    data_path = Path(os.getcwd()) / "upscaled"
-    data_path.mkdir(exist_ok=True, parents=True)
-    generate_dataset(data_path)
+    

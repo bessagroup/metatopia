@@ -5,7 +5,7 @@ hidden_features: 256
 num_resnet_blocks: 2
 num_layers_per_block: 2
 outermost_linear: True
-omega_0: 30.0
+omega_0: 60.0
 key:
   _target_: jax.random.PRNGKey
   seed: 420

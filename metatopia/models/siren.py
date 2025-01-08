@@ -486,16 +486,6 @@ class LatentModulatedSiren(eqx.Module):
         # Compute shifts from latent vector
         film_params = self.compute_film_params(self.latent_vector)
 
-        for param in film_params:
-            if self.modulate_scale:
-                print(
-                    "Scale stats:", jnp.mean(param.scale), jnp.std(param.scale)
-                )
-            if self.modulate_shift:
-                print(
-                    "Shift stats:", jnp.mean(param.shift), jnp.std(param.shift)
-                )
-
         # Update shifts in ModulatedSineLayers
         model = eqx.tree_at(
             lambda m: [l.film for l in m.layers[:-1]], self, film_params

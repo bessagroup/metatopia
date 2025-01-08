@@ -79,7 +79,7 @@ def main(cfg):
         "target_vf": [],
     }
 
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
 
     mtp.logger.info("Running MMA on test problems")
 

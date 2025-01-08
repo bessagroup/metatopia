@@ -83,7 +83,7 @@ def main(cfg: DictConfig) -> None:
     # Topology optimization setup
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
 
     # Reparameterization setup
     base_model_partial = instantiate(cfg.base_model)

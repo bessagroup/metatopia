@@ -1,10 +1,11 @@
-import pytest
-from metatopia.dataset.validation_problems import mbb_beam
-from metatopia.solver import setup_solver_cvxopt
 import jax.numpy as jnp
-from omegaconf import DictConfig
-from jax import config, vmap, grad
+import pytest
+from jax import config, vmap
 from jax.test_util import check_grads
+from metatopia.dataset.to.validation_problems import mbb_beam
+from metatopia.solver import setup_solver_cvxopt
+from omegaconf import DictConfig
+
 
 config.update("jax_enable_x64", True)
 

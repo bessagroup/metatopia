@@ -1,23 +1,23 @@
 # @package _global_
 
 defaults: 
-  - model: fourier_mlp
+  - model: residual_siren
   - _self_
 
 opt:
   _target_: optax.adam
-  learning_rate: 1e-3
+  learning_rate: 1e-4
 
 filters:
   _target_: metatopia.learners.get_filters
   _partial_: true
   name: vanilla
 
-n_steps: 200
+n_steps: 100
 
 top_opt: 
-  Nx: 128 # Number of elements in x direction
-  Ny: 64 # Number of elements in y direction
+  Nx: 256 # Number of elements in x direction
+  Ny: 128 # Number of elements in y direction
 
   Lx: 2
   Ly: 1
@@ -30,7 +30,7 @@ top_opt:
 
 
 problem:
-  _target_: metatopia.dataset.mbb_beam
+  _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
   target_vf: 0.3

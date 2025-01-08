@@ -246,22 +246,22 @@ def setup_solver_cvxopt(
     return compliance_loss_jax
 
 
-def setup_solver_cvxopt_elementwise(cfg: DictConfig):
+def setup_solver_cvxopt_elementwise(
+    young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
+):
     """
     This solver only has forward mode implemented but returns strain energies
     instead of just compliance. Used for generating the dataset.
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+    ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
 
         u = displace_cvxopt(
@@ -270,9 +270,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             forces,
             freedofs,
             fixdofs,
-            penalty=cfg.penalty,
-            E_min=cfg.young_min,
-            E_0=cfg.young,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young,
         )
         ce = compliance(x, u, ke)
         return ce
@@ -305,9 +305,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
 
         # Variables aliases
 
-    E_min = cfg.young_min
-    E_0 = cfg.young
-    p = cfg.penalty
+    E_min = young_min
+    E_0 = young
+    p = penalty
 
     simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
 

@@ -5,16 +5,16 @@ defaults:
 - _self_
 
 
-model_path: /home/igork/projects/metatopia/experiments/meta_topology_optimization/saved_runs/CanWeGoBack/19-12_15-11
+model_path: /home/igork/projects/metatopia/runs/LetsGoBack/08-01_16-10
 
 meta_test:
-  steps: 200
+  steps: 10
   min_steps: 10
-  batch_size: 10
-  sample_size: 100
+  batch_size: 5
+  sample_size: 5
   tol: 1e-5
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/LetsGoBack/19-12_12-15
+  path: /home/igork/projects/metatopia/runs/LetsGoBack/08-01_16-10
   n_inits: 1

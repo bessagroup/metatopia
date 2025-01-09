@@ -201,5 +201,5 @@ def threshold_design(rho, problem):
         result_shape_dtypes,
         rho,
         problem["target_vf"],
-        vmap_method="legacy_vectorized"
+        vmap_method="sequential",
     )

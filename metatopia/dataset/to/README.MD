@@ -1,3 +1,0 @@
-## Generating pseudorandom tasks for topology optimization
-The scripts in this folder can be used to generate pseudorandom topology optimization tasks.
-...

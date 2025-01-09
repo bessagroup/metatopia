@@ -1,8 +1,9 @@
+name: gen_test
 meta_train:
   name: gen_test
   seed: 1
 #   path: data/default/train
 
-# meta_test:
-#   path: data/default/test
-#   seed: 2
+meta_test:
+  name: gen_test
+  seed: 2

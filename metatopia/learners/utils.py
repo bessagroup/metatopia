@@ -66,7 +66,7 @@ def get_filters(
         return task_filter, meta_filter
 
     def _vanilla_filters(model):
-        return learnable_filter, learnable_filter
+        return eqx.is_array, eqx.is_array
 
     def _ANIL_filters(model):
         task_filter = eqx.tree_at(

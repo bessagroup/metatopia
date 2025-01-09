@@ -19,17 +19,18 @@ def process_strain_energy(ce):
     ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
     return ce
 
+
 def process_files(directory, remove_npz=False):
     """
     Processes all .npz files in the specified directory.
 
     Args:
     directory (str): Path to the directory containing .npz files.
-    remove_npz (bool): Whether to remove .npz files after processing. 
+    remove_npz (bool): Whether to remove .npz files after processing.
     """
     # Convert directory to Path object
     directory = Path(directory)
-    
+
     # Get a list of all .npz files in the directory
     npz_files = list(directory.glob("*.npz"))
     processed_ids = set()
@@ -106,6 +107,7 @@ def main(cfg: DictConfig):
             Ny=cfg.Ny,
             target_vf=random_vf,
             p_edge=cfg.p_edge,
+            distributed=cfg.distributed,
         )
 
         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
@@ -141,7 +143,6 @@ def main(cfg: DictConfig):
     yaml_config = OmegaConf.to_yaml(cfg)
     with open(f"{data_path}/conf.yaml", "w") as f:
         f.write(yaml_config)
-    
 
 
 if __name__ == "__main__":

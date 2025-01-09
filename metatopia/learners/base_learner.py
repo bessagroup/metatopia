@@ -5,7 +5,7 @@ Module description
 # Modules
 # =============================================================================
 from abc import abstractmethod
-from typing import Any, Callable, Tuple, Union
+from typing import Any, Callable, Tuple
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -13,7 +13,7 @@ import jax
 import jax.numpy as jnp
 import optax
 from equinox import AbstractVar
-from jaxtyping import Array, Float, PyTree
+from jaxtyping import PyTree
 
 import metatopia as mtp
 

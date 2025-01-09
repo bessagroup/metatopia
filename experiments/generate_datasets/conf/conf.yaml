@@ -12,6 +12,7 @@ penalty: 3.0
 # Task parameters
 seed: 0
 n_problems: 10
+distributed: False
 vf_min: 0.1
 vf_max: 0.5  
 p_edge: 100.0

@@ -10,8 +10,6 @@ import jax.random as jr
 import jax.tree as jt
 import metatopia as mtp
 import pandas as pd
-
-# from common import get_loss_functions, run_meta_testing, load_model
 from common import (
     adapt_until_convergence,
     AdaptationSummary,
@@ -20,7 +18,8 @@ from common import (
     load_learned_model,
 )
 from hydra.utils import instantiate
-from metatopia.dataset import get_iterator_fn, get_next
+from metatopia.dataset import get_next
+from metatopia.dataset.to import get_iterator_fn
 from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
@@ -41,8 +40,8 @@ jax.config.update("jax_enable_x64", True)
 def run_meta_testing(
     model,
     meta_test_iterator_fn,
-    task_filter,
-    task_opt,
+    inner_filter,
+    inner_opt,
     loss_fn,
     thresholded_loss_fn,
     *,
@@ -56,7 +55,7 @@ def run_meta_testing(
     meta_test_iterator = meta_test_iterator_fn(batch_size=batch_size)
 
     sample_size = sample_size or len(meta_test_iterator) * batch_size
-    params, static = eqx.partition(model, task_filter)
+    params, static = eqx.partition(model, inner_filter)
 
     aggregated_results = None
     samples_processed = 0
@@ -79,7 +78,7 @@ def run_meta_testing(
             batch,
             loss_fn,
             thresholded_loss_fn,
-            task_opt,
+            inner_opt,
             steps=steps,
             min_steps=min_steps,
             tol=tol,
@@ -133,10 +132,16 @@ def main(cfg_test: DictConfig) -> None:
     # Load the training config
     cfg_train = OmegaConf.load(join(cfg_test.model_path, ".hydra/config.yaml"))
 
+    # Load the dataset configuration
+    current_file = Path(__file__).resolve()
+    root_path = current_file.parents[2]
+    test_path = root_path / "data" / cfg_test.dataset.meta_test.name
+    dataset_cfg = OmegaConf.load(test_path / "conf.yaml")
+
     # Topology optimization setup
-    domain_shape = (cfg_test.top_opt.Ny, cfg_test.top_opt.Nx)
+    domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
     coords = get_grid_coords(domain_shape)
-    solver = setup_solver_cvxopt(cfg_test.top_opt)
+    solver = setup_solver_cvxopt(**dataset_cfg)
 
     base_model_partial = instantiate(cfg_train.base_model)
     model_key = instantiate(cfg_train.model_key)
@@ -158,7 +163,7 @@ def main(cfg_test: DictConfig) -> None:
     loss_fn = _get_loss_fn(kind="standard")
     thresholded_loss_fn = _get_loss_fn(kind="thresholded")
 
-    task_filter, meta_filter = get_filters(
+    inner_filter, outer_filter = get_filters(
         name=cfg_train.filter_name, model=base_model
     )
 
@@ -166,10 +171,10 @@ def main(cfg_test: DictConfig) -> None:
     meta_learner_partial = instantiate(cfg_train.meta_learner)
     meta_learner = meta_learner_partial(
         base_model=base_model,
-        meta_loss_fn=loss_fn,
-        task_loss_fn=loss_fn,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
+        outer_loss_fn=loss_fn,
+        inner_loss_fn=loss_fn,
+        inner_filter=inner_filter,
+        outer_filter=outer_filter,
     )
 
     mtp.logger.info(f"Loading model weights from {cfg_test.model_path}")
@@ -178,7 +183,7 @@ def main(cfg_test: DictConfig) -> None:
     current_file = Path(__file__).resolve()
 
     meta_test_iterator_fn = get_iterator_fn(
-        path=current_file.parent / cfg_test.dataset.meta_test.path,
+        path=current_file.parent / test_path,
         seed=cfg_test.dataset.meta_test.seed,
     )
 
@@ -190,8 +195,8 @@ def main(cfg_test: DictConfig) -> None:
     mtl_results = run_meta_testing(
         learned_model,
         meta_test_iterator_fn,
-        task_filter,
-        meta_learner.task_opt,
+        inner_filter,
+        meta_learner.inner_opt,
         loss_fn,
         thresholded_loss_fn,
         **cfg_test.meta_test,
@@ -236,17 +241,17 @@ def main(cfg_test: DictConfig) -> None:
             mtp.logger.info(
                 f"Testing randomly initialized base model {i + 1}/{n_inits}."
             )
-            task_filter_std, _ = get_filters(
+            inner_filter_std, _ = get_filters(
                 name=cfg_std.filter_name, model=base_model
             )
-            task_opt_std = instantiate(cfg_std.meta_learner.task_opt)
+            inner_opt_std = instantiate(cfg_std.meta_learner.inner_opt)
 
             # [NOTE]: We use a generic filter here
             std_results = run_meta_testing(
                 base_model,
                 meta_test_iterator_fn,
-                task_filter_std,
-                task_opt_std,
+                inner_filter_std,
+                inner_opt_std,
                 loss_fn,
                 thresholded_loss_fn,
                 **cfg_test.meta_test,

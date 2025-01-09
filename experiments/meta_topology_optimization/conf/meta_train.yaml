@@ -3,7 +3,7 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: residual_siren_conditioned
+- base_model: siren_conditioned
 - dataset: default
 - _self_
 
@@ -33,10 +33,10 @@ meta_learner:
 filter_name: vanilla # Used to split the model
  
 meta_train:
-  outer_steps: 10
-  inner_steps: 10
-  log_every_n: 10
-  batch_size: 1
+  outer_steps: 100
+  inner_steps: 1
+  log_every_n: 1
+  batch_size: 5
 
 # Specifies the save folder
 experiment_name: LetsGoBack

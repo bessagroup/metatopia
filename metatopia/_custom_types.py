@@ -1,5 +1,6 @@
-from jaxtyping import PyTree, Array, Float
-from typing import Union, Callable, Any
+from typing import Any, Callable, Union
+
+from jaxtyping import Array, Float, PyTree
 
 
 # Add a type var for metrics - PyTree of arrays

@@ -4,7 +4,26 @@ import jax.random as jr
 
 
 class FourierFeatures(eqx.Module):
-    """Fourier feature mapping layer."""
+    """
+    Fourier feature mapping layer that projects inputs into a higher dimensional
+    space using random Fourier features as introduced in [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    fourier_features : int
+        Number of Fourier feature dimensions (output will be 2x this).
+    scale : float, optional
+        Scaling factor for the random frequencies, by default 1.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Tancik et al. (2020) "Fourier Features Let Networks Learn High
+           Frequency Functions in Low Dimensional Domains"
+    """
 
     frequencies: jnp.ndarray
     scale: float = 1.0
@@ -31,7 +50,33 @@ class FourierFeatures(eqx.Module):
 
 
 class FourierMLP(eqx.Module):
-    """MLP with Fourier feature embedding."""
+    """
+    Neural network combining random Fourier features with a MLP. This architecture
+    enables better learning of high-frequency functions compared to standard MLPs
+    through a suitable feature mapping [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    fourier_features : int
+        Number of Fourier feature dimensions (pre-concatenation).
+    hidden_features : int
+        Width of hidden layers in the MLP.
+    hidden_layers : int
+        Number of hidden layers in the MLP.
+    out_features : int
+        Dimension of output features.
+    fourier_scale : float, optional
+        Scaling factor for the random Fourier features, by default 1.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Tancik et al. (2020) "Fourier Features Let Networks Learn High
+           Frequency Functions in Low Dimensional Domains"
+    """
 
     fourier_layer: FourierFeatures
     mlp: eqx.nn.MLP

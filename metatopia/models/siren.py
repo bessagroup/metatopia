@@ -18,6 +18,27 @@ def siren_weight_init(
     *,
     key: jr.PRNGKey,
 ):
+    """
+    Custom initialization for Siren weights following the original publication.
+
+    Parameters
+    ----------
+    weight : jax.Array
+        Weight matrix to be initialized, shape (f_out, f_in).
+    omega_0 : float
+        Frequency hyperparameter for the sine activations.
+    is_first : bool
+        Whether this is the first layer of the network.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    Returns
+    -------
+    jax.Array
+        Initialized weight matrix with same shape as input.
+
+    """
+
     f_out, f_in = weight.shape
 
     if is_first:
@@ -33,6 +54,31 @@ def siren_weight_init(
 def init_siren_weights(
     linear: eqx.nn.Linear, omega_0: float, is_first: bool, *, key: jr.PRNGKey
 ):
+    """
+    Initialize weights of a linear layer for use in a SIREN network.
+
+    Parameters
+    ----------
+    linear : eqx.nn.Linear
+        Linear layer whose weights will be initialized.
+    omega_0 : float
+        Frequency multiplier for the sine activation.
+    is_first : bool
+        Whether this is the first layer of the network.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    Returns
+    -------
+    eqx.nn.Linear
+        Linear layer with initialized weights.
+
+    Notes
+    -----
+    This is a helper function that applies siren_weight_init to an equinox
+    Linear layer, preserving the layer's structure and only updating its weights.
+    """
+
     get_weights = lambda x: x.weight
     weights = get_weights(linear)
     new_weight = siren_weight_init(weights, omega_0, is_first, key=key)
@@ -44,6 +90,32 @@ def init_siren_weights(
 # Standard sine layer
 ###############################################################################
 class SineLayer(eqx.Module):
+    """
+    Linear layer followed by a sine activation with frequency modulation
+    omega_0. Basic building block of SIREN networks [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    out_features : int
+        Dimension of output features.
+    bias : bool, optional
+        Whether to include bias in linear layer, by default True.
+    is_first : bool, optional
+        Whether this is the first layer in network, affects
+        initialization, by default False.
+    omega_0 : float, optional
+        Frequency multiplier for sine activation, by default 30.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Sitzmann et al. (2020) "Implicit Neural Representations with
+           Periodic Activation Functions"
+    """
+
     omega_0: float
     is_first: bool
     in_features: int
@@ -77,7 +149,22 @@ class SineLayer(eqx.Module):
 ###############################################################################
 class FiLM(eqx.Module):
     """
-    Feature-wise linear modulation from Perez et al. (2018).
+    Feature-wise Linear Modulation layer proposed in [1]. Performs
+    affine transformation on input features.
+
+
+    Parameters
+    ----------
+    scale : jax.Array | float
+        Multiplicative scaling factor.
+    shift : jax.Array | float
+        Additive shift factor.
+
+    References
+    ----------
+    .. [1] "FiLM: Visual Reasoning with a General Conditioning Layer"
+        Perez et al. (2017).
+
     """
 
     scale: jax.Array | float
@@ -89,7 +176,30 @@ class FiLM(eqx.Module):
 
 class ModulatedSineLayer(eqx.Module):
     """
-    Sine layer with FiLM modulations, as introduced in Pi-GAN
+    Sine layer with FiLM modulation for enhanced
+    expressivity.
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    out_features : int
+        Dimension of output features.
+    is_first : bool
+        Whether this is the first layer in the network.
+    omega_0 : float
+        Frequency multiplier for the sine activation.
+    modulate_scale : bool, optional
+        Whether to apply multiplicative FiLM modulation, by default True.
+    modulate_shift : bool, optional
+        Whether to apply additive FiLM modulation, by default True.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
+           function and you can treat it like one"
     """
 
     linear: eqx.nn.Linear
@@ -133,7 +243,34 @@ class ModulatedSineLayer(eqx.Module):
 # Siren and friends
 ###############################################################################
 class Siren(eqx.Module):
-    layers: List
+    """
+    MLP with sine activations with custom weight initialization for learning
+    high-quality implicit neural representations [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    hidden_features : int
+        Dimension of hidden features.
+    hidden_layers : int
+        Number of hidden layers.
+    out_features : int
+        Dimension of output features.
+    outermost_linear : bool, optional
+        Whether to use a linear layer as the output layer, by default False.
+    omega_0 : float, optional
+        Frequency multiplier for sine activation, by default 30.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Sitzmann et al. (2020) "Implicit Neural Representations with
+           Periodic Activation Functions"
+    """
+
+    layers: List[eqx.Module]
     name: str = "Siren"
 
     def __init__(
@@ -203,13 +340,38 @@ class Siren(eqx.Module):
 ###############################################################################
 class ResidualSiren(eqx.Module):
     """
-    Siren with residual connections.
+    Siren network with skip connections between for improved gradient
+    flow and training stability. Introduced in [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    hidden_features : int
+        Dimension of hidden features.
+    out_features : int
+        Dimension of output features.
+    outermost_linear : bool, optional
+        Whether to use a linear layer as the output layer, by default False.
+    num_resnet_blocks : int, optional
+        Number of residual blocks, by default 2.
+    num_layers_per_block : int, optional
+        Number of sine layers per residual block, by default 2.
+    omega_0 : float, optional
+        Frequency multiplier for sine activation, by default 30.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Pan et al. (2023) "Neural Implicit Flow: a mesh-agnostic
+           dimensionality reduction paradigm of spatio-temporal data"
     """
 
-    first_layer: SineLayer
-    resnet_blocks: List[List[SineLayer]]
-    output_layer: eqx.Module
+    layers: List[eqx.Module]
     name: str = "ResidualSiren"
+    num_resnet_blocks: int
+    num_layers_per_block: int
 
     def __init__(
         self,
@@ -228,28 +390,33 @@ class ResidualSiren(eqx.Module):
         num_layers = num_resnet_blocks * num_layers_per_block + 2
         keys = jr.split(key, num_layers)
 
+        self.num_resnet_blocks = num_resnet_blocks
+        self.num_layers_per_block = num_layers_per_block
+
+        self.layers = []
+
         # First layer
-        self.first_layer = SineLayer(
+        first_layer = SineLayer(
             in_features=in_features,
             out_features=hidden_features,
             is_first=True,
             omega_0=omega_0,
             key=keys[0],
         )
-        self.resnet_blocks = []
+
+        self.layers.append(first_layer)
 
         for i in range(num_resnet_blocks):
-            block_layers = [
-                SineLayer(
-                    in_features=hidden_features,
-                    out_features=hidden_features,
-                    is_first=False,
-                    omega_0=omega_0,
-                    key=keys[i * num_layers_per_block + j + 1],
+            for j in range(num_layers_per_block):
+                self.layers.append(
+                    SineLayer(
+                        in_features=hidden_features,
+                        out_features=hidden_features,
+                        is_first=False,
+                        omega_0=omega_0,
+                        key=keys[i * num_layers_per_block + j + 1],
+                    )
                 )
-                for j in range(num_layers_per_block)
-            ]
-            self.resnet_blocks.append(block_layers)
 
         if outermost_linear:
             output_layer = eqx.nn.Linear(
@@ -258,39 +425,71 @@ class ResidualSiren(eqx.Module):
                 key=keys[-1],
             )
 
-            self.output_layer = init_siren_weights(
+            output_layer = init_siren_weights(
                 output_layer, omega_0, False, key=keys[-1]
             )
         else:
-            self.output_layer = SineLayer(
+            output_layer = SineLayer(
                 in_features=hidden_features,
                 out_features=out_features,
                 is_first=False,
                 omega_0=omega_0,
                 key=keys[-1],
             )
+        self.layers.append(output_layer)
 
     def __call__(self, x):
-        x = self.first_layer(x)
 
-        for block in self.resnet_blocks:
+        x = self.layers[0](x)
+
+        for i in range(self.num_resnet_blocks):
             residual = x
-            for layer in block:
+            start_idx = 1 + i * self.num_layers_per_block
+            end_idx = start_idx + self.num_layers_per_block
+
+            for layer in self.layers[start_idx:end_idx]:
                 x = layer(x)
 
             x = 0.5 * (x + residual)
 
-        x = self.output_layer(x)
-
-        return x
+        return self.layers[-1](x)
 
 
-###############################################################################
-# Functa
-###############################################################################
 ###############################################################################
 class ModulatedSiren(eqx.Module):
-    layers: List
+    """
+    SIREN network with feature-wise linear modulation (FiLM) applied to
+    each layer, allowing for increased expressivity. Implementation
+    based on [1].
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    hidden_features : int
+        Dimension of hidden features.
+    hidden_layers : int
+        Number of hidden layers.
+    out_features : int
+        Dimension of output features.
+    outermost_linear : bool, optional
+        Whether to use a linear layer as the output layer, by default False.
+    omega_0 : float, optional
+        Frequency multiplier for sine activation, by default 30.0.
+    modulate_scale : bool, optional
+        Whether to apply multiplicative modulation, by default True.
+    modulate_shift : bool, optional
+        Whether to apply additive modulation, by default True.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
+           function and you can treat it like one"
+    """
+
+    layers: List[eqx.Module]
     name: str = "ModulatedSiren"
 
     def __init__(
@@ -365,7 +564,41 @@ class ModulatedSiren(eqx.Module):
 
 ###############################################################################
 class LatentModulatedSiren(eqx.Module):
-    layers: List
+    """
+    SIREN network with FiLM modulation parameters generated from a
+    latent vector, enabling the network to adapt its behavior based on a
+    learned latent representation.
+
+    Parameters
+    ----------
+    in_features : int
+        Dimension of input features.
+    hidden_features : int
+        Dimension of hidden features.
+    hidden_layers : int
+        Number of hidden layers.
+    out_features : int
+        Dimension of output features.
+    latent_dim : int
+        Dimension of the latent vector used to generate FiLM parameters.
+    outermost_linear : bool, optional
+        Whether to use a linear layer as the output layer, by default False.
+    modulate_scale : bool, optional
+        Whether to apply multiplicative modulation, by default True.
+    modulate_shift : bool, optional
+        Whether to apply additive modulation, by default True.
+    omega_0 : float, optional
+        Frequency multiplier for sine activation, by default 30.0.
+    key : jr.PRNGKey
+        Random key for initialization.
+
+    References
+    ----------
+    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
+           function and you can treat it like one"
+    """
+
+    layers: List[eqx.Module]
     latent_vector: jax.Array
     film_generator: eqx.Module
     modulate_scale: bool
@@ -388,7 +621,7 @@ class LatentModulatedSiren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
-        keys = jr.split(key, 3)  # FiLM generator, Sine network
+        keys = jr.split(key, 2)  # 1 for FiLM generator, 1 for siren layers
 
         # Initialize latent vector
         self.latent_vector = jnp.zeros((latent_dim,))
@@ -452,7 +685,7 @@ class LatentModulatedSiren(eqx.Module):
                 hidden_features, out_features, key=layer_keys[-1]
             )
             final_layer = init_siren_weights(
-                final_layer, omega_0, False, key=keys[-1]
+                final_layer, omega_0, False, key=layer_keys[-1]
             )
         else:
             final_layer = ModulatedSineLayer(

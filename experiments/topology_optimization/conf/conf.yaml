@@ -11,7 +11,7 @@ opt:
 filters:
   _target_: metatopia.learners.get_filters
   _partial_: true
-  name: vanilla
+  name: default
 
 n_steps: 100
 

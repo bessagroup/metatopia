@@ -14,5 +14,4 @@ __all__ = [
     "get_meta_learner_by_name",
     "get_filters",
     "meta_learn",
-    "Leap",
 ]

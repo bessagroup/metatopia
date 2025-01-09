@@ -6,13 +6,13 @@ from jax import config, vmap
 from jax.test_util import check_grads
 from metatopia.models import (
     LatentModulatedSiren,
-    ModulatedSiren,
     ModulatedSineLayer,
+    ModulatedSiren,
+    ResidualSiren,
     SineLayer,
     Siren,
     siren_weight_init,
 )
-import pytest
 
 
 config.update("jax_enable_x64", True)
@@ -145,6 +145,49 @@ def test_siren():
 
     # Test gradients
     x = jr.uniform(key, (in_features))
+    check_grads(model, (x,), order=1, modes=["fwd", "rev"])
+
+
+def test_residual_siren():
+    key = jr.key(0)
+    in_features = 2
+    hidden_features = 32
+    out_features = 1
+    num_resnet_blocks = 2
+    num_layers_per_block = 2
+    omega_0 = 30.0
+
+    model = ResidualSiren(
+        in_features=in_features,
+        hidden_features=hidden_features,
+        out_features=out_features,
+        num_resnet_blocks=num_resnet_blocks,
+        num_layers_per_block=num_layers_per_block,
+        omega_0=omega_0,
+        key=key,
+    )
+
+    # Test network structure - total layers should be:
+    # 1 (first) + (num_blocks * layers_per_block) + 1 (output)
+    expected_layers = 1 + (num_resnet_blocks * num_layers_per_block) + 1
+    assert len(model.layers) == expected_layers
+
+    # Test first layer is SineLayer with correct initialization
+    assert isinstance(model.layers[0], SineLayer)
+    first_layer = model.layers[0]
+    expected_bound_first = 1.0 / in_features
+    assert jnp.all(first_layer.linear.weight >= -expected_bound_first)
+    assert jnp.all(first_layer.linear.weight <= expected_bound_first)
+
+    # Test hidden layers are SineLayers with correct initialization
+    for layer in model.layers[1:-1]:
+        assert isinstance(layer, SineLayer)
+        expected_bound = jnp.sqrt(6.0 / hidden_features) / omega_0
+        assert jnp.all(layer.linear.weight >= -expected_bound)
+        assert jnp.all(layer.linear.weight <= expected_bound)
+
+    # Test gradients
+    x = jr.uniform(key, (in_features,))
     check_grads(model, (x,), order=1, modes=["fwd", "rev"])
 
 

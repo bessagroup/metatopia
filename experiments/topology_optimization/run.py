@@ -6,13 +6,11 @@ import equinox.internal as eqxi
 import hydra
 import jax
 import jax.numpy as jnp
-import jax.tree as jt
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import metatopia as mtp
 import metatopia.utils as mtpu
 import numpy as np
-import optax
 from hydra.utils import instantiate
 from metatopia.filters import get_cone_filter, get_hoyer_filter
 from omegaconf import DictConfig

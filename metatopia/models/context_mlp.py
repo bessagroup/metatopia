@@ -11,8 +11,6 @@ class ContextMLP(eqx.Module):
     """
 
     mlp: eqx.Module
-    concatenate_context: bool
-    embedding_dim: int
     context_params: jax.Array
 
     @property
@@ -25,22 +23,15 @@ class ContextMLP(eqx.Module):
         hidden_features: int,
         hidden_layers: int,
         out_features: int,
-        concatenate_context: bool = False,
-        embedding_dim: int | None = 0,
+        context_features: int | None = 0,
         *,
         key: jr.PRNGKey
     ):
 
-        self.concatenate_context = concatenate_context
-        self.embedding_dim = embedding_dim
-
-        self.context_params = jnp.zeros(shape=(embedding_dim,))
-
-        if concatenate_context and embedding_dim is not None:
-            in_features += embedding_dim
+        self.context_params = jnp.zeros(shape=(context_features,))
 
         self.mlp = eqx.nn.MLP(
-            in_size=in_features,
+            in_size=in_features + context_features,
             out_size=out_features,
             width_size=hidden_features,
             depth=hidden_layers,
@@ -48,10 +39,9 @@ class ContextMLP(eqx.Module):
         )
 
     def __call__(self, x):
-        if self.concatenate_context and self.embedding_dim is not None:
-            x = jnp.concatenate(
-                (x, jnp.resize(self.context_params, (self.embedding_dim,))),
-                axis=-1,
-            )
+        x = jnp.concatenate(
+            (x, jnp.resize(self.context_params, (self.context_features,))),
+            axis=-1,
+        )
 
         return self.mlp(x)

@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import optax
 import pytest
-from metatopia.dataset import sin_task_iterator
+from metatopia.dataset.sine import sin_task_iterator
 
 
 @pytest.fixture
@@ -15,6 +15,22 @@ def base_model():
     return eqx.nn.MLP(
         in_size=1, out_size=1, width_size=40, depth=2, key=jr.key(0)
     )
+
+
+@pytest.fixture
+def key():
+    return jr.key(0)
+
+
+@pytest.fixture
+def base_siren_params():
+    return {
+        "in_features": 2,
+        "hidden_features": 32,
+        "hidden_layers": 3,
+        "out_features": 1,
+        "omega_0": 30.0,
+    }
 
 
 @pytest.fixture
@@ -36,6 +52,7 @@ def loss_fns():
         return loss, {"mse": loss}
 
     return mse_loss_fn, mse_loss_fn
+
 
 @pytest.fixture
 def iterators(batch_size=4):

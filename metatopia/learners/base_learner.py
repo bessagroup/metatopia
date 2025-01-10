@@ -37,15 +37,6 @@ __status__ = "Stable"
 
 # =============================================================================
 class AbstractMetaLearner(eqx.Module, strict=True):
-    base_model: AbstractVar[eqx.Module]
-    inner_opt: AbstractVar[optax.GradientTransformation]
-    outer_opt: AbstractVar[optax.GradientTransformation]
-    inner_loss_fn: AbstractVar[Callable]
-    outer_loss_fn: AbstractVar[Callable]
-    inner_filter: AbstractVar[PyTree[AxisSpec]]
-    outer_filter: AbstractVar[PyTree[AxisSpec]]
-    name: AbstractVar[str]
-
     """
     Abstract base class for gradient-based meta-learning algorithms.
     This class defines the interface for meta-learning algorithms that
@@ -77,7 +68,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         parameters are updated in the outer loop.
     name : str
         Identifier for the meta-learning algorithm.
-        
+
     Notes
     -----
     Different combinations of inner_filter and outer_filter enable
@@ -86,6 +77,14 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     base_model in the inner loop, while updating all learnable
     parameters in the outer loop.
     """
+
+    base_model: AbstractVar[eqx.Module]
+    inner_opt: AbstractVar[optax.GradientTransformation]
+    outer_opt: AbstractVar[optax.GradientTransformation]
+    inner_loss_fn: AbstractVar[Callable]
+    outer_loss_fn: AbstractVar[Callable]
+    inner_filter: AbstractVar[PyTree[AxisSpec]]
+    outer_filter: AbstractVar[PyTree[AxisSpec]]
 
     def adapt(
         self,
@@ -362,22 +361,14 @@ def meta_learn(
 
     Notes
     -----
-    The training loop follows these steps for each meta-update:
-    1. Get a batch of training tasks from the train iterator
-    2. If provided, get a batch of validation tasks from the validation iterator
-    3. Perform inner loop adaptation on training tasks
-    4. Compute meta-update using either validation tasks or training tasks
-    5. Update meta-parameters and record metrics
+    Memory usage scales with batch_size and inner_steps. If you
+    encounter OOM errors, consider: - Reducing batch_size - Using
+    gradient checkpointing if supported by the meta-learner - Reducing
+    inner_steps
 
-    Memory usage scales with batch_size and inner_steps. If you encounter OOM
-    errors, consider:
-    - Reducing batch_size
-    - Using gradient checkpointing if supported by the meta-learner
-    - Reducing inner_steps
-
-    Progress logging prints the current step and loss value. The frequency
-    defaults to approximately 10 logs over the course of training, but can
-    be customized using log_every_n.
+    Progress logging prints the current step and loss value. The
+    frequency defaults to approximately 10 logs over the course of
+    training, but can be customized using log_every_n.
     """  # noqa: E501
 
     outer_params, outer_static = eqx.partition(

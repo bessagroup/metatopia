@@ -1,13 +1,19 @@
-Welcome to metatopia!
+===================================
+Metatopia
 ===================================
 
+.. include:: home.md
+   :parser: myst_parser.sphinx_
+
 .. toctree::
-   :maxdepth: 1
-   :caption: Contents
    :hidden:
 
-   Home <self>
-   API Reference <api>
+   getting_started
 
-.. include:: README.md
-   :parser: myst_parser.sphinx_
+.. toctree::
+   :hidden:
+   :caption: 📖 Reference
+   :maxdepth: 2
+
+   api/learners
+   api/models

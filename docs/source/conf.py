@@ -1,47 +1,67 @@
 # Configuration file for the Sphinx documentation builder.
 import os
 import sys
+from pathlib import Path
+
+# Get absolute path to the project root directory
+docs_dir = Path(__file__).parent.parent.absolute()  # /path/to/metatopia/docs
+project_root = docs_dir.parent  # /path/to/metatopia
+
+# Add project root and package directories to Python path
+sys.path.insert(0, str(project_root))
+
+# Add any additional paths if needed
+pkg_dir = project_root / "metatopia"
+
+if pkg_dir.exists():
+    sys.path.insert(0, str(pkg_dir))
 
 
 # -- Project information -----------------------------------------------------
-project = 'metatopia'
-copyright = '2025, Igor Kuszczak'
-author = 'Igor Kuszczak'
-version = '0.0.2'
-release = '0.0.2'
+project = "metatopia"
+copyright = "2025, Igor Kuszczak"
+author = "Igor Kuszczak"
+version = "0.0.2"
+release = "0.0.2"
 
 # -- General configuration ---------------------------------------------------
 extensions = [
-    'sphinx.ext.autodoc',
-    'sphinx.ext.autosummary',
-    'sphinx.ext.napoleon',
-    'sphinx.ext.mathjax',
-    'myst_nb',
-    'sphinx_copybutton',
-    'sphinx_book_theme',
+    "sphinx.ext.autodoc",
+    "sphinx.ext.autosummary",
+    "sphinx.ext.napoleon",
+    "sphinx.ext.mathjax",
+    "myst_nb",
+    "sphinx_copybutton",
+    "sphinx_book_theme",
 ]
 
 # -- Options for HTML output -------------------------------------------------
-html_theme = 'sphinx_book_theme'
-html_static_path = ['_static']
-html_css_files = ['style.css']
-html_js_files = ['theme-switch.js']
+html_theme = "sphinx_book_theme"
+html_static_path = ["_static"]
+html_css_files = ["style.css"]
+html_js_files = ["theme-switch.js"]
 
 # Logo configuration
-html_logo = '_static/metatopia_logo.svg'
+html_logo = "_static/metatopia_logo.svg"
 
 html_theme_options = {
-    'repository_url': 'https://github.com/bessagroup/metatopia',
-    'use_repository_button': True,
-    'logo_only': True,
-    'show_toc_level': 2
+    "repository_url": "https://github.com/bessagroup/metatopia",
+    "use_repository_button": True,
+    "show_toc_level": 2,
 }
 
-# Source mappings
-source_suffix = {
-    '.rst': 'restructuredtext',
-    '.md': 'myst-nb',
-}
 
 # Autosummary settings
 autosummary_generate = True
+
+# Automatically extract typehints when specified and place them in
+# descriptions of the relevant function/method.
+autodoc_typehints = "description"
+
+# Don't show class signature with the class' name.
+autodoc_class_signature = "separated"
+
+autodoc_default_options = {
+    "member-order": "bysource",  # Documents members in source code order
+    "exclude-members": "__repr__, __str__, __weakref__",  # Excludes common special methods
+}

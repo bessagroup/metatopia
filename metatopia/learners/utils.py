@@ -29,7 +29,7 @@ def get_filters(
     model: eqx.Module,
 ) -> Tuple[PyTree, PyTree]:
     """
-    Helper function to create task and meta filters for common meta-learning
+    Creates outer and inner filters for common meta-learning
     model architectures.
 
     Parameters
@@ -138,7 +138,6 @@ def get_filters(
         "CAVIA": _CAVIA_filters,
         "film": _film_filter,
         "latent": _latent_filter,
-
     }
 
     if name not in filters.keys():

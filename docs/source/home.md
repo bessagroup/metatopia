@@ -1,5 +1,5 @@
 
-# Summary
+# Metopia
 
 Metatopia is a [JAX](https://jax.readthedocs.io/en/latest/index.html#) library for meta-learning research in neural topology optimization. The key features include
 - Neural network models for representing structural designs (`Siren`, `FourierMLP`, etc.).

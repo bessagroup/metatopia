@@ -11,8 +11,8 @@ from jaxtyping import PyTree
 from .base_learner import (
     AbstractMetaLearner,
     AxisSpec,
-    OuterMetrics,
     OuterLosses,
+    OuterMetrics,
 )
 
 
@@ -22,31 +22,6 @@ class Reptile(AbstractMetaLearner):
     meta-learning through a simplified first-order approach that treats
     the meta-update as a step towards the parameters adapted on each
     task.
-
-    Parameters
-    ----------
-    base_model : eqx.Module
-        Model used to solve the base task. Should include parameters and
-        hyperparameters that will be optimized in inner and outer
-        loops.
-    inner_opt : optax.GradientTransformation
-        Optimizer used for task adaptation (inner loop).
-    outer_opt : optax.GradientTransformation
-        Optimizer used for meta-optimization (outer loop).
-    inner_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
-        Loss function for task adaptation. Takes (params, static, batch)
-        and returns a tuple of (scalar_loss, metrics), where metrics is
-        a PyTree of jax.Arrays/floats.
-    outer_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
-        Loss function for meta-optimization. Takes (params, static,
-        batch) and returns a tuple of (scalar_loss, metrics), where
-        metrics is a PyTree of jax.Arrays/floats.
-    inner_filter : PyTree[AxisSpec], optional
-        Ignored by Reptile. All array parameters are adapted, by default
-        eqx.is_array.
-    outer_filter : PyTree[AxisSpec], optional
-        Ignored by Reptile. All array parameters are meta-learned, by
-        default eqx.is_array.
 
     Notes
     -----
@@ -62,11 +37,11 @@ class Reptile(AbstractMetaLearner):
 
     References
     ----------
-    [1] Nichol, A., Achiam, J., & Schulman, J. (2018). On First-Order Meta-Learning
-        Algorithms. arXiv:1803.02999.
+    [1] Nichol, A., Achiam, J., & Schulman, J. (2018). On First-Order
+    Meta-Learning Algorithms. 
+    https://arxiv.org/abs/1803.02999
     """
 
-    name: str = "Reptile"
     base_model: eqx.Module
     inner_opt: optax.GradientTransformation
     outer_opt: optax.GradientTransformation
@@ -85,6 +60,37 @@ class Reptile(AbstractMetaLearner):
         inner_filter: PyTree[AxisSpec] = eqx.is_array,
         outer_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
+        """
+        Initialize the Reptile meta-learner.
+
+        ----------
+        Parameters
+        ----------
+        base_model : eqx.Module
+            Model used to solve the base task. Should include parameters and
+            hyperparameters that will be optimized in inner and outer
+            loops.
+        inner_opt : optax.GradientTransformation
+            Optimizer used for task adaptation (inner loop).
+        outer_opt : optax.GradientTransformation
+            Optimizer used for meta-optimization (outer loop).
+        inner_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
+            Loss function for task adaptation. Takes (params, static, batch)
+            and returns a tuple of (scalar_loss, metrics), where metrics is
+            a PyTree of jax.Arrays/floats.
+        outer_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
+            Loss function for meta-optimization. Takes (params, static,
+            batch) and returns a tuple of (scalar_loss, metrics), where
+            metrics is a PyTree of jax.Arrays/floats.
+        inner_filter : PyTree[AxisSpec], optional
+            Ignored by Reptile. All array parameters are adapted, by default
+            eqx.is_array.
+        outer_filter : PyTree[AxisSpec], optional
+            Ignored by Reptile. All array parameters are meta-learned, by
+            default eqx.is_array.
+
+        """
+
         self.base_model = base_model
         self.inner_opt = eqxi.closure_to_pytree(inner_opt)
         self.outer_opt = eqxi.closure_to_pytree(outer_opt)

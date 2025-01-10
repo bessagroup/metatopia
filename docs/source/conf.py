@@ -52,7 +52,7 @@ html_theme_options = {
 
 
 # Autosummary settings
-autosummary_generate = True
+autosummary_generate = False
 
 # Automatically extract typehints when specified and place them in
 # descriptions of the relevant function/method.

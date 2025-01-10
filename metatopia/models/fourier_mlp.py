@@ -8,20 +8,9 @@ class FourierFeatures(eqx.Module):
     Fourier feature mapping layer that projects inputs into a higher dimensional
     space using random Fourier features as introduced in [1].
 
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    fourier_features : int
-        Number of Fourier feature dimensions (output will be 2x this).
-    scale : float, optional
-        Scaling factor for the random frequencies, by default 1.0.
-    key : jr.PRNGKey
-        Random key for initialization.
-
     References
     ----------
-    .. [1] Tancik et al. (2020) "Fourier Features Let Networks Learn High
+    [1] Tancik et al. (2020) "Fourier Features Let Networks Learn High
            Frequency Functions in Low Dimensional Domains"
     """
 
@@ -36,6 +25,20 @@ class FourierFeatures(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize the Fourier feature mapping layer.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        fourier_features : int
+            Number of Fourier feature dimensions (output will be 2x this).
+        scale : float, optional
+            Scaling factor for the random frequencies, by default 1.0.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
         self.frequencies = scale * jr.normal(
             key, (fourier_features, in_features)
         )

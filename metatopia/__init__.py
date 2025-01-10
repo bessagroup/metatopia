@@ -1,5 +1,5 @@
-from metatopia.__version__ import __version__
-from metatopia._src.logger import logger
+from .__version__ import __version__
+from ._src.logger import logger
 
 
 try:
@@ -12,7 +12,7 @@ except ImportError:
     logger.error("JAX not found. Please install JAX to use Metatopia.")
 
 # Import the core modules
-from metatopia import (
+from . import (
     dataset,
     filters,
     learners,

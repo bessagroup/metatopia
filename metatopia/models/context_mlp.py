@@ -6,8 +6,8 @@ import jax.random as jr
 
 class ContextMLP(eqx.Module):
     """
-    MLP with optional conditioning on learnable context parameters. Used
-    with CAVIA-like meta-learners.
+    MLP with concatenation-based conditioning on learnable parameters.
+    Used with CAVIA-like meta-learners.
     """
 
     mlp: eqx.Module
@@ -27,6 +27,25 @@ class ContextMLP(eqx.Module):
         *,
         key: jr.PRNGKey
     ):
+        """
+        Initialize the context-conditoned MLP.
+
+        Parameters
+        ----------
+        in_features : int
+            Number of input features to the network.
+        hidden_features : int
+            Number of neurons in each hidden layer.
+        hidden_layers : int
+            Number of hidden layers in the MLP.
+        out_features : int
+            Number of output features from the network.
+        context_features : int, optional
+            Number of learnable context parameters to concatenate with input.
+            Defaults to 0, which means no context conditioning.
+        key : jr.PRNGKey
+            Jax random number generator key for initializing network weights.
+        """
 
         self.context_params = jnp.zeros(shape=(context_features,))
 

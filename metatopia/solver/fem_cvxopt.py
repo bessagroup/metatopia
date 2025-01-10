@@ -1,9 +1,11 @@
+from typing import Callable
+
 import cvxopt
 import cvxopt.cholmod
 import jax
 import jax.numpy as jnp
 import numpy as np
-from omegaconf import DictConfig
+from jaxtyping import Array, Float, PyTree
 
 
 def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
@@ -155,8 +157,41 @@ def compliance(x_phys, u, ke):
 
 def setup_solver_cvxopt(
     young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
-):
-    # Create the element stiffness matrix
+) -> Callable[[Float[Array, "Ny Nx"], PyTree], Float[Array, ""]]:
+    """
+    Sets up a function which calculates the compliance for input design
+    variables, and problem setup using the SIMP (Solid Isotropic
+    Material with Penalization) method and JAX's custom gradient
+    capabilities.
+
+    Parameters
+    ----------
+    young : float
+        Young's modulus for solid elements.
+    young_min : float
+        Minimum Young's modulus for void elements.
+    poisson : float
+        Poisson's ratio of the material.
+    Lx : float
+        Length of the domain in the x-direction.
+    Ly : float
+        Length of the domain in the y-direction.
+    Nx : int
+        Number of elements in the x-direction.
+    Ny : int
+        Number of elements in the y-direction.
+    penalty : float
+        Penalization factor for the SIMP method (typically between 3-5).
+    **kwargs : dict
+        Additional keyword arguments.
+
+    Returns
+    -------
+    compliance_loss_jax : callable
+        A JAX-compatible function that computes the compliance loss for
+        a given design variable configuration and problem setup.
+
+    """
     ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
 
     def compliance_fn_cvxopt(x, normals, forces):
@@ -250,8 +285,31 @@ def setup_solver_cvxopt_elementwise(
     young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
 ):
     """
-    This solver only has forward mode implemented but returns strain energies
-    instead of just compliance. Used for generating the dataset.
+    Analogous to setup_solver_cvxopt, but returns elementwise compliances.
+
+    Parameters
+    ----------
+    young : float
+        Young's modulus for solid elements.
+    young_min : float
+        Minimum Young's modulus for void elements.
+    poisson : float
+        Poisson's ratio of the material.
+    Lx : float
+        Length of the domain in the x-direction.
+    Ly : float
+        Length of the domain in the y-direction.
+    Nx : int
+        Number of elements in the x-direction.
+    Ny : int
+        Number of elements in the y-direction.
+    penalty : float
+        Penalization factor for the SIMP method (typically between 3-5).
+    **kwargs : dict
+        Additional keyword arguments.
+
+
+
     """
     # Create the element stiffness matrix
     ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)

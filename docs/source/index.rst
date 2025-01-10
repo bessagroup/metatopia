@@ -16,4 +16,11 @@ Metatopia
    :maxdepth: 2
 
    api/learners
+
    api/models
+
+   api/dataset
+
+   api/solver
+   
+   api/utils

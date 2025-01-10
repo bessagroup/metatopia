@@ -63,7 +63,6 @@ class Reptile(AbstractMetaLearner):
         """
         Initialize the Reptile meta-learner.
 
-        ----------
         Parameters
         ----------
         base_model : eqx.Module

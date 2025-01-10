@@ -153,22 +153,31 @@ class FiLM(eqx.Module):
     affine transformation on input features.
 
 
-    Parameters
-    ----------
-    scale : jax.Array | float
-        Multiplicative scaling factor.
-    shift : jax.Array | float
-        Additive shift factor.
 
     References
     ----------
-    .. [1] "FiLM: Visual Reasoning with a General Conditioning Layer"
-        Perez et al. (2017).
+    [1] "FiLM: Visual Reasoning with a General Conditioning Layer"
+    Perez et al. (2017).
+    https://arxiv.org/abs/1709.07871
 
     """
 
     scale: jax.Array | float
     shift: jax.Array | float
+
+    def __init__(self, scale, shift):
+        """
+        Initialize the FiLM layer.
+
+        Parameters
+        ----------
+        scale : jax.Array | float
+            Multiplicative scaling factor.
+        shift : jax.Array | float
+            Additive shift factor.
+        """
+        self.scale = scale
+        self.shift = shift
 
     def __call__(self, x):
         return x * self.scale + self.shift
@@ -179,27 +188,11 @@ class ModulatedSineLayer(eqx.Module):
     Sine layer with FiLM modulation for enhanced
     expressivity.
 
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    out_features : int
-        Dimension of output features.
-    is_first : bool
-        Whether this is the first layer in the network.
-    omega_0 : float
-        Frequency multiplier for the sine activation.
-    modulate_scale : bool, optional
-        Whether to apply multiplicative FiLM modulation, by default True.
-    modulate_shift : bool, optional
-        Whether to apply additive FiLM modulation, by default True.
-    key : jr.PRNGKey
-        Random key for initialization.
-
     References
     ----------
-    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
-           function and you can treat it like one"
+    [1] Dupont et al. (2022) "From data to functa: Your data point is a
+    function and you can treat it like one",
+    https://arxiv.org/abs/2201.12204
     """
 
     linear: eqx.nn.Linear
@@ -220,6 +213,26 @@ class ModulatedSineLayer(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize a ModulatedSineLayer.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        out_features : int
+            Dimension of output features.
+        is_first : bool
+            Whether this is the first layer in the network.
+        omega_0 : float
+            Frequency multiplier for the sine activation.
+        modulate_scale : bool, optional
+            Whether to apply multiplicative FiLM modulation, by default True.
+        modulate_shift : bool, optional
+            Whether to apply additive FiLM modulation, by default True.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
         self.omega_0 = omega_0
         self.modulate_scale = modulate_scale
         self.modulate_shift = modulate_shift
@@ -247,27 +260,12 @@ class Siren(eqx.Module):
     MLP with sine activations with custom weight initialization for learning
     high-quality implicit neural representations [1].
 
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    hidden_features : int
-        Dimension of hidden features.
-    hidden_layers : int
-        Number of hidden layers.
-    out_features : int
-        Dimension of output features.
-    outermost_linear : bool, optional
-        Whether to use a linear layer as the output layer, by default False.
-    omega_0 : float, optional
-        Frequency multiplier for sine activation, by default 30.0.
-    key : jr.PRNGKey
-        Random key for initialization.
-
     References
     ----------
-    .. [1] Sitzmann et al. (2020) "Implicit Neural Representations with
-           Periodic Activation Functions"
+    [1] Sitzmann et al. (2020) "Implicit Neural Representations with
+    Periodic Activation Functions"
+    https://arxiv.org/abs/2006.09661
+
     """
 
     layers: List[eqx.Module]
@@ -284,6 +282,26 @@ class Siren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize a Siren network.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        hidden_features : int
+            Dimension of hidden features.
+        hidden_layers : int
+            Number of hidden layers.
+        out_features : int
+            Dimension of output features.
+        outermost_linear : bool, optional
+            Whether to use a linear layer as the output layer, by default False.
+        omega_0 : float, optional
+            Frequency multiplier for sine activation, by default 30.0.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
 
         # First layer
         keys = jr.split(key, hidden_layers + 2)
@@ -341,31 +359,13 @@ class Siren(eqx.Module):
 class ResidualSiren(eqx.Module):
     """
     Siren network with skip connections between for improved gradient
-    flow and training stability. Introduced in [1].
-
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    hidden_features : int
-        Dimension of hidden features.
-    out_features : int
-        Dimension of output features.
-    outermost_linear : bool, optional
-        Whether to use a linear layer as the output layer, by default False.
-    num_resnet_blocks : int, optional
-        Number of residual blocks, by default 2.
-    num_layers_per_block : int, optional
-        Number of sine layers per residual block, by default 2.
-    omega_0 : float, optional
-        Frequency multiplier for sine activation, by default 30.0.
-    key : jr.PRNGKey
-        Random key for initialization.
+    flow and training stability [1].
 
     References
     ----------
-    .. [1] Pan et al. (2023) "Neural Implicit Flow: a mesh-agnostic
-           dimensionality reduction paradigm of spatio-temporal data"
+    [1] Pan et al. (2023) "Neural Implicit Flow: a mesh-agnostic
+    dimensionality reduction paradigm of spatio-temporal data"
+    https://arxiv.org/abs/2204.03216
     """
 
     layers: List[eqx.Module]
@@ -385,6 +385,28 @@ class ResidualSiren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize a ResidualSiren network.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        hidden_features : int
+            Dimension of hidden features.
+        out_features : int
+            Dimension of output features.
+        outermost_linear : bool, optional
+            Whether to use a linear layer as the output layer, by default False.
+        num_resnet_blocks : int, optional
+            Number of residual blocks, by default 2.
+        num_layers_per_block : int, optional
+            Number of sine layers per residual block, by default 2.
+        omega_0 : float, optional
+            Frequency multiplier for sine activation, by default 30.0.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
 
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
@@ -462,30 +484,9 @@ class ModulatedSiren(eqx.Module):
     each layer, allowing for increased expressivity. Implementation
     based on [1].
 
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    hidden_features : int
-        Dimension of hidden features.
-    hidden_layers : int
-        Number of hidden layers.
-    out_features : int
-        Dimension of output features.
-    outermost_linear : bool, optional
-        Whether to use a linear layer as the output layer, by default False.
-    omega_0 : float, optional
-        Frequency multiplier for sine activation, by default 30.0.
-    modulate_scale : bool, optional
-        Whether to apply multiplicative modulation, by default True.
-    modulate_shift : bool, optional
-        Whether to apply additive modulation, by default True.
-    key : jr.PRNGKey
-        Random key for initialization.
-
     References
     ----------
-    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
+    [1] Dupont et al. (2022) "From data to functa: Your data point is a
            function and you can treat it like one"
     """
 
@@ -505,6 +506,30 @@ class ModulatedSiren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize a ModulatedSiren network.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        hidden_features : int
+            Dimension of hidden features.
+        hidden_layers : int
+            Number of hidden layers.
+        out_features : int
+            Dimension of output features.
+        outermost_linear : bool, optional
+            Whether to use a linear layer as the output layer, by default False.
+        omega_0 : float, optional
+            Frequency multiplier for sine activation, by default 30.0.
+        modulate_scale : bool, optional
+            Whether to apply multiplicative modulation, by default True.
+        modulate_shift : bool, optional
+            Whether to apply additive modulation, by default True.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
         keys = jr.split(key, hidden_layers + 2)
 
         self.layers = []
@@ -569,33 +594,11 @@ class LatentModulatedSiren(eqx.Module):
     latent vector, enabling the network to adapt its behavior based on a
     learned latent representation.
 
-    Parameters
-    ----------
-    in_features : int
-        Dimension of input features.
-    hidden_features : int
-        Dimension of hidden features.
-    hidden_layers : int
-        Number of hidden layers.
-    out_features : int
-        Dimension of output features.
-    latent_dim : int
-        Dimension of the latent vector used to generate FiLM parameters.
-    outermost_linear : bool, optional
-        Whether to use a linear layer as the output layer, by default False.
-    modulate_scale : bool, optional
-        Whether to apply multiplicative modulation, by default True.
-    modulate_shift : bool, optional
-        Whether to apply additive modulation, by default True.
-    omega_0 : float, optional
-        Frequency multiplier for sine activation, by default 30.0.
-    key : jr.PRNGKey
-        Random key for initialization.
-
     References
     ----------
-    .. [1] Dupont et al. (2022) "From data to functa: Your data point is a
-           function and you can treat it like one"
+    [1] Dupont et al. (2022) "From data to functa: Your data point is a
+        function and you can treat it like one"
+        https://arxiv.org/abs/2201.12204
     """
 
     layers: List[eqx.Module]
@@ -621,6 +624,32 @@ class LatentModulatedSiren(eqx.Module):
         *,
         key: jr.PRNGKey,
     ):
+        """
+        Initialize a LatentModulatedSiren network.
+
+        Parameters
+        ----------
+        in_features : int
+            Dimension of input features.
+        hidden_features : int
+            Dimension of hidden features.
+        hidden_layers : int
+            Number of hidden layers.
+        out_features : int
+            Dimension of output features.
+        latent_dim : int
+            Dimension of the latent vector used to generate FiLM parameters.
+        outermost_linear : bool, optional
+            Whether to use a linear layer as the output layer, by default False.
+        modulate_scale : bool, optional
+            Whether to apply multiplicative modulation, by default True.
+        modulate_shift : bool, optional
+            Whether to apply additive modulation, by default True.
+        omega_0 : float, optional
+            Frequency multiplier for sine activation, by default 30.0.
+        key : jr.PRNGKey
+            Random key for initialization.
+        """
         keys = jr.split(key, 2)  # 1 for FiLM generator, 1 for siren layers
 
         # Initialize latent vector

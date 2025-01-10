@@ -1,9 +1,8 @@
 
-# Metopia
-
+# Summary
 Metatopia is a [JAX](https://jax.readthedocs.io/en/latest/index.html#) library for meta-learning research in neural topology optimization. The key features include
 - Neural network models for representing structural designs (`Siren`, `FourierMLP`, etc.).
-- Differentiable forward solver and filters for topology optimization.
+- Differentiable compliance solver and filters for topology optimization.
 - Optimization-based meta-learners including `MAML` and `Reptile`.
 - Filtering system which enables learning a subset of the parameters during adaptation.
 - Tools for creating topology optimization tasks with pseudorandom boundary conditions.
@@ -43,7 +42,7 @@ Engineers learn from every design they create, building intuition that helps the
 # Authorship 
 This package was created by Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk). 
 
-# Community Support
+# Community support
 
 If you find any **issues, bugs or problems** in the code, please use the [GitHub issue tracker](https://github.com/bessagroup/metatopia/issues) to report them.
 

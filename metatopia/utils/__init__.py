@@ -1,3 +1,7 @@
+"""
+Miscellaneous utilities for the metatopia package.
+"""
+
 from .misc import get_grid_coords, load_tree, serialise_array, serialise_tree
 from .plot_utils import (
     plot_design_gallery,

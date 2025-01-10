@@ -1,20 +1,13 @@
-bessapypitemplate
-=================
+Welcome to metatopia!
+===================================
 
 .. toctree::
-   :maxdepth: 3
-   :caption: API Documentation
-   :hidden:
-       
-   rst_doc_files/example
-
-.. toctree::
-   :name: apitoc
-   :caption: API
+   :maxdepth: 1
+   :caption: Contents
    :hidden:
 
-   Code <_autosummary/bessapypitemplate>
+   Home <self>
+   API Reference <api>
 
-.. include:: readme.rst
-
-  
+.. include:: README.md
+   :parser: myst_parser.sphinx_

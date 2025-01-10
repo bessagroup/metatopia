@@ -1,3 +1,6 @@
+"""
+Neural topology optimization models.
+"""
 from .context_mlp import ContextMLP
 from .fourier_mlp import FourierFeatures, FourierMLP
 from .siren import (

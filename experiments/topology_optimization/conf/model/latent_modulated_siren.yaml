@@ -9,5 +9,5 @@ modulate_scale: True
 modulate_shift: True
 latent_dim: 512
 key:
-  _target_: jax.random.PRNGKey
+  _target_: jax.random.key
   seed: 420

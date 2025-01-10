@@ -7,5 +7,5 @@ num_layers_per_block: 2
 outermost_linear: True
 omega_0: 60.0
 key:
-  _target_: jax.random.PRNGKey
+  _target_: jax.random.key
   seed: 420

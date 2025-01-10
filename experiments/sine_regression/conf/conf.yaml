@@ -9,7 +9,7 @@ base_model:
   concatenate_context: True
   embedding_dim: 2
   key: 
-    _target_: jax.random.PRNGKey
+    _target_: jax.random.key
     seed: 0
 
 meta_learner:

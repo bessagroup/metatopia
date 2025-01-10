@@ -1,3 +1,7 @@
+"""
+Meta-learning algorithms.
+"""
+
 from .base_learner import AbstractMetaLearner, meta_learn
 from .maml import MAML
 from .reptile import Reptile

@@ -1,12 +1,4 @@
-metatopia
-------
-***
-
 [![GitHub license](https://img.shields.io/badge/license-BSD-blue)](https://github.com/bessagroup/metatopia)
-
-[**Docs**](https://f3dasm.readthedocs.io/)
-| [**Installation**](https://f3dasm.readthedocs.io/en/latest/rst_doc_files/general/installation.html)
-| [**GitHub**](https://github.com/bessagroup/metatopia)
 
 ## Summary
 

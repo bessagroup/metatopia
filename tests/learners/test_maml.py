@@ -19,7 +19,7 @@ def create_maml(
     *,
     first_order=False,
     use_grad_checkpointing=False,
-    custom_filters=None
+    custom_filters=None,
 ):
     """Helper function to create MAML instances with different configurations."""
     inner_opt, outer_opt = optimizers
@@ -67,9 +67,7 @@ def test_maml_adapt(
     train_batch = next(train_iter)
     batch_size = train_batch["x"].shape[0]
 
-    inner_params, inner_static = eqx.partition(
-        maml.base_model, maml.inner_filter
-    )
+    inner_params, inner_static = eqx.partition(maml.base_model, maml.inner_filter)
 
     adapted_params, losses, metrics = maml.adapt(
         inner_params, inner_static, train_batch, inner_steps=inner_steps
@@ -121,9 +119,7 @@ def test_maml_meta_loss(
     val_batch = next(val_iter)
     batch_size = train_batch["x"].shape[0]
 
-    outer_params, outer_static = eqx.partition(
-        maml.base_model, maml.outer_filter
-    )
+    outer_params, outer_static = eqx.partition(maml.base_model, maml.outer_filter)
 
     meta_loss, metrics = maml.meta_loss(
         outer_params,
@@ -170,9 +166,7 @@ def test_maml_update(
     val_batch = next(val_iter)
     batch_size = train_batch["x"].shape[0]
 
-    outer_params, outer_static = eqx.partition(
-        maml.base_model, maml.outer_filter
-    )
+    outer_params, outer_static = eqx.partition(maml.base_model, maml.outer_filter)
     opt_state = maml.outer_opt.init(outer_params)
 
     new_params, new_static, new_opt_state, loss, metrics = maml.update(
@@ -253,9 +247,7 @@ def test_maml_gradients(
 
 @pytest.mark.parametrize("inner_steps", [3])
 @pytest.mark.parametrize("iterators", [4], indirect=True)
-def test_filtered_maml(
-    base_model, optimizers, loss_fns, inner_steps, iterators
-):
+def test_filtered_maml(base_model, optimizers, loss_fns, inner_steps, iterators):
     """Test MAML with custom filters."""
     from metatopia.learners import get_filters
 
@@ -280,8 +272,6 @@ def test_filtered_maml(
     adapted_params, losses, metrics = maml.adapt(
         inner_params, inner_static, train_batch, inner_steps=inner_steps
     )
-
-    
 
     # Perform one meta-update
     new_outer_params, new_static, new_opt_state, loss, metrics = maml.update(

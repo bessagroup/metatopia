@@ -56,7 +56,6 @@ def get_loss_fn(
     kind: Literal["thresholded", "standard"] = "standard",
     return_design: bool = False,
 ) -> Tuple[Callable, Callable]:
-
     ####################################################################
 
     def loss_fn(
@@ -131,7 +130,6 @@ def adapt_until_convergence(
     min_steps: int,
     tol: float,
 ) -> Tuple[PyTree, jax.Array, PyTree]:
-
     def _adapt_until_convergence(
         params: PyTree,
         static: PyTree,
@@ -197,13 +195,11 @@ def adapt_until_convergence(
 
         init_carry = (params, opt_state, 0, 0.0, init_metrics, False)
 
-        (final_params, _, final_step, _, _, _), (inner_losses, metrics) = (
-            eqxi.scan(
-                scan_fn,
-                init_carry,
-                jnp.arange(max_steps),
-                kind="lax",
-            )
+        (final_params, _, final_step, _, _, _), (inner_losses, metrics) = eqxi.scan(
+            scan_fn,
+            init_carry,
+            jnp.arange(max_steps),
+            kind="lax",
         )
 
         final_loss, (final_metrics) = loss_fn(
@@ -245,11 +241,8 @@ def load_learned_model(
     generic_model: PyTree,
     path: str,
 ):
-
     if not os.path.isdir(path):
-        raise FileNotFoundError(
-            "The specified path does " f"not exist: {path}"
-        )
+        raise FileNotFoundError("The specified path does " f"not exist: {path}")
 
     meta_learned_model = mtpu.load_tree(generic_model, path, "learned_model")
 

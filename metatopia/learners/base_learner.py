@@ -195,9 +195,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         inner_steps,
         first_order=False,
         use_grad_checkpointing=False,
-    ) -> Tuple[
-        PyTree, PyTree, InnerLosses, InnerMetrics, OuterLosses, OuterMetrics
-    ]:
+    ) -> Tuple[PyTree, PyTree, InnerLosses, InnerMetrics, OuterLosses, OuterMetrics]:
         """
         Performs adaptation on a batch of training tasks and evaluates
         the adapted model on the validation batch.
@@ -426,9 +424,7 @@ def meta_learn(
 
     meta_learned_model = eqx.combine(outer_params, outer_static)
 
-    outer_metrics = (
-        tree_stack(outer_metrics_list) if outer_metrics_list else None
-    )
+    outer_metrics = tree_stack(outer_metrics_list) if outer_metrics_list else None
     outer_losses = tree_stack(outer_losses) if outer_losses else None
 
     return meta_learned_model, outer_losses, outer_metrics

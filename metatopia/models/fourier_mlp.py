@@ -39,17 +39,13 @@ class FourierFeatures(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
-        self.frequencies = scale * jr.normal(
-            key, (fourier_features, in_features)
-        )
+        self.frequencies = scale * jr.normal(key, (fourier_features, in_features))
         self.scale = scale
 
     def __call__(self, x):
         projections = 2 * jnp.pi * (x @ self.frequencies.T)
 
-        return jnp.concatenate(
-            [jnp.sin(projections), jnp.cos(projections)], axis=-1
-        )
+        return jnp.concatenate([jnp.sin(projections), jnp.cos(projections)], axis=-1)
 
 
 class FourierMLP(eqx.Module):

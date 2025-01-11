@@ -59,9 +59,7 @@ def run_meta_testing(
 
     aggregated_results = None
     samples_processed = 0
-    total_batches = (
-        sample_size + batch_size - 1
-    ) // batch_size  # ceiling division
+    total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
     current_batch = 0
 
     while samples_processed < sample_size:
@@ -227,9 +225,7 @@ def main(cfg_test: DictConfig) -> None:
 
     if cfg_test.std_model.test:
         # Load the training config for standard NRTO
-        cfg_std = OmegaConf.load(
-            join(cfg_test.std_model.path, ".hydra/config.yaml")
-        )
+        cfg_std = OmegaConf.load(join(cfg_test.std_model.path, ".hydra/config.yaml"))
         model_key_std = instantiate(cfg_std.model_key)
         std_model_partial = instantiate(cfg_std.base_model)
 
@@ -258,9 +254,7 @@ def main(cfg_test: DictConfig) -> None:
                 **cfg_test.meta_test,
             )
 
-            mtp.logger.info(
-                f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
-            )
+            mtp.logger.info(f"Average loss (std_{i}): {std_results['loss'].mean():.3f}")
 
             mtp.logger.info(
                 f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"

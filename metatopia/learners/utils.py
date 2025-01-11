@@ -79,9 +79,7 @@ def get_filters(
         return eqx.is_array, eqx.is_array
 
     def _ANIL_filters(model):
-        inner_filter = eqx.tree_at(
-            lambda tree: tree.layers[-1], base_filter, True
-        )
+        inner_filter = eqx.tree_at(lambda tree: tree.layers[-1], base_filter, True)
         outer_filter = eqx.tree_at(
             lambda tree: tree.layers[-1], learnable_filter, False
         )

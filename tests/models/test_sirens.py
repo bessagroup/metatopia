@@ -29,9 +29,7 @@ def test_siren_weight_init(is_first):
 
     weight = siren_weight_init(weight, omega_0, is_first=is_first, key=key)
     expected_bound = (
-        1.0 / in_features
-        if is_first
-        else jnp.sqrt(6.0 / in_features) / omega_0
+        1.0 / in_features if is_first else jnp.sqrt(6.0 / in_features) / omega_0
     )
 
     assert weight.shape == (out_features, in_features)
@@ -216,9 +214,7 @@ def test_modulated_siren(modulate_scale, modulate_shift):
     # Test network structure
     assert len(model.layers) == hidden_layers + 2
     assert isinstance(model.layers[0], ModulatedSineLayer)
-    assert all(
-        isinstance(layer, ModulatedSineLayer) for layer in model.layers[1:-1]
-    )
+    assert all(isinstance(layer, ModulatedSineLayer) for layer in model.layers[1:-1])
 
     # Test FiLM layer configurations
     for layer in model.layers[:-1]:
@@ -270,6 +266,4 @@ def test_latent_modulated_siren(modulate_scale, modulate_shift):
     # Test gradients
     x = jr.uniform(key, (in_features))
     # [NOTE] Needed to increase the tolerances for this test to pass
-    check_grads(
-        model, (x,), order=1, modes=["fwd", "rev"], atol=1e-4, rtol=1e-4
-    )
+    check_grads(model, (x,), order=1, modes=["fwd", "rev"], atol=1e-4, rtol=1e-4)

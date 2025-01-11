@@ -54,10 +54,7 @@ def main(cfg: DictConfig) -> None:
         return jnp.mean(batch_loss)
 
     def train_step(params, static, sample, opt_state):
-
-        loss, grads = eqx.filter_value_and_grad(loss_fn)(
-            params, static, sample
-        )
+        loss, grads = eqx.filter_value_and_grad(loss_fn)(params, static, sample)
 
         updates, opt_state = opt.update(grads, opt_state)
         params = eqx.apply_updates(params, updates)
@@ -72,14 +69,11 @@ def main(cfg: DictConfig) -> None:
     train_step = eqx.filter_jit(train_step)
 
     for epoch in range(num_epochs):
-
         epoch_loss = 0.0
 
         for batch in train_iterator:
             # Update the model
-            params, opt_state, loss = train_step(
-                params, static, batch, opt_state
-            )
+            params, opt_state, loss = train_step(params, static, batch, opt_state)
 
             epoch_loss += loss
 

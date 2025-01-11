@@ -45,9 +45,7 @@ def siren_weight_init(
     else:
         lim = math.sqrt(6.0 / f_in) / omega_0
 
-    return jr.uniform(
-        key, (f_out, f_in), weight.dtype, minval=-lim, maxval=lim
-    )
+    return jr.uniform(key, (f_out, f_in), weight.dtype, minval=-lim, maxval=lim)
 
 
 def init_siren_weights(
@@ -130,7 +128,6 @@ class SineLayer(eqx.Module):
         *,
         key,
     ):
-
         self.omega_0 = omega_0
 
         self.is_first = is_first
@@ -330,9 +327,7 @@ class Siren(eqx.Module):
             )
 
         if outermost_linear:
-            final_layer = eqx.nn.Linear(
-                hidden_features, out_features, key=keys[-1]
-            )
+            final_layer = eqx.nn.Linear(hidden_features, out_features, key=keys[-1])
             # [NOTE] LInear layers require explicit initialization
             final_layer = init_siren_weights(
                 final_layer, omega_0=omega_0, is_first=False, key=keys[-1]
@@ -460,7 +455,6 @@ class ResidualSiren(eqx.Module):
         self.layers.append(output_layer)
 
     def __call__(self, x):
-
         x = self.layers[0](x)
 
         for i in range(self.num_resnet_blocks):
@@ -561,13 +555,9 @@ class ModulatedSiren(eqx.Module):
 
         # Final layer
         if outermost_linear:
-            final_layer = eqx.nn.Linear(
-                hidden_features, out_features, key=keys[-1]
-            )
+            final_layer = eqx.nn.Linear(hidden_features, out_features, key=keys[-1])
 
-            final_layer = init_siren_weights(
-                final_layer, omega_0, False, key=keys[-1]
-            )
+            final_layer = init_siren_weights(final_layer, omega_0, False, key=keys[-1])
         else:
             final_layer = ModulatedSineLayer(
                 hidden_features,

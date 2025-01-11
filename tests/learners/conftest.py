@@ -12,9 +12,7 @@ from metatopia.dataset.sine import sin_task_iterator
 @pytest.fixture
 def base_model():
     """Create a simple MLP model for testing."""
-    return eqx.nn.MLP(
-        in_size=1, out_size=1, width_size=40, depth=2, key=jr.key(0)
-    )
+    return eqx.nn.MLP(in_size=1, out_size=1, width_size=40, depth=2, key=jr.key(0))
 
 
 @pytest.fixture

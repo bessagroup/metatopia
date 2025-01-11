@@ -127,9 +127,7 @@ def main(cfg: DictConfig):
             mtp.logger.warning("Skipping problem.")
             skipped_problems += 1
 
-    mtp.logger.info(
-        f"Dataset generation completed. Dataset saved to {data_path}"
-    )
+    mtp.logger.info(f"Dataset generation completed. Dataset saved to {data_path}")
 
     t1 = time.time()
 

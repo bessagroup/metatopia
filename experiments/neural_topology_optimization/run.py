@@ -60,9 +60,9 @@ def main(cfg: DictConfig) -> None:
         return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, metrics), grads = eqx.filter_value_and_grad(
-            loss_fn, has_aux=True
-        )(params)
+        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
+            params
+        )
 
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)

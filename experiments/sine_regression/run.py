@@ -21,9 +21,7 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Data iterators
 ###############################################################################
-def get_meta_train_iterators(
-    seed: int, num_points: int
-) -> Tuple[Callable, Callable]:
+def get_meta_train_iterators(seed: int, num_points: int) -> Tuple[Callable, Callable]:
     # [NOTE] Using the same seed for both train and validation iterators
     # but different splits
     train_iterator_fn = partial(
@@ -107,15 +105,12 @@ def run_meta_testing(
     meta_test_batch,
     inner_steps,
 ):
-
     mtp.logger.info(f"Running meta-testing with {inner_steps} steps.")
 
     params_mtl, static_mtl = eqx.partition(
         meta_learned_model, meta_learner.inner_filter
     )
-    params_std, static_std = eqx.partition(
-        base_model, meta_learner.inner_filter
-    )
+    params_std, static_std = eqx.partition(base_model, meta_learner.inner_filter)
 
     adapted_params_mtl, mtl_losses, _ = meta_learner.adapt(
         params_mtl, static_mtl, meta_test_batch, inner_steps
@@ -168,7 +163,6 @@ def run_meta_testing(
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
-
     base_model = instantiate(cfg.base_model)
     inner_filter, outer_filter = mtp.learners.get_filters(
         name=cfg.filters, model=base_model
@@ -214,9 +208,7 @@ def main(cfg: DictConfig) -> None:
     elapsed = t1 - t0
     mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
-    plot_meta_losses(
-        meta_losses, window_size=max(cfg.meta_train.outer_steps // 100, 1)
-    )
+    plot_meta_losses(meta_losses, window_size=max(cfg.meta_train.outer_steps // 100, 1))
 
 
 if __name__ == "__main__":

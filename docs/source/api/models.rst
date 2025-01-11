@@ -1,4 +1,4 @@
-Reparameterization Models
+Reparameterization models
 =============================
 
 .. currentmodule:: metatopia.models

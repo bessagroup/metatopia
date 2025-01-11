@@ -26,8 +26,7 @@ def random_nodes(n, Ny, Nx, p_edge=10.0, p_matrix=None, r_scale=0.5):
         nodes.append(node_i)
         R = 0.5 / np.sqrt(n)
         rbf = np.exp(
-            -np.sum((coords - coords[node_i]) ** 2, axis=1)
-            / (r_scale * R) ** 2
+            -np.sum((coords - coords[node_i]) ** 2, axis=1) / (r_scale * R) ** 2
         )
         rbf = rbf.reshape(shape)
         p_matrix = p_matrix * (1 - rbf)
@@ -94,9 +93,7 @@ def random_line(
                     yi = np.round(j * dy) + node_idx[1]
                     if xi >= 0 and xi <= Nx and yi >= 0 and yi <= Ny:
                         # added to avoid intersections
-                        carry_prob = np.minimum(
-                            carry_prob, p_matrix[int(xi), int(yi)]
-                        )
+                        carry_prob = np.minimum(carry_prob, p_matrix[int(xi), int(yi)])
                         pmat[int(xi), int(yi)] = np.minimum(1, carry_prob)
         else:
             pmat = np.ones_like(p_matrix)
@@ -111,8 +108,7 @@ def random_line(
         nodes.append(node_i)
         R = 0.5 / np.sqrt(2)
         rbf = np.exp(
-            -np.sum((coords - coords[node_i]) ** 2, axis=1)
-            / (r_scale * R) ** 2
+            -np.sum((coords - coords[node_i]) ** 2, axis=1) / (r_scale * R) ** 2
         )
         rbf = rbf.reshape(shape)
         p_matrix = p_matrix * (1 - rbf)
@@ -131,9 +127,7 @@ def random_line(
     interp_coords = np.unique(interp_coords, axis=0)
 
     for c in interp_coords:
-        nodes.append(
-            np.array([np.argwhere(np.all(coords == c, axis=1))[0][0]])
-        )
+        nodes.append(np.array([np.argwhere(np.all(coords == c, axis=1))[0][0]]))
 
     nodes = np.unique(np.array(nodes), axis=0)
     node_coords = coords[nodes]
@@ -251,7 +245,6 @@ def random_problem(
             normals[:, 1][xy_node] = 1.0
 
         for _ in range(n_x_or_y_nodes):
-
             if dist_p_counter in is_distributed:
                 nodes_fn = partial(
                     random_line, distributed_bcs_angles=distributed_bcs_angles
@@ -375,6 +368,3 @@ def random_problem(
             "strain_energy": strain_energy,
             "id": id,
         }
-    
-
-    

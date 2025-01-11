@@ -32,10 +32,7 @@ def get_xu_volume_preserving_filter():
     return _xu_volume_preserving_filter
 
 
-def cone_filter(
-    design: jax.Array, domain_shape: Tuple, r_min: float
-) -> jax.Array:
-
+def cone_filter(design: jax.Array, domain_shape: Tuple, r_min: float) -> jax.Array:
     # Reshape to the actual design shape
     design = design.reshape(domain_shape)
 
@@ -54,7 +51,6 @@ def hoyer_volume_enforcing_filter(
     design: jax.Array,
     target_vf: float,
 ) -> jax.Array:
-
     def logit(p):
         p = jnp.clip(p, 0, 1)
         return jnp.log(p) - jnp.log(1.0 - p)
@@ -174,6 +170,7 @@ def xu_volume_preserving_filter(
     )
 
     return transform_design(design, sol.value)
+
 
 def _threshold_design(rho: jax.Array, target_vf: float) -> jax.Array:
     k = jnp.floor(np.size(rho) * target_vf).astype(int)

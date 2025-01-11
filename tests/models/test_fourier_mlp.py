@@ -88,9 +88,7 @@ def test_fourier_mlp_initialization():
     assert (
         model.mlp.layers[0].in_features == 2 * fourier_features
     ), "Incorrect input size"
-    assert (
-        model.mlp.layers[-1].out_features == out_features
-    ), "Incorrect output size"
+    assert model.mlp.layers[-1].out_features == out_features, "Incorrect output size"
 
     # Test name attribute
     assert model.name == "FourierMLP"

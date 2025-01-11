@@ -37,9 +37,7 @@ def tree_extend(
     if expand_dims:
 
         def _tree_extend(base, extension):
-            return jnp.concatenate(
-                [base, jnp.expand_dims(extension, axis)], axis=axis
-            )
+            return jnp.concatenate([base, jnp.expand_dims(extension, axis)], axis=axis)
 
     else:
 

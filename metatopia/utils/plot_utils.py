@@ -76,15 +76,11 @@ def plot_meta_losses(
     n_iters = meta_losses.shape[1]
 
     def _moving_avg(data, window_size):
-        return np.convolve(
-            data, np.ones(window_size) / window_size, mode="valid"
-        )
+        return np.convolve(data, np.ones(window_size) / window_size, mode="valid")
 
     for meta_loss, color in zip(meta_losses, colors):
         upper_bound = np.percentile(meta_loss, clip_percentile)
-        meta_loss = np.clip(
-            meta_loss, None, upper_bound
-        )  # Filter out outliers
+        meta_loss = np.clip(meta_loss, None, upper_bound)  # Filter out outliers
         ax.plot(
             meta_loss,
             label="Meta-loss",
@@ -96,9 +92,7 @@ def plot_meta_losses(
         if n_iters >= 2 * window_size:
             # Calculate moving average
             ma_values = _moving_avg(meta_loss, window_size)
-            ma_values = np.concatenate(
-                ([np.nan] * (window_size - 1), ma_values)
-            )
+            ma_values = np.concatenate(([np.nan] * (window_size - 1), ma_values))
 
             ax.plot(
                 ma_values,
@@ -192,9 +186,7 @@ def plot_performance_profiles(
     for i, solver in enumerate(solvers):
         # Find the first matching pattern
         solver_style = next(
-            style
-            for pattern, style in solver_styles.items()
-            if pattern in solver
+            style for pattern, style in solver_styles.items() if pattern in solver
         )
 
         linewidth = 1.5
@@ -227,13 +219,9 @@ def plot_performance_profiles(
         ax.set_xlim(1.0, limit)
 
         if plotted_metric == "loss":
-            ax.set_title(
-                f"Compliance (continuous)\n{dataset_name}", fontsize=7
-            )
+            ax.set_title(f"Compliance (continuous)\n{dataset_name}", fontsize=7)
         elif plotted_metric == "bw_loss":
-            ax.set_title(
-                f"Compliance (thresholded)\n{dataset_name}", fontsize=7
-            )
+            ax.set_title(f"Compliance (thresholded)\n{dataset_name}", fontsize=7)
         ax.tick_params(axis="both", which="minor")
 
         ax.set_ylim(0.0, 1.0)
@@ -270,9 +258,7 @@ def plot_test_designs(
 
     # Ensure labels are provided for both rows
     if len(labels) < n_plots:
-        raise ValueError(
-            "Number of labels must match the number of plots in each row."
-        )
+        raise ValueError("Number of labels must match the number of plots in each row.")
 
     compliances_standard = (
         metrics_standard_outer.compliance / test_batch["reference_compliance"]
@@ -674,7 +660,6 @@ def plot_design_gallery(
 
 
 def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
-
     fig, axs = plt.subplots(
         ncols=n_plots,
         subplot_kw=dict(box_aspect=1),
@@ -736,9 +721,7 @@ def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
             Line2D([0], [0], c="gray", lw=2),
             Line2D([0], [0], c="gray", ls="--", lw=2),
             Line2D([0], [0], c="k", ls="--", lw=1),
-            Line2D(
-                [0], [0], marker="o", markersize=5, c="k", linestyle="None"
-            ),
+            Line2D([0], [0], marker="o", markersize=5, c="k", linestyle="None"),
         ],
     )
 

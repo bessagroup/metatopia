@@ -68,18 +68,12 @@ class MetaTestResults:
         """Load results from directory structure."""
         # Load meta-learned results
         meta_results = pd.read_csv(
-            meta_path
-            / dataset_name
-            / "results"
-            / f"{steps}_steps"
-            / "meta_test.csv"
+            meta_path / dataset_name / "results" / f"{steps}_steps" / "meta_test.csv"
         )
 
         # Load all available standard model results
         std_results = []
-        std_result_path = (
-            std_path / dataset_name / "results" / f"{steps}_steps"
-        )
+        std_result_path = std_path / dataset_name / "results" / f"{steps}_steps"
         std_files = list(std_result_path.glob("std_test_*.csv"))
 
         if not std_files:
@@ -87,15 +81,11 @@ class MetaTestResults:
                 f"No standard test results found in {std_result_path}"
             )
 
-        for std_file in sorted(
-            std_files, key=lambda x: int(x.stem.split("_")[-1])
-        ):
+        for std_file in sorted(std_files, key=lambda x: int(x.stem.split("_")[-1])):
             std_df = pd.read_csv(std_file)
             std_results.append(std_df)
 
-        print(
-            f"Loaded meta results and {len(std_results)} standard model results"
-        )
+        print(f"Loaded meta results and {len(std_results)} standard model results")
 
         mma_results = None
 
@@ -132,8 +122,7 @@ class MetaTestResults:
         for i, std_df in enumerate(self.std_results):
             std_copy = std_df.copy()
             std_copy.columns = [
-                f"{col}_std_{i}" if col != "id" else col
-                for col in std_copy.columns
+                f"{col}_std_{i}" if col != "id" else col for col in std_copy.columns
             ]
             merged_df = pd.merge(merged_df, std_copy, on="id")
 
@@ -141,8 +130,7 @@ class MetaTestResults:
         if self.mma_results is not None:
             mma_copy = self.mma_results.copy()
             mma_copy.columns = [
-                f"{col}_mma" if col != "id" else col
-                for col in mma_copy.columns
+                f"{col}_mma" if col != "id" else col for col in mma_copy.columns
             ]
             merged_df = pd.merge(merged_df, mma_copy, on="id")
 
@@ -218,9 +206,7 @@ class MetaTestResults:
 
         for i in range(n_std):
             std_df = self.std_results[i]
-            plt.hist(
-                std_df["steps"], alpha=0.3, label=f"Standard {i}", bins=20
-            )
+            plt.hist(std_df["steps"], alpha=0.3, label=f"Standard {i}", bins=20)
 
         # Plot MMA convergence if available
         if self.mma_results is not None:
@@ -331,9 +317,7 @@ class MetaTestResults:
         performance_ratios = results_df[solvers].div(best_metrics, axis=0)
 
         # Generate and display performance statistics
-        stats_df = self.get_performance_stats(
-            performance_ratios, solvers, metric
-        )
+        stats_df = self.get_performance_stats(performance_ratios, solvers, metric)
 
         # Calculate performance profile data
         unique_taus = np.sort(np.unique(performance_ratios.values))
@@ -354,9 +338,7 @@ class MetaTestResults:
         for i, solver in enumerate(solvers):
             # Find matching style
             solver_style = next(
-                style
-                for pattern, style in solver_styles.items()
-                if pattern in solver
+                style for pattern, style in solver_styles.items() if pattern in solver
             )
 
             ax.step(

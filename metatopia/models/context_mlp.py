@@ -26,7 +26,7 @@ class ContextMLP(eqx.Module):
         out_features: int,
         context_features: int | None = 0,
         *,
-        key: jr.PRNGKey
+        key: jr.PRNGKey,
     ):
         """
         Initialize the context-conditoned MLP.

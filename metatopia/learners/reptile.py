@@ -37,7 +37,7 @@ class Reptile(AbstractMetaLearner):
     References
     ----------
     [1] Nichol, A., Achiam, J., & Schulman, J. (2018). On First-Order
-    Meta-Learning Algorithms. 
+    Meta-Learning Algorithms.
     https://arxiv.org/abs/1803.02999
     """
 
@@ -204,8 +204,6 @@ class Reptile(AbstractMetaLearner):
             inner_steps,
         )
 
-        updates, outer_opt_state = self.outer_opt.update(
-            meta_grad, outer_opt_state
-        )
+        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
         outer_params = eqx.apply_updates(outer_params, updates)
         return outer_params, outer_static, outer_opt_state, meta_loss, metrics

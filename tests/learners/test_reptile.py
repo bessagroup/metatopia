@@ -44,9 +44,7 @@ def test_reptile_adapt(
     train_batch = next(train_iter)
     batch_size = train_batch["x"].shape[0]
 
-    inner_params, inner_static = eqx.partition(
-        reptile.base_model, reptile.inner_filter
-    )
+    inner_params, inner_static = eqx.partition(reptile.base_model, reptile.inner_filter)
 
     adapted_params, losses, metrics = reptile.adapt(
         inner_params, inner_static, train_batch, inner_steps=inner_steps
@@ -90,9 +88,7 @@ def test_reptile_meta_loss(
     train_batch = next(train_iter)
     batch_size = train_batch["x"].shape[0]
 
-    outer_params, outer_static = eqx.partition(
-        reptile.base_model, reptile.outer_filter
-    )
+    outer_params, outer_static = eqx.partition(reptile.base_model, reptile.outer_filter)
 
     (meta_loss, metrics), meta_grad = reptile.meta_loss_value_and_grad(
         outer_params,
@@ -132,9 +128,7 @@ def test_reptile_update(
     val_batch = next(val_iter)
     batch_size = train_batch["x"].shape[0]
 
-    outer_params, outer_static = eqx.partition(
-        reptile.base_model, reptile.outer_filter
-    )
+    outer_params, outer_static = eqx.partition(reptile.base_model, reptile.outer_filter)
     opt_state = reptile.outer_opt.init(outer_params)
 
     new_params, new_static, new_opt_state, loss, metrics = reptile.update(

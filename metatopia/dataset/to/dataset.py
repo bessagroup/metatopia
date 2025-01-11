@@ -39,13 +39,11 @@ def get_iterator_fn(path: Path, seed: int):
         reference_compliance = fn.readers.numpy(
             file_filter="*reference_compliance.npy",
             name="reference_compliance",
-            **common_kwd
+            **common_kwd,
         )
 
         strain_energy = fn.readers.numpy(
-            file_filter="*strain_energy.npy",
-            name="strain_energy",
-            **common_kwd
+            file_filter="*strain_energy.npy", name="strain_energy", **common_kwd
         )
 
         id = fn.readers.numpy(file_filter="*id.npy", name="id", **common_kwd)

@@ -46,7 +46,7 @@ def test_latent_modulated_siren_w_latent_filter(key, base_siren_params):
         latent_dim=16,
         modulate_scale=True,
         modulate_shift=True,
-        **base_siren_params
+        **base_siren_params,
     )
     inner_filter, outer_filter = get_filters("latent", latent_model)
     # Verify we can partition the model

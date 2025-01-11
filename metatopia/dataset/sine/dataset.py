@@ -33,12 +33,8 @@ def generate_sinusoids(
     k1, k2, k3 = jr.split(key, 3)
 
     amp = jr.uniform(key=k1, shape=(batch_size, 1, 1), minval=0.1, maxval=5.0)
-    phase = jr.uniform(
-        key=k2, shape=(batch_size, 1, 1), minval=0.0, maxval=jnp.pi
-    )
-    x = jr.uniform(
-        key=k3, shape=(batch_size, num_points, 1), minval=-5.0, maxval=5.0
-    )
+    phase = jr.uniform(key=k2, shape=(batch_size, 1, 1), minval=0.0, maxval=jnp.pi)
+    x = jr.uniform(key=k3, shape=(batch_size, num_points, 1), minval=-5.0, maxval=5.0)
 
     y = amp * jnp.sin(x + phase)
 

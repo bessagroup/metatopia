@@ -108,9 +108,7 @@ def displace_cvxopt(
     stiffness = young_modulus(x_phys, E_0, E_min, p=penalty)
     k_entries, k_ylist, k_xlist = get_k(stiffness, ke)
 
-    index_map, keep, indices = _get_dof_indices(
-        freedofs, fixdofs, k_ylist, k_xlist
-    )
+    index_map, keep, indices = _get_dof_indices(freedofs, fixdofs, k_ylist, k_xlist)
 
     K = cvxopt.spmatrix(k_entries[keep], indices[0, :], indices[1, :])
     B = cvxopt.matrix(forces[freedofs])

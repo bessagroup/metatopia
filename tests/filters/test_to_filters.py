@@ -54,12 +54,8 @@ def test_hoyer_filter(Ny, Nx, target_vf):
     assert jnp.isclose(
         jnp.mean(filtered_design), target_vf, atol=1e-4
     ), "Incorrect volume fraction of filtered design"
-    assert jnp.all(
-        filtered_design >= 0.0
-    ), "Negative values in filtered design"
-    assert jnp.all(
-        filtered_design <= 1.0
-    ), "Values above 1.0 in filtered design"
+    assert jnp.all(filtered_design >= 0.0), "Negative values in filtered design"
+    assert jnp.all(filtered_design <= 1.0), "Values above 1.0 in filtered design"
 
 
 @pytest.mark.parametrize("Ny, Nx", [(64, 64), (128, 64)])
@@ -73,12 +69,8 @@ def test_xu_filter(Ny, Nx, beta, target_vf):
     assert jnp.isclose(
         jnp.mean(filtered_design), jnp.mean(design), atol=1e-4
     ), "Volume fraction not preserved"
-    assert jnp.all(
-        filtered_design >= 0.0
-    ), "Negative values in filtered design"
-    assert jnp.all(
-        filtered_design <= 1.0
-    ), "Values above 1.0 in filtered design"
+    assert jnp.all(filtered_design >= 0.0), "Negative values in filtered design"
+    assert jnp.all(filtered_design <= 1.0), "Values above 1.0 in filtered design"
 
 
 @pytest.mark.parametrize("Ny, Nx", [(64, 64), (128, 64)])
@@ -93,9 +85,7 @@ def test_design_threshold(
     thresholded_design = threshold_design(design, {"target_vf": vf})
 
     # Check that all values are close to 0.0 or 1.0
-    assert jnp.all(
-        thresholded_design >= 0.0
-    ), "Thresholded design has negative values"
+    assert jnp.all(thresholded_design >= 0.0), "Thresholded design has negative values"
     assert jnp.isclose(
         jnp.mean(thresholded_design), vf, atol=1.0 / (Ny * Nx)
     ), "Thresholded design has incorrect volume fraction"

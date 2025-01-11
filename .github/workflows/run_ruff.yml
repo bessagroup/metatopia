@@ -1,4 +1,4 @@
-name: Fo
+name: Lint and format code with Ruff
 
 on: [push, pull_request]
 

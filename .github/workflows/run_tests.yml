@@ -1,6 +1,6 @@
-name: Lint and format code with Ruff
+name: Test the code
 
-on: [push, pull_request]
+on: [pull_request]
 
 jobs:
   build:

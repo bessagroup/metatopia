@@ -49,7 +49,7 @@ Engineers learn from every design they create, building intuition that helps the
 
 
 # Authorship 
-This package was created by Igor Kuszczak (igor.kuszczak.18@ucl.ac.uk). 
+This package was created by [Igor Kuszczak](mailto:igor.kuszczak.18@ucl.ac.uk) and [Gaweł Kuś](mailto:gawel_kus@brown.edu).
 
 # Community support
 

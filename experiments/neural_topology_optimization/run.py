@@ -146,7 +146,8 @@ def main(cfg: DictConfig) -> None:
     # Get current file path
 
     file_path = Path(__file__).parent.resolve()
-    save_path = file_path / "results"
+    save_path = file_path / "animations"
+    save_path.mkdir(parents=True, exist_ok=True)
     save_name = "optimization_trajectory.gif"
 
     anim.save(save_path / save_name, writer="pillow")

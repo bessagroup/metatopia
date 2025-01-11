@@ -1,8 +1,5 @@
 from pathlib import Path
-import os
-from typing import Callable, Tuple
 
-from jaxtyping import Array, Float, Int, Num
 from nvidia.dali import fn
 from nvidia.dali.plugin.jax import data_iterator
 

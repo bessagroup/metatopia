@@ -357,7 +357,8 @@ def meta_learn(
     Tuple[eqx.Module, OuterLosses, OuterMetrics]
     - meta_learned_model: The meta-trained model
     - outer_losses: Array containing meta-losses recorded during training
-    - outer_metrics: PyTree of metrics with containing outer metrics recorded during training
+    - outer_metrics: PyTree of metrics with containing outer metrics
+    recorded during training
 
     Notes
     -----
@@ -369,7 +370,7 @@ def meta_learn(
     Progress logging prints the current step and loss value. The
     frequency defaults to approximately 10 logs over the course of
     training, but can be customized using log_every_n.
-    """  # noqa: E501
+    """
 
     outer_params, outer_static = eqx.partition(
         meta_learner.base_model, meta_learner.outer_filter

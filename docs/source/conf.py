@@ -1,7 +1,7 @@
 # Configuration file for the Sphinx documentation builder.
-import os
 import sys
 from pathlib import Path
+
 
 # Get absolute path to the project root directory
 docs_dir = Path(__file__).parent.parent.absolute()  # /path/to/metatopia/docs
@@ -63,5 +63,7 @@ autodoc_class_signature = "separated"
 
 autodoc_default_options = {
     "member-order": "bysource",  # Documents members in source code order
-    "exclude-members": "__repr__, __str__, __weakref__",  # Excludes common special methods
+    "exclude-members": "__repr__, __str__, __weakref__",
 }
+
+jupyter_execute_notebooks = "off"

@@ -7,8 +7,11 @@ Metatopia
 
 .. toctree::
    :hidden:
-
-   getting_started
+   :caption: 📚 Tutorials
+   :maxdepth: 1
+  
+   tutorials/neural_topology_optimization
+   tutorials/meta_learning
 
 .. toctree::
    :hidden:

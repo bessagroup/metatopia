@@ -188,7 +188,8 @@ def main(cfg_test: DictConfig) -> None:
     )
 
     mtp.logger.info(
-        f"Testing the meta-learned model with {cfg_test.meta_test.steps} adaptation steps."
+        f"Testing the meta-learned model with {cfg_test.meta_test.steps} "
+        "adaptation steps."
     )
 
     t0 = time.time()

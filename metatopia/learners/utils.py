@@ -1,11 +1,9 @@
-from typing import Callable, Literal, Tuple
+from typing import Literal, Tuple
 
 import equinox as eqx
 import jax.tree as jt
-import jax.tree_util as jtu
 from jaxtyping import PyTree
 
-import metatopia as mtp
 from metatopia.learners import AbstractMetaLearner, MAML, Reptile
 from metatopia.models import FiLM
 
@@ -70,7 +68,8 @@ def get_filters(
     - ANIL: Rapid Learning or Feature Reuse? Towards Understanding the
       Effectiveness of MAML (Raghu et al., 2020)
     - CAVIA: Fast Context Adaptation via Meta-Learning (Zintgraf et al., 2019)
-    - FiLM: FiLM: Visual Reasoning with a General Conditioning Layer (Perez et al., 2018)
+    - FiLM: FiLM: Visual Reasoning with a General Conditioning Layer
+      (Perez et al., 2018)
     """
 
     base_filter = jt.map(lambda _: False, model)

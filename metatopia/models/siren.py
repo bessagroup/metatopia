@@ -1,11 +1,10 @@
 import math
-from typing import List, Literal
+from typing import List
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax.tree as jt
 
 
 ###############################################################################

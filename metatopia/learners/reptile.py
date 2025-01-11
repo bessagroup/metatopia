@@ -2,7 +2,6 @@ from typing import Any, Callable, Tuple
 
 import equinox as eqx
 import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 import jax.tree as jt
 import optax

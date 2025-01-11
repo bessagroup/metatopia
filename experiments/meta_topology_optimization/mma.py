@@ -1,4 +1,3 @@
-import functools as ft
 from os.path import join
 from pathlib import Path
 
@@ -116,7 +115,9 @@ def main(cfg):
 
             params, static = eqx.partition(learned_model, eqx.is_array)
 
-            x0, _ = neural_design_parameterisation(input, problem, params, static, None)
+            x0, _ = neural_design_parameterisation(
+                input, problem, params, static, None
+            )
             x0 = x0.squeeze().flatten()
         else:
             x0 = (
@@ -127,8 +128,8 @@ def main(cfg):
         return x0.astype(np.float64)
 
     for i, problem in enumerate(iterator):
-        
-        # Get a random problem id between 30k and 31k 
+
+        # Get a random problem id between 30k and 31k
         if problem["id"] not in [30_925]:
             continue
         if (i + 1) % 10 == 0:
@@ -203,24 +204,27 @@ def main(cfg):
 
     base_name = f"mma{suffix}_test"
 
-    # df.to_csv(
-    #     results_path / f"{base_name}_{cfg.meta_test_steps}.csv",
-    #     index=False,
-    # )
-
+    df.to_csv(
+        results_path / f"{base_name}_{cfg.meta_test_steps}.csv",
+        index=False,
+    )
 
     common_kwd = {"vmin": 0, "vmax": 1, "cmap": "Greys", "origin": "lower"}
 
     import matplotlib.pyplot as plt
 
-    # Plot the initialization and final design side by side, use subplots kwd to ensure square
-    fig, ax = plt.subplots(1, 2, figsize=(10, 5), subplot_kw={"aspect": "equal"})
+    # Plot the initialization and final design side by side, use
+    # subplots kwd to ensure square
+    fig, ax = plt.subplots(
+        1, 2, figsize=(10, 5), subplot_kw={"aspect": "equal"}
+    )
     ax[0].imshow(x0.reshape(domain_shape), **common_kwd)
     ax[0].set_title("Initial design")
     ax[1].imshow(rho, **common_kwd)
     ax[1].set_title("Final design")
 
     plt.show()
+
 
 if __name__ == "__main__":
     main()

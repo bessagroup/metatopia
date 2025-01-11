@@ -12,6 +12,7 @@ class ContextMLP(eqx.Module):
 
     mlp: eqx.Module
     context_params: jax.Array
+    context_features: int
 
     @property
     def layers(self):
@@ -47,6 +48,7 @@ class ContextMLP(eqx.Module):
             Jax random number generator key for initializing network weights.
         """
 
+        self.context_features = context_features
         self.context_params = jnp.zeros(shape=(context_features,))
 
         self.mlp = eqx.nn.MLP(

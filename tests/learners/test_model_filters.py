@@ -1,13 +1,11 @@
 import equinox as eqx
-import jax.tree_util as jt
 import pytest
 from metatopia.learners import get_filters
 from metatopia.models import (
+    ContextMLP,
     LatentModulatedSiren,
     ModulatedSiren,
     Siren,
-    ResidualSiren,
-    ContextMLP,
 )
 
 

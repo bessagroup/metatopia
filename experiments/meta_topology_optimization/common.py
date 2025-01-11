@@ -3,23 +3,15 @@ Common functions used for running topology optimisation experiments.
 """
 
 import os
-from functools import partial
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Tuple
+from typing import Any, Callable, Literal, Tuple
 
 import equinox as eqx
 import equinox.internal as eqxi
-import hydra
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import jax.tree as jt
-import metatopia as mtp
 import metatopia.utils as mtpu
-import numpy as np
 import optax
-import pandas as pd
-from hydra.utils import instantiate
 from jaxtyping import PyTree
 from metatopia.filters import (
     get_cone_filter,
@@ -27,9 +19,6 @@ from metatopia.filters import (
     threshold_design,
 )
 from metatopia.utils import (
-    plot_meta_losses,
-    plot_performance_profiles,
-    plot_test_designs,
     tree_extend,
 )
 

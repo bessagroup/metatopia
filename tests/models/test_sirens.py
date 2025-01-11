@@ -1,8 +1,7 @@
-import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
-from jax import config, vmap
+from jax import config
 from jax.test_util import check_grads
 from metatopia.models import (
     LatentModulatedSiren,

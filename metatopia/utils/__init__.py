@@ -7,6 +7,7 @@ from .plot_utils import (
     plot_design_gallery,
     plot_meta_losses,
     plot_performance_profiles,
+    plot_sinusoids,
     plot_test_designs,
 )
 from .tree_utils import (
@@ -35,4 +36,5 @@ __all__ = [
     "serialise_array",
     "serialise_tree",
     "load_tree",
+    "plot_sinusoids",
 ]

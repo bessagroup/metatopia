@@ -2,12 +2,12 @@
 
 import equinox as eqx
 import jax
-import jax.numpy as jnp
 import jax.tree as jt
 import pytest
+from jax import config
 from jax.test_util import check_grads
 from metatopia.learners.maml import MAML
-from jax import config
+
 
 config.update("jax_enable_x64", True)
 

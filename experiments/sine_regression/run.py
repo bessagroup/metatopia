@@ -180,7 +180,7 @@ def main(cfg: DictConfig) -> None:
         outer_filter=outer_filter,
     )
 
-    mtp.logger.info(f"Running meta-training.")
+    mtp.logger.info("Running meta-training.")
     t0 = time.time()
     meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
         meta_learner, **cfg.meta_train

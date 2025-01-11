@@ -19,7 +19,7 @@ https://jax.readthedocs.io/en/latest/installation.html. For best performance, we
 cd metatopia
 conda create --name metatopia_env python=3.10
 conda activate metatopia_env
-pip install "jax[cuda12]"==0.4.31
+pip install "jax[cuda12]"
 ```
 
 Install the package with all requirements

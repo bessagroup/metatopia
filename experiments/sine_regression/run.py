@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import metatopia as mtp
 import metatopia.learners as mtpl
 from hydra.utils import instantiate
-from metatopia.dataset import sin_task_iterator
+from metatopia.dataset.sine import sin_task_iterator
 from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
 from plot import plot_sinusoids
@@ -21,7 +21,9 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Data iterators
 ###############################################################################
-def get_meta_train_iterators(seed: int, num_points: int) -> Tuple[Callable, Callable]:
+def get_meta_train_iterators(
+    seed: int, num_points: int
+) -> Tuple[Callable, Callable]:
     # [NOTE] Using the same seed for both train and validation iterators
     # but different splits
     train_iterator_fn = partial(
@@ -110,7 +112,9 @@ def run_meta_testing(
     params_mtl, static_mtl = eqx.partition(
         meta_learned_model, meta_learner.inner_filter
     )
-    params_std, static_std = eqx.partition(base_model, meta_learner.inner_filter)
+    params_std, static_std = eqx.partition(
+        base_model, meta_learner.inner_filter
+    )
 
     adapted_params_mtl, mtl_losses, _ = meta_learner.adapt(
         params_mtl, static_mtl, meta_test_batch, inner_steps
@@ -145,14 +149,13 @@ def run_meta_testing(
     mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
 
     if plot_results:
-        algo_name = f"{meta_learner.name}"
         plot_sinusoids(
             X,
             Ys,
             Ys0,
             meta_test_batch,
             n_plots=3,
-            algo_name=algo_name,
+            algo_name="MAML",
             n_steps=inner_steps,
         )
     return None
@@ -177,7 +180,7 @@ def main(cfg: DictConfig) -> None:
         outer_filter=outer_filter,
     )
 
-    mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
+    mtp.logger.info(f"Running meta-training.")
     t0 = time.time()
     meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
         meta_learner, **cfg.meta_train
@@ -208,7 +211,9 @@ def main(cfg: DictConfig) -> None:
     elapsed = t1 - t0
     mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
-    plot_meta_losses(meta_losses, window_size=max(cfg.meta_train.outer_steps // 100, 1))
+    plot_meta_losses(
+        meta_losses, window_size=max(cfg.meta_train.outer_steps // 100, 1)
+    )
 
 
 if __name__ == "__main__":

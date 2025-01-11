@@ -6,8 +6,7 @@ base_model:
   hidden_features: 40
   hidden_layers: 2
   out_features: 1
-  concatenate_context: True
-  embedding_dim: 2
+  context_features: 2
   key: 
     _target_: jax.random.key
     seed: 0
@@ -30,13 +29,13 @@ meta_train:
   seed: 42
   num_points: 10
   batch_size: 25
-  outer_steps: 50_000
+  outer_steps: 10_000
   inner_steps: 1
   log_every_n: 1_000
 
 meta_test:
   seed: 0
-  num_points: 100
+  num_points: 10
   batch_size: 1_000
   inner_steps: 1
 

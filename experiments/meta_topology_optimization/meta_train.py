@@ -1,23 +1,23 @@
-import functools as ft
-import os
 import time
-from os.path import join
+from pathlib import Path
 
 import equinox as eqx
 import hydra
 import jax
-import jax.numpy as jnp
-import jax.random as jr
 import metatopia as mtp
-import metatopia.learners as mtpl
-import metatopia.utils as mtpu
-import optax
-from common import (
-    get_loss_functions,
-    get_meta_train_iterator_fns,
-    run_meta_testing,
+from common import get_design_parameterisation, get_loss_fn
+from hydra.utils import instantiate
+from jaxtyping import Array, Float
+from metatopia.dataset.to import get_iterator_fn
+from metatopia.learners import AbstractMetaLearner, get_filters, meta_learn
+from metatopia.utils import (
+    get_grid_coords,
+    load_tree,
+    plot_meta_losses,
+    serialise_array,
+    serialise_tree,
 )
-from metatopia.models import get_design_parameterisation
+from nvidia.dali.plugin.jax import DALIGenericIterator
 from omegaconf import DictConfig, OmegaConf
 
 
@@ -28,28 +28,21 @@ jax.config.update("jax_enable_x64", True)
 # Traning loop
 ###############################################################################
 def run_meta_training(
-    meta_learner,
+    meta_learner: AbstractMetaLearner,
+    meta_train_iterator_fn: DALIGenericIterator,
     *,
-    train_path,
-    validation_path,
-    seed,
-    batch_size,
-    task_steps,
-    meta_steps,
-    log_every_n=None,
+    batch_size: int,
+    inner_steps: int,
+    outer_steps: int,
+    log_every_n: int | None = None,
 ):
-    train_iterator_fn, validation_iterator_fn = get_meta_train_iterator_fns(
-        train_path, validation_path, seed
-    )
-
     # Placeholder for the initial hyperparameters
-    meta_learned_model, meta_losses, metrics = mtpl.meta_learn(
+    meta_learned_model, meta_losses, metrics = meta_learn(
         meta_learner=meta_learner,
-        train_iterator_fn=train_iterator_fn,
-        validation_iterator_fn=validation_iterator_fn,
+        train_iterator_fn=meta_train_iterator_fn,
         batch_size=batch_size,
-        meta_steps=meta_steps,
-        task_steps=task_steps,
+        outer_steps=outer_steps,
+        inner_steps=inner_steps,
         log_every_n=log_every_n,
     )
 
@@ -60,20 +53,24 @@ def run_meta_training(
 # Model serialisation and loading
 ###############################################################################
 def serialise(
-    meta_learner, base_model, meta_learned_model, metrics, meta_losses
+    meta_learner: AbstractMetaLearner,
+    base_model: eqx.Module,
+    meta_learned_model: eqx.Module,
+    metrics: Float[Array, "meta_step batch"],
+    meta_losses: Float[Array, "meta_step 1"],
+    save_path: str,
 ):
-    output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
-    mtp.logger.info(f"Saving trained models in {os.path.abspath(output_dir)}.")
+    mtp.logger.info(f"Saving trained models in {save_path}.")
 
     for tree, name in [
-        (base_model, "init_model"),
+        (base_model, "base_model"),
         (meta_learned_model, "learned_model"),
-        (meta_learner, "learner"),
+        (meta_learner, "meta_learner"),
         (metrics, "train_metrics"),
     ]:
-        mtpu.serialise_tree(tree, name, output_dir)
+        serialise_tree(tree, name, save_path)
 
-    mtpu.serialise_array(meta_losses, "meta_losses", output_dir)
+    serialise_array(meta_losses, "meta_losses", save_path)
 
 
 ###############################################################################
@@ -81,118 +78,105 @@ def serialise(
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="meta_train")
 def main(cfg: DictConfig) -> None:
+    # Load the dataset configuration
+    current_file = Path(__file__).resolve()
+    root_path = current_file.parents[2]
+    train_path = root_path / "data" / cfg.dataset.meta_train.name
+    dataset_cfg = OmegaConf.load(train_path / "conf.yaml")
+
     # Topology optimization setup
-    domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
-    coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
+    coords = get_grid_coords(domain_shape)
 
-    # Create a random key for use in the script
-    key = jr.PRNGKey(cfg.seed)
-    model_key, learner_key = jr.split(key)
+    solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
 
-    # Set up the design parameterisation
-    model = mtp.models.get_model_by_name(cfg.base_model.name)(
-        key=model_key, **cfg.base_model.hyperparameters
+    # Reparameterization setup
+    base_model_partial = instantiate(cfg.base_model)
+    model_key = instantiate(cfg.model_key)
+    base_model = base_model_partial(key=model_key)
+
+    # (Optional) Load a training checkpoint
+    if cfg.resume_from_checkpoint:
+        base_model = load_tree(base_model, cfg.resume_from_checkpoint, "learned_model")
+
+    design_parameterisation = get_design_parameterisation(
+        domain_shape, cfg.top_opt.filter_radius
     )
 
-    if cfg.load_train_checkpoint:
-        model = mtpu.load_tree(
-            model, cfg.load_train_checkpoint, "learned_model"
-        )
-
-    design_parameterisation = get_design_parameterisation(cfg)
-
-    # Set up the optimisers and loss functions
-    task_loss, meta_loss = get_loss_functions(
-        solver, coords, design_parameterisation, cfg.strain_energy_input
-    )
-
-    thresholded_loss_fn, _ = get_loss_functions(
+    # Loss functions for continuous designs
+    loss_fn = get_loss_fn(
         solver,
         coords,
         design_parameterisation,
-        cfg.strain_energy_input,
-        threshold=True,
+        condition_on_strain_energy=(cfg.base_model.in_features == 3),
+        kind="standard",
     )
 
-    scaled_loss_fn, _ = get_loss_functions(
-        solver,
-        coords,
-        design_parameterisation,
-        cfg.strain_energy_input,
-        scale_by_volume=True,
-    )
+    inner_filter, outer_filter = get_filters(name=cfg.filter_name, model=base_model)
 
-    task_opt = optax.adam(cfg.meta_learner.inner_lr, eps_root=1e-8)
-    meta_opt = optax.adam(cfg.meta_learner.outer_lr)
-
-    meta_learner_class = mtpl.get_meta_learner_by_name(
-        cfg.meta_learner.base_learner
+    # Instantiate the meta-learner
+    meta_learner_partial = instantiate(cfg.meta_learner)
+    meta_learner = meta_learner_partial(
+        base_model=base_model,
+        outer_loss_fn=loss_fn,
+        inner_loss_fn=loss_fn,
+        inner_filter=inner_filter,
+        outer_filter=outer_filter,
     )
-    task_filter, meta_filter = mtpl.get_filters(
-        cfg.meta_learner.filter_set, model
-    )
-
-    meta_learner = meta_learner_class(
-        base_model=model,
-        task_opt=task_opt,
-        meta_opt=meta_opt,
-        task_loss_fn=task_loss,
-        meta_loss_fn=meta_loss,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
-    )
-
     mtp.logger.info(
-        f"Training {cfg.meta_learner.name} for "
-        f"{cfg.meta_learner.outer_steps} outer steps, "
-        f"{cfg.meta_learner.inner_steps} inner steps, "
-        f"{cfg.meta_learner.batch_size} task(s) per batch."
+        f"Training {meta_learner.name} for "
+        f"{cfg.meta_train.outer_steps} outer steps, "
+        f"{cfg.meta_train.inner_steps} inner steps, "
+        f"{cfg.meta_train.batch_size} task(s) per batch."
     )
 
     t0 = time.time()
 
+    # Get the meta-training iterator function
+    meta_train_iterator_fn = get_iterator_fn(
+        path=train_path,
+        seed=cfg.dataset.meta_train.seed,
+    )
+
     meta_learner, meta_learned_model, metrics, meta_losses = run_meta_training(
         meta_learner,
-        train_path=cfg.dataset.train_path,
-        validation_path=cfg.dataset.validation_path,
-        batch_size=cfg.meta_learner.batch_size,
-        task_steps=cfg.meta_learner.inner_steps,
-        meta_steps=cfg.meta_learner.outer_steps,
-        seed=cfg.dataset.meta_train_seed,
+        meta_train_iterator_fn,
+        **cfg.meta_train,
     )
 
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
 
-    # Save the results
+    # Calculate the average loss over the first and last 10% of the meta steps
+    # to get a sense of the convergence
+    first_10_mean = meta_losses[: int(0.1 * len(meta_losses))].mean()
+    last_10_mean = meta_losses[int(0.9 * len(meta_losses)) :].mean()
+
+    mtp.logger.info(
+        f"Average loss over the first 10% of meta steps: {first_10_mean:.5f}"
+    )
+
+    mtp.logger.info(f"Average loss over the last 10% of meta steps: {last_10_mean:.5f}")
+
+    save_path = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
+
+    # Save the model
     serialise(
         meta_learner=meta_learner,
-        base_model=model,
+        base_model=base_model,
         meta_learned_model=meta_learned_model,
         metrics=metrics,
         meta_losses=meta_losses,
+        save_path=save_path,
     )
 
-    # Run the meta-testing
-    t0 = time.time()
-
-    run_meta_testing(
-        meta_learner=meta_learner,
-        meta_learned_model=meta_learned_model,
-        meta_losses=meta_losses,
-        cfg_eval=cfg,
-        cfg_train=cfg,
-        coords=coords,
-        plot_results=cfg.plot_results,
-        thresholded_loss_fn=thresholded_loss_fn,
-        scaled_loss_fn=scaled_loss_fn,
+    # Plot the meta losses
+    plot_meta_losses(
+        meta_losses,
+        save_path=save_path,
+        save_name="meta_losses",
     )
-
-    t1 = time.time()
-    elapsed = t1 - t0
-    mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

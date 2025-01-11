@@ -2,113 +2,208 @@ from typing import Any, Callable, Tuple
 
 import equinox as eqx
 import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 import jax.tree as jt
 import optax
 from jaxtyping import PyTree
 
-import metatopia as mtp
-from metatopia.utils import (
-    tree_add_scalar_mul,
-    tree_mean,
-)
-
 from .base_learner import (
     AbstractMetaLearner,
     AxisSpec,
-    MetaMetrics,
+    OuterLosses,
+    OuterMetrics,
 )
 
 
 class Reptile(AbstractMetaLearner):
     """
-    https://arxiv.org/pdf/1803.02999.pdf
+    This class implements the Reptile algorithm [1], which performs
+    meta-learning through a simplified first-order approach that treats
+    the meta-update as a step towards the parameters adapted on each
+    task.
+
+    Notes
+    -----
+    Unlike MAML, Reptile does not require computing second-order
+    derivatives and uses a simpler update rule: move the initialization
+    towards the parameters obtained after adapting to each task. This
+    makes it more memory-efficient but potentially less expressive than
+    MAML.
+
+    Reptile always adapts and meta-learns all array parameters, ignoring
+    any provided filter values. This is part of the original algorithm
+    design and differs from MAML's flexible parameter filtering.
+
+    References
+    ----------
+    [1] Nichol, A., Achiam, J., & Schulman, J. (2018). On First-Order
+    Meta-Learning Algorithms.
+    https://arxiv.org/abs/1803.02999
     """
 
-    name: str = "Reptile"
     base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: PyTree[AxisSpec]
+    outer_filter: PyTree[AxisSpec]
 
     def __init__(
         self,
         base_model: eqx.Module,
-        task_opt: optax.GradientTransformation,
-        meta_opt: optax.GradientTransformation,
-        task_loss_fn: Callable,
-        meta_loss_fn: Callable,
-        task_filter: PyTree[AxisSpec],
-        meta_filter: PyTree[AxisSpec],
+        inner_opt: optax.GradientTransformation,
+        outer_opt: optax.GradientTransformation,
+        inner_loss_fn: Callable,
+        outer_loss_fn: Callable,
+        inner_filter: PyTree[AxisSpec] = eqx.is_array,
+        outer_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
+        """
+        Initialize the Reptile meta-learner.
+
+        Parameters
+        ----------
+        base_model : eqx.Module
+            Model used to solve the base task. Should include parameters and
+            hyperparameters that will be optimized in inner and outer
+            loops.
+        inner_opt : optax.GradientTransformation
+            Optimizer used for task adaptation (inner loop).
+        outer_opt : optax.GradientTransformation
+            Optimizer used for meta-optimization (outer loop).
+        inner_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
+            Loss function for task adaptation. Takes (params, static, batch)
+            and returns a tuple of (scalar_loss, metrics), where metrics is
+            a PyTree of jax.Arrays/floats.
+        outer_loss_fn : Callable[[PyTree, PyTree, PyTree], Tuple[jax.Array, PyTree]]
+            Loss function for meta-optimization. Takes (params, static,
+            batch) and returns a tuple of (scalar_loss, metrics), where
+            metrics is a PyTree of jax.Arrays/floats.
+        inner_filter : PyTree[AxisSpec], optional
+            Ignored by Reptile. All array parameters are adapted, by default
+            eqx.is_array.
+        outer_filter : PyTree[AxisSpec], optional
+            Ignored by Reptile. All array parameters are meta-learned, by
+            default eqx.is_array.
+
+        """
+
         self.base_model = base_model
-        self.task_opt = eqxi.closure_to_pytree(task_opt)
-        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
-        self.task_loss_fn = task_loss_fn
-        self.meta_loss_fn = meta_loss_fn
+        self.inner_opt = eqxi.closure_to_pytree(inner_opt)
+        self.outer_opt = eqxi.closure_to_pytree(outer_opt)
+        self.inner_loss_fn = inner_loss_fn
+        self.outer_loss_fn = outer_loss_fn
 
-        vanilla_filter = jt.map(eqx.is_array, base_model)
+        if inner_filter != eqx.is_array or outer_filter != eqx.is_array:
+            import warnings
 
-        if not (
-            eqx.tree_equal(task_filter, vanilla_filter)
-            and eqx.tree_equal(meta_filter, vanilla_filter)
-        ):
-            mtp.logger.warning(
-                "Reptile only supports custom parameter filters. "
-                "Use MAML if you need parameter filtering capabilities."
+            warnings.warn(
+                "Reptile uses eqx.is_array for both inner and outer filters "
+                "regardless of the provided filter values. The provided filters "
+                "will be ignored.",
+                UserWarning,
             )
 
-        self.task_filter = task_filter
-        self.meta_filter = meta_filter
+        self.inner_filter = eqx.is_array
+        self.outer_filter = eqx.is_array
 
     def meta_loss_value_and_grad(
-        self, params, static, train_batch, validation_batch, task_steps
-    ) -> Tuple[Tuple[jax.Array, MetaMetrics], PyTree]:
+        self, params, static, train_batch, inner_steps
+    ) -> Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]:
+        """
+        Compute the meta-loss and meta-gradients for a batch of tasks.
+
+        Parameters
+        ----------
+        params : PyTree
+            Current learnable parameters of the model.
+        static : PyTree
+            Static parameters that remain fixed during meta-learning.
+        train_batch : PyTree
+            Batch of training data used for task adaptation. Contains
+            jax.Arrays/floats. First dimension is the batch dimension.
+        inner_steps : int
+            Number of adaptation steps to perform for each task.
+
+        Returns
+        -------
+        Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]
+            - Tuple of (meta_loss, metrics):
+                - meta_loss: Scalar loss averaged over the batch of tasks
+                - metrics: PyTree of evaluation metrics
+            - meta_grad: PyTree of gradients for meta-update
+
+        """
         (
             adapted_params,
             _,
             _,
             _,
             meta_losses,
-            meta_metrics,
+            outer_metrics,
         ) = self.adapt_and_evaluate(
-            params, static, train_batch, validation_batch, task_steps
+            params, static, train_batch, train_batch, inner_steps
         )
 
-        adapted_params = tree_mean(adapted_params)
-        meta_grad = tree_add_scalar_mul(params, -1, adapted_params)
-
+        adapted_params = jt.map(lambda x: x.mean(axis=0), adapted_params)
+        meta_grad = jt.map(jnp.subtract, params, adapted_params)
         meta_loss = jnp.mean(meta_losses)
 
-        return (meta_loss, meta_metrics), meta_grad
+        return (meta_loss, outer_metrics), meta_grad
 
     def update(
         self,
-        meta_params: PyTree,
-        meta_static: PyTree,
-        meta_opt_state: optax.OptState,
+        outer_params: PyTree,
+        outer_static: PyTree,
+        outer_opt_state: optax.OptState,
         train_batch: Any,
         validation_batch: Any,
-        task_steps: int,
+        inner_steps: int,
     ):
         """
-        Returns an updated meta learner state given the meta-batch.
+        Perform a meta-update step on a batch of tasks.
+
+        Parameters
+        ----------
+        outer_params : PyTree
+            Current learnable parameters of the model.
+        outer_static : PyTree
+            Static parameters that remain fixed during meta-learning.
+        outer_opt_state : optax.OptState
+            Current state of the meta-optimizer.
+        train_batch : PyTree
+            Batch of training data used for task adaptation. Contains
+            jax.Arrays/floats. First dimension is the batch dimension.
+        validation_batch : PyTree
+            Ignored in Reptile as it uses the training batch for both
+            adaptation and meta-update. Contains jax.Arrays/floats.
+        inner_steps : int
+            Number of adaptation steps to perform for each task.
+
+        Returns
+        -------
+        Tuple[PyTree, PyTree, optax.OptState, OuterLosses, OuterMetrics]
+            - Updated model parameters
+            - Updated static parameters
+            - Updated meta-optimizer state
+            - Meta-loss computed during the update
+            - Meta-metrics computed during the update
+
+        Notes
+        -----
+        Reptile does not use a separate validation batch for computing
+        meta-gradients. Instead, it uses the training batch for both
+        adaptation and evaluation.
         """
 
         (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
-            meta_params,
-            meta_static,
+            outer_params,
+            outer_static,
             train_batch,
-            validation_batch,
-            task_steps,
+            inner_steps,
         )
 
-        updates, meta_opt_state = self.meta_opt.update(
-            meta_grad, meta_opt_state
-        )
-        meta_params = eqx.apply_updates(meta_params, updates)
-        return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
+        outer_params = eqx.apply_updates(outer_params, updates)
+        return outer_params, outer_static, outer_opt_state, meta_loss, metrics

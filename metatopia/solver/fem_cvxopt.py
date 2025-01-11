@@ -1,9 +1,11 @@
+from typing import Callable
+
 import cvxopt
 import cvxopt.cholmod
 import jax
 import jax.numpy as jnp
 import numpy as np
-from omegaconf import DictConfig
+from jaxtyping import Array, Float, PyTree
 
 
 def get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny):
@@ -86,8 +88,6 @@ def get_k(stiffness, ke):
 
 def inverse_permutation(indices):
     inverse_perm = np.zeros(len(indices), dtype=np.int64)
-    # inverse_perm = inverse_perm.at[indices].set(
-    #     np.arange(len(indices), dtype=np.int64))
     inverse_perm[indices] = np.arange(len(indices), dtype=np.int64)
     return inverse_perm
 
@@ -108,9 +108,7 @@ def displace_cvxopt(
     stiffness = young_modulus(x_phys, E_0, E_min, p=penalty)
     k_entries, k_ylist, k_xlist = get_k(stiffness, ke)
 
-    index_map, keep, indices = _get_dof_indices(
-        freedofs, fixdofs, k_ylist, k_xlist
-    )
+    index_map, keep, indices = _get_dof_indices(freedofs, fixdofs, k_ylist, k_xlist)
 
     K = cvxopt.spmatrix(k_entries[keep], indices[0, :], indices[1, :])
     B = cvxopt.matrix(forces[freedofs])
@@ -155,11 +153,44 @@ def compliance(x_phys, u, ke):
     return ce.T
 
 
-def setup_solver_cvxopt(cfg: DictConfig):
-    # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+def setup_solver_cvxopt(
+    young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
+) -> Callable[[Float[Array, "Ny Nx"], PyTree], Float[Array, ""]]:
+    """
+    Sets up a function which calculates the compliance for input design
+    variables, and problem setup using the SIMP (Solid Isotropic
+    Material with Penalization) method and JAX's custom gradient
+    capabilities.
+
+    Parameters
+    ----------
+    young : float
+        Young's modulus for solid elements.
+    young_min : float
+        Minimum Young's modulus for void elements.
+    poisson : float
+        Poisson's ratio of the material.
+    Lx : float
+        Length of the domain in the x-direction.
+    Ly : float
+        Length of the domain in the y-direction.
+    Nx : int
+        Number of elements in the x-direction.
+    Ny : int
+        Number of elements in the y-direction.
+    penalty : float
+        Penalization factor for the SIMP method (typically between 3-5).
+    **kwargs : dict
+        Additional keyword arguments.
+
+    Returns
+    -------
+    compliance_loss_jax : callable
+        A JAX-compatible function that computes the compliance loss for
+        a given design variable configuration and problem setup.
+
+    """
+    ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
 
     def compliance_fn_cvxopt(x, normals, forces):
         x = np.asarray(x)
@@ -167,7 +198,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
 
         u = displace_cvxopt(
@@ -176,9 +207,9 @@ def setup_solver_cvxopt(cfg: DictConfig):
             forces,
             freedofs,
             fixdofs,
-            penalty=cfg.penalty,
-            E_min=cfg.young_min,
-            E_0=cfg.young,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young,
         )
 
         ce = compliance(x, u, ke)
@@ -210,7 +241,7 @@ def setup_solver_cvxopt(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vectorized=False,
+            vmap_method="sequential",
         )
 
     @compliance_fn.defjvp
@@ -221,9 +252,9 @@ def setup_solver_cvxopt(cfg: DictConfig):
         return ce, ce
 
     # Variables aliases
-    E_min = cfg.young_min
-    E_0 = cfg.young
-    p = cfg.penalty
+    E_min = young_min
+    E_0 = young
+    p = penalty
 
     def simp(x):
         return E_min + x ** (p) * (E_0 - E_min)
@@ -242,28 +273,51 @@ def setup_solver_cvxopt(cfg: DictConfig):
     def compliance_bwd(res, g):
         x, ce = res
         c = -ce * p * (x ** (p - 1) * (E_0 - E_min))
-        return (c, None)
+        return (g * c, None)
 
     compliance_loss_jax.defvjp(compliance_fwd, compliance_bwd)
     return compliance_loss_jax
 
 
-def setup_solver_cvxopt_elementwise(cfg: DictConfig):
+def setup_solver_cvxopt_elementwise(
+    young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
+):
     """
-    This solver only has forward mode implemented but returns strain energies
-    instead of just compliance. Used for generating the dataset.
+    Analogous to setup_solver_cvxopt, but returns elementwise compliances.
+
+    Parameters
+    ----------
+    young : float
+        Young's modulus for solid elements.
+    young_min : float
+        Minimum Young's modulus for void elements.
+    poisson : float
+        Poisson's ratio of the material.
+    Lx : float
+        Length of the domain in the x-direction.
+    Ly : float
+        Length of the domain in the y-direction.
+    Nx : int
+        Number of elements in the x-direction.
+    Ny : int
+        Number of elements in the y-direction.
+    penalty : float
+        Penalization factor for the SIMP method (typically between 3-5).
+    **kwargs : dict
+        Additional keyword arguments.
+
+
+
     """
     # Create the element stiffness matrix
-    ke = get_stiffness_matrix(
-        cfg.young, cfg.poisson, cfg.Lx, cfg.Ly, cfg.Nx, cfg.Ny
-    )
+    ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
 
     def compliance_fn_elementwise(x, normals, forces):
         x = np.asarray(x)
         normals = np.ravel(normals)
         forces = np.ravel(forces)
         fixdofs = np.flatnonzero(normals.ravel())
-        alldofs = np.arange(2 * (cfg.Nx + 1) * (cfg.Ny + 1))
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
         freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
 
         u = displace_cvxopt(
@@ -272,9 +326,9 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             forces,
             freedofs,
             fixdofs,
-            penalty=cfg.penalty,
-            E_min=cfg.young_min,
-            E_0=cfg.young,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young,
         )
         ce = compliance(x, u, ke)
         return ce
@@ -302,14 +356,14 @@ def setup_solver_cvxopt_elementwise(cfg: DictConfig):
             problem["normals"],
             problem["forces"],
             problem["id"],
-            vectorized=False,
+            vmap_method="sequential",
         )
 
         # Variables aliases
 
-    E_min = cfg.young_min
-    E_0 = cfg.young
-    p = cfg.penalty
+    E_min = young_min
+    E_0 = young
+    p = penalty
 
     simp = lambda x: E_min + x ** (p) * (E_0 - E_min)
 

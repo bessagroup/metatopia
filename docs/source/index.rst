@@ -1,20 +1,29 @@
-bessapypitemplate
-=================
+===================================
+Metatopia
+===================================
+
+.. include:: home.md
+   :parser: myst_parser.sphinx_
 
 .. toctree::
-   :maxdepth: 3
-   :caption: API Documentation
    :hidden:
-       
-   rst_doc_files/example
-
-.. toctree::
-   :name: apitoc
-   :caption: API
-   :hidden:
-
-   Code <_autosummary/bessapypitemplate>
-
-.. include:: readme.rst
-
+   :caption: 📚 Tutorials
+   :maxdepth: 1
   
+   tutorials/neural_topology_optimization
+   tutorials/meta_learning
+
+.. toctree::
+   :hidden:
+   :caption: 📖 Reference
+   :maxdepth: 2
+
+   api/learners
+
+   api/models
+
+   api/dataset
+
+   api/solver
+   
+   api/utils

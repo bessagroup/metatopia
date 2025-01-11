@@ -2,54 +2,47 @@
 
 defaults:
 - hydra: default
-- dataset: default
 - top_opt: default
-- base_model: residual_siren_conditioned
-- meta_learner: cavia_maml
+- base_model: siren_conditioned
+- dataset: default
 - _self_
 
-# Seed for random number generators
-seed: 0
-strain_energy_input: True
-
-load_train_checkpoint: 
+model_key: 
+  _target_: jax.random.key
+  seed: 0
 
 base_model:
-  hyperparameters:
-    omega_0: 60.0
+  omega_0: 60.0
+
+resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  inner_steps: 10
-  outer_steps: 2
-  inner_lr: 1e-3
-  outer_lr: 1e-6
-  batch_size: 1
+  _target_: metatopia.learners.Reptile
+  _partial_: True
+  outer_opt:
+    _target_: optax.adam
+    learning_rate: 1e-6
 
-dataset:
-  meta_test_seed: 0
+  inner_opt:
+    _target_: optax.adam
+    learning_rate: 1e-4
+    eps_root: 1e-8
 
-# meta_test_steps: ${meta_learner.inner_steps}
-meta_test_steps: 10
-meta_test_steps_min: ${meta_learner.inner_steps}
-meta_test_size:  3 # if None, use all files in the test dataset
-meta_test_batch_size: 3
 
-read_results: False
-plot_gallery: False
-plot_results: True
-generate_inits: True
+  
+filter_name: vanilla # Used to split the model
+ 
+meta_train:
+  outer_steps: 100
+  inner_steps: 1
+  log_every_n: 1
+  batch_size: 5
 
-# Used for early stopping
-convergence_tol: 1e-5
-n_inits: 1
-
-# Hacky workaround to avoid loading the checkpoint when meta-testing
-# directly after meta-training
-load_checkpoint: 
+# Specifies the save folder
+experiment_name: LetsGoBack
 
 hydra:
   sweeper:
     params:
-      base_model.hyperparameters.omega_0: 30.0, 60.0, 90.0
-      meta_learner.inner_lr: 1e-4, 1e-5
-      meta_learner.outer_lr: 1e-5, 1e-6
+      dataset.meta_train.seed: 0, 1
+      base_model.omega_0: 30.0, 60.0

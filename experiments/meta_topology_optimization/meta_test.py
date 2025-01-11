@@ -1,131 +1,275 @@
-import os  # noqa: I001
 import time
+from functools import partial
 from os.path import join
+from pathlib import Path
 
 import equinox as eqx
 import hydra
 import jax
-import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 import metatopia as mtp
-import metatopia.learners as mtpl
-import metatopia.utils as mtpu
-import optax
-from jaxtyping import PyTree
+import pandas as pd
+from common import (
+    adapt_until_convergence,
+    AdaptationSummary,
+    get_design_parameterisation,
+    get_loss_fn,
+    load_learned_model,
+)
+from hydra.utils import instantiate
+from metatopia.dataset import get_next
+from metatopia.dataset.to import get_iterator_fn
+from metatopia.learners import get_filters
+
+# import metatopia.learners as mtpl
+from metatopia.solver import setup_solver_cvxopt
+from metatopia.utils import get_grid_coords, tree_extend
+
+# import optax
+# from jaxtyping import PyTree
 from omegaconf import DictConfig, OmegaConf
-
-from common import get_loss_functions, run_meta_testing, load_model
-
-from metatopia.models import get_design_parameterisation
 
 
 jax.config.update("jax_enable_x64", True)
 
 
 ###############################################################################
+# Testing loop
+###############################################################################
+def run_meta_testing(
+    model,
+    meta_test_iterator_fn,
+    inner_filter,
+    inner_opt,
+    loss_fn,
+    thresholded_loss_fn,
+    *,
+    sample_size,
+    batch_size,
+    steps,
+    min_steps,
+    tol,
+):
+    """Tests a single model at a time."""
+    meta_test_iterator = meta_test_iterator_fn(batch_size=batch_size)
+
+    sample_size = sample_size or len(meta_test_iterator) * batch_size
+    params, static = eqx.partition(model, inner_filter)
+
+    aggregated_results = None
+    samples_processed = 0
+    total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
+    current_batch = 0
+
+    while samples_processed < sample_size:
+        batch = get_next(meta_test_iterator)
+        current_batch += 1
+        remaining = sample_size - samples_processed
+
+        if remaining < batch_size:
+            batch = jt.map(lambda x: x[:remaining], batch)
+
+        adaptation_results = adapt_until_convergence(
+            params,
+            static,
+            batch,
+            loss_fn,
+            thresholded_loss_fn,
+            inner_opt,
+            steps=steps,
+            min_steps=min_steps,
+            tol=tol,
+        )
+
+        summary_results = AdaptationSummary(
+            outer_losses=adaptation_results.outer_losses,
+            outer_metrics=adaptation_results.outer_metrics,
+            losses_bw=adaptation_results.losses_bw,
+            steps=adaptation_results.steps,
+            id=adaptation_results.id,
+        )
+
+        # Only accumulate the most important results
+        if aggregated_results is None:
+            aggregated_results = summary_results
+        else:
+            aggregated_results = tree_extend(
+                aggregated_results, summary_results, expand_dims=False
+            )
+        samples_processed += min(remaining, batch_size)
+
+        # Log every batch
+        progress_percentage = (samples_processed / sample_size) * 100
+
+        mtp.logger.info(
+            f"Processed batch {current_batch}/{total_batches} "
+            f"({progress_percentage:.1f}% complete, "
+            f"{samples_processed}/{sample_size} samples)."
+        )
+
+    column_map = {
+        "id": aggregated_results.id,
+        "loss": aggregated_results.outer_losses,
+        "loss_bw": aggregated_results.losses_bw,
+        "steps": aggregated_results.steps,
+        "compliance": aggregated_results.outer_metrics["compliance"],
+        "volume": aggregated_results.outer_metrics["volume"],
+    }
+
+    df = pd.DataFrame(column_map)
+
+    return df
+
+
+###############################################################################
 # Main
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="meta_test")
-def main(cfg_eval: DictConfig) -> None:
-    # Load the original config file for a re-run
-    cfg_train = OmegaConf.load(
-        join(cfg_eval.load_checkpoint, ".hydra/config.yaml")
+def main(cfg_test: DictConfig) -> None:
+    # Load the training config
+    cfg_train = OmegaConf.load(join(cfg_test.model_path, ".hydra/config.yaml"))
+
+    # Load the dataset configuration
+    current_file = Path(__file__).resolve()
+    root_path = current_file.parents[2]
+    test_path = root_path / "data" / cfg_test.dataset.meta_test.name
+    dataset_cfg = OmegaConf.load(test_path / "conf.yaml")
+
+    # Topology optimization setup
+    domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
+    coords = get_grid_coords(domain_shape)
+    solver = setup_solver_cvxopt(**dataset_cfg)
+
+    base_model_partial = instantiate(cfg_train.base_model)
+    model_key = instantiate(cfg_train.model_key)
+
+    # This is used to instantiate the learned model
+    base_model = base_model_partial(key=model_key)
+
+    design_parameterisation = get_design_parameterisation(
+        domain_shape, cfg_test.top_opt.filter_radius
     )
 
-    if cfg_eval.init_checkpoint is None:
-        init_checkpoint = cfg_eval.load_checkpoint
-    else:
-        init_checkpoint = cfg_eval.init_checkpoint
-
-    cfg_init = OmegaConf.load(join(init_checkpoint, ".hydra/config.yaml"))
-
-    # Set up the solver and define loss functions
-    domain_shape = (cfg_eval.top_opt.Ny, cfg_eval.top_opt.Nx)
-    coords = mtpu.get_grid_coords(domain_shape)
-
-    solver = mtp.solver.setup_solver_cvxopt(cfg_eval.top_opt)
-
-    # Create a random key for use in the script
-    key = jr.PRNGKey(cfg_train.seed)
-    model_key, learner_key = jr.split(key)
-
-    # Set up the design model
-    model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
-        key=model_key, **cfg_train.base_model.hyperparameters
-    )
-
-    design_parameterisation = get_design_parameterisation(cfg_eval)
-    # Set up the optimisers and loss functions
-    task_loss, meta_loss = get_loss_functions(
-        solver, coords, design_parameterisation, cfg_train.strain_energy_input
-    )
-
-    scaled_loss_fn, _ = get_loss_functions(
+    _get_loss_fn = partial(
+        get_loss_fn,
         solver,
         coords,
         design_parameterisation,
-        cfg_train.strain_energy_input,
-        threshold=False,
-        scale_by_volume=True,
+        condition_on_strain_energy=(cfg_train.base_model.in_features == 3),
+    )
+    loss_fn = _get_loss_fn(kind="standard")
+    thresholded_loss_fn = _get_loss_fn(kind="thresholded")
+
+    inner_filter, outer_filter = get_filters(
+        name=cfg_train.filter_name, model=base_model
     )
 
-    thresholded_loss_fn, _ = get_loss_functions(
-        solver,
-        coords,
-        design_parameterisation,
-        cfg_train.strain_energy_input,
-        threshold=True,
-        scale_by_volume=True,
+    # Load the meta_learner
+    meta_learner_partial = instantiate(cfg_train.meta_learner)
+    meta_learner = meta_learner_partial(
+        base_model=base_model,
+        outer_loss_fn=loss_fn,
+        inner_loss_fn=loss_fn,
+        inner_filter=inner_filter,
+        outer_filter=outer_filter,
     )
 
-    task_opt = optax.adam(cfg_train.meta_learner.inner_lr, eps_root=1e-8)
-    meta_opt = optax.adam(cfg_train.meta_learner.outer_lr)
+    mtp.logger.info(f"Loading model weights from {cfg_test.model_path}")
+    learned_model = load_learned_model(base_model, cfg_test.model_path)
 
-    base_learner = mtpl.get_meta_learner_by_name(
-        cfg_train.meta_learner.base_learner
+    current_file = Path(__file__).resolve()
+
+    meta_test_iterator_fn = get_iterator_fn(
+        path=current_file.parent / test_path,
+        seed=cfg_test.dataset.meta_test.seed,
     )
 
-    task_filter, meta_filter = mtpl.get_filters(
-        cfg_train.meta_learner.filter_set, model
+    mtp.logger.info(
+        f"Testing the meta-learned model with {cfg_test.meta_test.steps} "
+        "adaptation steps."
     )
 
-    learner = base_learner(
-        base_model=model,
-        task_opt=task_opt,
-        meta_opt=meta_opt,
-        task_loss_fn=task_loss,
-        meta_loss_fn=meta_loss,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
-    )
-
-    mtp.logger.info("Loading a checkpoint.")
-
-    learner, learned_model, meta_losses = load_model(
-        model,
-        learner,
-        cfg_eval.load_checkpoint,
-    )
-
-    # Run the meta-testing
     t0 = time.time()
-
-    run_meta_testing(
-        meta_learner=learner,
-        meta_learned_model=learned_model,
-        meta_losses=meta_losses,
-        cfg_eval=cfg_eval,
-        cfg_train=cfg_train,
-        cfg_init=cfg_init,
-        coords=coords,
-        plot_results=cfg_eval.plot_results,
-        scaled_loss_fn=scaled_loss_fn,
-        thresholded_loss_fn=thresholded_loss_fn,
+    mtl_results = run_meta_testing(
+        learned_model,
+        meta_test_iterator_fn,
+        inner_filter,
+        meta_learner.inner_opt,
+        loss_fn,
+        thresholded_loss_fn,
+        **cfg_test.meta_test,
     )
 
-    t1 = time.time()
-    elapsed = t1 - t0
-    mtp.logger.info(f"Meta-testing completed in {elapsed:.3f} seconds.")
+    mtp.logger.info(f"Average loss (meta): {mtl_results['loss'].mean():.3f}")
+    mtp.logger.info(f"Average steps (meta): {mtl_results['steps'].mean():.3f}")
+
+    # Save the results to csv
+    # [TODO Move this code outside of main (?)
+    def save_results(df, save_path, filename):
+        results_path = (
+            Path(save_path)
+            / cfg_test.dataset.name
+            / "results"
+            / f"{cfg_test.meta_test.steps}_steps"
+        )
+        results_path.mkdir(parents=True, exist_ok=True)
+
+        df.to_csv(
+            results_path / filename,
+            index=False,
+        )
+        mtp.logger.info(f"Results saved to {results_path}.")
+
+    save_results(mtl_results, cfg_test.model_path, "meta_test.csv")
+
+    if cfg_test.std_model.test:
+        # Load the training config for standard NRTO
+        cfg_std = OmegaConf.load(join(cfg_test.std_model.path, ".hydra/config.yaml"))
+        model_key_std = instantiate(cfg_std.model_key)
+        std_model_partial = instantiate(cfg_std.base_model)
+
+        # Generate random keys for multiple initializations
+        n_inits = cfg_test.std_model.n_inits
+        keys = jr.split(model_key_std, n_inits)
+        base_models = [std_model_partial(key=key) for key in keys]
+
+        for i, base_model in enumerate(base_models):
+            mtp.logger.info(
+                f"Testing randomly initialized base model {i + 1}/{n_inits}."
+            )
+            inner_filter_std, _ = get_filters(
+                name=cfg_std.filter_name, model=base_model
+            )
+            inner_opt_std = instantiate(cfg_std.meta_learner.inner_opt)
+
+            # [NOTE]: We use a generic filter here
+            std_results = run_meta_testing(
+                base_model,
+                meta_test_iterator_fn,
+                inner_filter_std,
+                inner_opt_std,
+                loss_fn,
+                thresholded_loss_fn,
+                **cfg_test.meta_test,
+            )
+
+            mtp.logger.info(f"Average loss (std_{i}): {std_results['loss'].mean():.3f}")
+
+            mtp.logger.info(
+                f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"
+            )
+
+            save_results(
+                std_results,
+                cfg_test.std_model.path,
+                f"std_test_{i}.csv",
+            )
+
+        t1 = time.time()
+        elapsed = t1 - t0
+
+        mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

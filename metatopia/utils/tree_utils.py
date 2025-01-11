@@ -1,6 +1,5 @@
 import operator as op
 
-import jax
 import jax.numpy as jnp
 import jax.tree as jt
 from jaxtyping import PyTree
@@ -9,7 +8,9 @@ from jaxtyping import PyTree
 # Copied from jax_opt
 
 
-def tree_extend(base: PyTree, extension: PyTree, axis: int = 0) -> PyTree:
+def tree_extend(
+    base: PyTree, extension: PyTree, axis: int = 0, expand_dims=True
+) -> PyTree:
     """Append values to each array in a PyTree along specified axis.
 
     Parameters
@@ -33,11 +34,15 @@ def tree_extend(base: PyTree, extension: PyTree, axis: int = 0) -> PyTree:
     Commonly used to combine sequential outputs (e.g., from scan) with a
     final value, but generalizes to any PyTree append operation.
     """
+    if expand_dims:
 
-    def _tree_extend(base, extension):
-        return jnp.concatenate(
-            [base, jnp.expand_dims(extension, axis)], axis=axis
-        )
+        def _tree_extend(base, extension):
+            return jnp.concatenate([base, jnp.expand_dims(extension, axis)], axis=axis)
+
+    else:
+
+        def _tree_extend(base, extension):
+            return jnp.concatenate([base, extension], axis=axis)
 
     return jt.map(_tree_extend, base, extension)
 
@@ -64,32 +69,6 @@ def tree_sqrt(tree):
 def tree_l2_norm(tree, squared=True, mean=False):
     """
     Computes the L2 norm of a PyTree containing arrays.
-
-    This function calculates either the squared L2 norm or the regular L2 norm
-    of a PyTree structure. It can return either the sum or mean across all elements.
-
-    Args:
-        tree: PyTree of arrays
-            The input tree structure containing numerical arrays to compute the norm over
-        squared: bool, default=True
-            If True, returns the squared L2 norm
-            If False, returns the regular L2 norm (square root of squared norm)
-        mean: bool, default=False
-            If True, returns the mean of squared values across all elements
-            If False, returns the sum of squared values
-
-    Returns:
-        float: The computed norm value. The specific value depends on the squared and
-        mean parameters:
-        - squared=True, mean=False: Sum of squared values
-        - squared=True, mean=True: Mean of squared values
-        - squared=False, mean=False: Square root of sum of squared values
-        - squared=False, mean=True: Square root of mean of squared values
-
-    Examples:
-        >>> tree = {"a": jnp.array([1., 2.]), "b": jnp.array([3.])}
-        >>> tree_l2_norm(tree, squared=True, mean=False)  # sum(1² + 2² + 3²) = 14
-        >>> tree_l2_norm(tree, squared=False, mean=True)  # sqrt(mean(1² + 2² + 3²)) ≈ 2.16
     """
 
     squared_tree = jt.map(jnp.square, tree)

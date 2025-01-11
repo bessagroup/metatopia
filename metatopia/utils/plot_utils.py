@@ -4,7 +4,6 @@ from typing import Literal
 import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
 import numpy as np
 import seaborn as sns
 from matplotlib.lines import Line2D
@@ -65,7 +64,7 @@ def plot_meta_losses(
     window_size=100,
     save_path=None,
     save_name=None,
-    clip_upper_bound=False,
+    clip_percentile=99,
 ):
     colors = sns.color_palette()
     fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
@@ -77,11 +76,11 @@ def plot_meta_losses(
     n_iters = meta_losses.shape[1]
 
     def _moving_avg(data, window_size):
-        return np.convolve(
-            data, np.ones(window_size) / window_size, mode="valid"
-        )
+        return np.convolve(data, np.ones(window_size) / window_size, mode="valid")
 
     for meta_loss, color in zip(meta_losses, colors):
+        upper_bound = np.percentile(meta_loss, clip_percentile)
+        meta_loss = np.clip(meta_loss, None, upper_bound)  # Filter out outliers
         ax.plot(
             meta_loss,
             label="Meta-loss",
@@ -93,9 +92,7 @@ def plot_meta_losses(
         if n_iters >= 2 * window_size:
             # Calculate moving average
             ma_values = _moving_avg(meta_loss, window_size)
-            ma_values = np.concatenate(
-                ([np.nan] * (window_size - 1), ma_values)
-            )
+            ma_values = np.concatenate(([np.nan] * (window_size - 1), ma_values))
 
             ax.plot(
                 ma_values,
@@ -105,13 +102,7 @@ def plot_meta_losses(
             )
 
     ax.set_xlim(0, len(meta_loss))
-
-    if clip_upper_bound:
-        y_upper_bound = min(1.0, max(meta_loss))
-    else:
-        y_upper_bound = 1.1 * meta_loss[0]
-
-    ax.set_ylim(0.0, y_upper_bound)
+    ax.set_ylim(0.0, 1.1 * meta_loss[0])
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
 
@@ -195,9 +186,7 @@ def plot_performance_profiles(
     for i, solver in enumerate(solvers):
         # Find the first matching pattern
         solver_style = next(
-            style
-            for pattern, style in solver_styles.items()
-            if pattern in solver
+            style for pattern, style in solver_styles.items() if pattern in solver
         )
 
         linewidth = 1.5
@@ -230,56 +219,15 @@ def plot_performance_profiles(
         ax.set_xlim(1.0, limit)
 
         if plotted_metric == "loss":
-            ax.set_title(
-                f"Compliance (continuous)\n{dataset_name}", fontsize=7
-            )
+            ax.set_title(f"Compliance (continuous)\n{dataset_name}", fontsize=7)
         elif plotted_metric == "bw_loss":
-            ax.set_title(
-                f"Compliance (thresholded)\n{dataset_name}", fontsize=7
-            )
+            ax.set_title(f"Compliance (thresholded)\n{dataset_name}", fontsize=7)
         ax.tick_params(axis="both", which="minor")
 
         ax.set_ylim(0.0, 1.0)
         ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
         ax.set_xlabel("Tolerance", fontsize=7)
         ax.set_ylabel("Fraction of meta-test problems", fontsize=7)
-        # axs[id].grid(True, zorder=0)
-
-    # Custom legend
-    handles = [
-        Line2D(
-            [0],
-            [0],
-            color=colors[0],
-            linestyle="solid",
-            lw=1.5,
-            label="SIREN (meta)",
-        ),
-        Line2D(
-            [0],
-            [0],
-            color=colors[1],
-            linestyle="solid",
-            lw=1.5,
-            label="SIREN (regular)",
-        ),
-        Line2D(
-            [0],
-            [0],
-            color=colors[2],
-            linestyle="solid",
-            lw=1.5,
-            label="MMA (regular)",
-        ),
-        Line2D(
-            [0],
-            [0],
-            color=colors[3],
-            linestyle="solid",
-            lw=1.5,
-            label="MMA (meta-learned init from SIREN)",
-        ),
-    ]
 
     if save_path and save_name:
         save_figure(save_path, save_name)
@@ -310,9 +258,7 @@ def plot_test_designs(
 
     # Ensure labels are provided for both rows
     if len(labels) < n_plots:
-        raise ValueError(
-            "Number of labels must match the number of plots in each row."
-        )
+        raise ValueError("Number of labels must match the number of plots in each row.")
 
     compliances_standard = (
         metrics_standard_outer.compliance / test_batch["reference_compliance"]
@@ -324,12 +270,6 @@ def plot_test_designs(
     )
 
     volumes_meta = metrics_meta_outer.volume
-
-    compliances = jnp.concatenate(
-        [compliances_standard[:n_plots], compliances_meta[:n_plots]],
-        axis=0,
-    )
-
     volumes = jnp.concatenate(
         [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
     )
@@ -346,9 +286,6 @@ def plot_test_designs(
     # Concatenate forces and supports
     forces = jnp.concatenate([test_batch["forces"][:n_plots]] * 2, axis=0)
     normals = jnp.concatenate([test_batch["normals"][:n_plots]] * 2, axis=0)
-    strain_energies = jnp.concatenate(
-        [test_batch["strain_energy"][:n_plots]] * 2, axis=0
-    )
 
     _, Ny, Nx = designs.shape
     x = np.arange(Nx + 1)
@@ -369,7 +306,7 @@ def plot_test_designs(
     for i, ax in enumerate(axs.flat[: 2 * n_plots]):
         cmap = mpl.cm.get_cmap("Dark2")
         colors = cmap.colors
-        im = ax.pcolormesh(
+        ax.pcolormesh(
             x,
             y,
             designs[i],
@@ -403,7 +340,7 @@ def plot_test_designs(
         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
 
-        base_Nx, base_Ny = 64, 64
+        base_Nx, _ = 64, 64
 
         ax.scatter(
             force_indices[:, 0],
@@ -630,7 +567,7 @@ def plot_design_gallery(
     for i, ax in enumerate(axs.flat):
         cmap = mpl.cm.get_cmap("Dark2")
         colors = cmap.colors
-        im = ax.pcolormesh(
+        ax.pcolormesh(
             x,
             y,
             designs[i],
@@ -650,7 +587,7 @@ def plot_design_gallery(
         Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
         Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
 
-        base_Nx, base_Ny = 64, 64
+        base_Nx, _ = 64, 64
 
         ax.scatter(
             force_indices[:, 0],
@@ -720,3 +657,72 @@ def plot_design_gallery(
         save_figure(save_path, save_name)
     else:
         plt.show()
+
+
+def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
+    fig, axs = plt.subplots(
+        ncols=n_plots,
+        subplot_kw=dict(box_aspect=1),
+        figsize=LARGE_FIGURE,
+        layout="constrained",
+    )
+    colors = sns.color_palette()
+
+    amp, phase = batch["amp"], batch["phase"]
+
+    # Note - this is a little bit hacky - for validation batch, there should
+    # be no split between train and test
+    data, labels = batch["x"], batch["y"]
+
+    sines = lambda x, amp, phase: amp * np.sin(x + phase)
+
+    for (id, ax), color in zip(enumerate(axs), colors):
+        ax.plot(X, Ys[id], label=f"{algo_name}", linewidth=2, color=color)
+        ax.plot(
+            X,
+            Ys0[id],
+            label="Standard",
+            linewidth=2,
+            color=color,
+            linestyle="--",
+        )
+        ax.plot(
+            X,
+            sines(X, amp[id], phase[id]),
+            linestyle="--",
+            color="k",
+            label="Ground Truth",
+            linewidth=1,
+        )
+        ax.scatter(
+            data[id],
+            labels[id],
+            color="k",
+            s=20,
+            label="Observations",
+            zorder=3,
+        )
+
+        ax.set_title(f"Task {id + 1}")
+        ax.set_xlim(-5.0, 5.0)
+        ax.set_ylim(-5.5, 5.5)
+
+    fig.legend(
+        loc="lower center",
+        ncols=4,
+        frameon=False,
+        labels=[
+            f"{algo_name} ({n_steps} it.)",
+            f"Standard  ({n_steps} it.)",
+            "Ground Truth",
+            "Observations",
+        ],
+        handles=[
+            Line2D([0], [0], c="gray", lw=2),
+            Line2D([0], [0], c="gray", ls="--", lw=2),
+            Line2D([0], [0], c="k", ls="--", lw=1),
+            Line2D([0], [0], marker="o", markersize=5, c="k", linestyle="None"),
+        ],
+    )
+
+    plt.show()

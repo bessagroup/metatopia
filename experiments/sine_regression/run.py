@@ -8,8 +8,8 @@ import jax
 import jax.numpy as jnp
 import metatopia as mtp
 import metatopia.learners as mtpl
-from dataset import sin_task_iterator
 from hydra.utils import instantiate
+from metatopia.dataset.sine import sin_task_iterator
 from metatopia.utils import plot_meta_losses
 from omegaconf import DictConfig
 from plot import plot_sinusoids
@@ -54,12 +54,12 @@ def mse_loss_fn(params, static, sample):
     return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def task_loss_fn(params, static, sample):
+def inner_loss_fn(params, static, sample):
     loss = mse_loss_fn(params, static, sample)
     return loss, None
 
 
-def meta_loss_fn(params, static, sample):
+def outer_loss_fn(params, static, sample):
     loss = mse_loss_fn(params, static, sample)
     return loss, None
 
@@ -72,8 +72,8 @@ def meta_loss_fn(params, static, sample):
 def run_meta_training(
     meta_learner,
     batch_size,
-    meta_steps,
-    task_steps,
+    outer_steps,
+    inner_steps,
     log_every_n,
     num_points,
     seed,
@@ -87,8 +87,8 @@ def run_meta_training(
         train_iterator_fn=train_iterator_fn,
         validation_iterator_fn=validation_iterator_fn,
         batch_size=batch_size,
-        meta_steps=meta_steps,
-        task_steps=task_steps,
+        outer_steps=outer_steps,
+        inner_steps=inner_steps,
         log_every_n=log_every_n,
     )
 
@@ -105,24 +105,23 @@ def run_meta_testing(
     plot_results: bool = False,
     *,
     meta_test_batch,
-    task_steps,
+    inner_steps,
 ):
-
-    mtp.logger.info(f"Running meta-testing with {task_steps} steps.")
+    mtp.logger.info(f"Running meta-testing with {inner_steps} steps.")
 
     params_mtl, static_mtl = eqx.partition(
-        meta_learned_model, meta_learner.task_filter
+        meta_learned_model, meta_learner.inner_filter
     )
     params_std, static_std = eqx.partition(
-        base_model, meta_learner.task_filter
+        base_model, meta_learner.inner_filter
     )
 
-    adapted_params_mtl, _, _ = meta_learner.adapt(
-        params_mtl, static_mtl, meta_test_batch, task_steps
+    adapted_params_mtl, mtl_losses, _ = meta_learner.adapt(
+        params_mtl, static_mtl, meta_test_batch, inner_steps
     )
 
-    adapted_params_std, _, _ = meta_learner.adapt(
-        params_std, static_std, meta_test_batch, task_steps
+    adapted_params_std, std_losses, _ = meta_learner.adapt(
+        params_std, static_std, meta_test_batch, inner_steps
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))
@@ -143,7 +142,6 @@ def run_meta_testing(
         meta_test_batch["amp"], meta_test_batch["phase"], X
     )
 
-    # gt: Float[Array, "num_tasks num_points 1"]
     mean_loss_mtl = jnp.mean((Ys - gt) ** 2)
     mean_loss_std = jnp.mean((Ys0 - gt) ** 2)
 
@@ -151,15 +149,14 @@ def run_meta_testing(
     mtp.logger.info(f"{'Test loss (meta):':<35}{mean_loss_mtl:.4f}")
 
     if plot_results:
-        algo_name = f"{meta_learner.name}"
         plot_sinusoids(
             X,
             Ys,
             Ys0,
             meta_test_batch,
             n_plots=3,
-            algo_name=algo_name,
-            n_steps=task_steps,
+            algo_name="MAML",
+            n_steps=inner_steps,
         )
     return None
 
@@ -169,22 +166,21 @@ def run_meta_testing(
 ###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
-
     base_model = instantiate(cfg.base_model)
-    task_filter, meta_filter = mtp.learners.get_filters(
+    inner_filter, outer_filter = mtp.learners.get_filters(
         name=cfg.filters, model=base_model
     )
 
     meta_learner_partial = instantiate(cfg.meta_learner)
     meta_learner = meta_learner_partial(
         base_model=base_model,
-        meta_loss_fn=meta_loss_fn,
-        task_loss_fn=task_loss_fn,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
+        outer_loss_fn=outer_loss_fn,
+        inner_loss_fn=inner_loss_fn,
+        inner_filter=inner_filter,
+        outer_filter=outer_filter,
     )
 
-    mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
+    mtp.logger.info("Running meta-training.")
     t0 = time.time()
     meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
         meta_learner, **cfg.meta_train
@@ -202,21 +198,22 @@ def main(cfg: DictConfig) -> None:
 
     meta_test_batch = mtp.dataset.get_next(meta_test_iterator)
 
-    for test_steps in [1, 5, 10]:
-        run_meta_testing(
-            meta_learner,
-            base_model,
-            meta_learned_model,
-            plot_results=True,
-            task_steps=test_steps,
-            meta_test_batch=meta_test_batch,
-        )
+    run_meta_testing(
+        meta_learner,
+        base_model,
+        meta_learned_model,
+        plot_results=True,
+        inner_steps=cfg.meta_test.inner_steps,
+        meta_test_batch=meta_test_batch,
+    )
 
     t1 = time.time()
     elapsed = t1 - t0
     mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
-    plot_meta_losses(meta_losses)
+    plot_meta_losses(
+        meta_losses, window_size=max(cfg.meta_train.outer_steps // 100, 1)
+    )
 
 
 if __name__ == "__main__":

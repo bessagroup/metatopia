@@ -1,7 +1,3 @@
-import os
-import time
-from typing import Any, Callable
-
 import equinox as eqx
 import hydra
 import jax
@@ -22,7 +18,7 @@ def main(cfg: DictConfig) -> None:
     # Set up the solver and define loss functions
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    # solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
 
     # Create a random key for use in the script
     key = jr.PRNGKey(cfg.seed)
@@ -58,10 +54,7 @@ def main(cfg: DictConfig) -> None:
         return jnp.mean(batch_loss)
 
     def train_step(params, static, sample, opt_state):
-
-        loss, grads = eqx.filter_value_and_grad(loss_fn)(
-            params, static, sample
-        )
+        loss, grads = eqx.filter_value_and_grad(loss_fn)(params, static, sample)
 
         updates, opt_state = opt.update(grads, opt_state)
         params = eqx.apply_updates(params, updates)
@@ -76,14 +69,11 @@ def main(cfg: DictConfig) -> None:
     train_step = eqx.filter_jit(train_step)
 
     for epoch in range(num_epochs):
-
         epoch_loss = 0.0
 
         for batch in train_iterator:
             # Update the model
-            params, opt_state, loss = train_step(
-                params, static, batch, opt_state
-            )
+            params, opt_state, loss = train_step(params, static, batch, opt_state)
 
             epoch_loss += loss
 
@@ -97,10 +87,9 @@ def main(cfg: DictConfig) -> None:
     pretrained_model = eqx.combine(params, static)
 
     output_dir = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
-    mtp.logger.info(f"Saving the pretrained model in {output_dir}.")  
+    mtp.logger.info(f"Saving the pretrained model in {output_dir}.")
 
     mtp.utils.serialise_tree(pretrained_model, "pretrained_model", output_dir)
-
 
 
 if __name__ == "__main__":

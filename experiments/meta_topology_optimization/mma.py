@@ -1,4 +1,3 @@
-import functools as ft
 from os.path import join
 from pathlib import Path
 
@@ -79,28 +78,24 @@ def main(cfg):
         "target_vf": [],
     }
 
-    solver = mtp.solver.setup_solver_cvxopt(cfg.top_opt)
+    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
 
     mtp.logger.info("Running MMA on test problems")
 
     def get_initial_design(cfg, learned=False):
         if learned:
             # Set up the design model
-            cfg_train = OmegaConf.load(
-                join(cfg.load_checkpoint, ".hydra/config.yaml")
-            )
+            cfg_train = OmegaConf.load(join(cfg.load_checkpoint, ".hydra/config.yaml"))
             # Create a random key for use in the script
             key = jr.PRNGKey(cfg_train.seed)
             model_key, learner_key = jr.split(key)
 
-            generic_model = mtp.models.get_model_by_name(
-                cfg_train.base_model.name
-            )(key=model_key, **cfg_train.base_model.hyperparameters)
+            generic_model = mtp.models.get_model_by_name(cfg_train.base_model.name)(
+                key=model_key, **cfg_train.base_model.hyperparameters
+            )
 
             # Load the model parameters
-            neural_design_parameterisation = get_design_parameterisation(
-                cfg_train
-            )
+            neural_design_parameterisation = get_design_parameterisation(cfg_train)
             learned_model = eqx.tree_deserialise_leaves(
                 f"{cfg.load_checkpoint}/learned_model.eqx", generic_model
             )
@@ -127,15 +122,14 @@ def main(cfg):
         return x0.astype(np.float64)
 
     for i, problem in enumerate(iterator):
-        
-        # Get a random problem id between 30k and 31k 
+        # Get a random problem id between 30k and 31k
         if problem["id"] not in [30_925]:
             continue
         if (i + 1) % 10 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
 
-        design_parameterisation, objective, constraint = (
-            create_optimization_functions(problem)
+        design_parameterisation, objective, constraint = create_optimization_functions(
+            problem
         )
 
         # Pick a single problem to remove the batch dimension
@@ -203,17 +197,17 @@ def main(cfg):
 
     base_name = f"mma{suffix}_test"
 
-    # df.to_csv(
-    #     results_path / f"{base_name}_{cfg.meta_test_steps}.csv",
-    #     index=False,
-    # )
-
+    df.to_csv(
+        results_path / f"{base_name}_{cfg.meta_test_steps}.csv",
+        index=False,
+    )
 
     common_kwd = {"vmin": 0, "vmax": 1, "cmap": "Greys", "origin": "lower"}
 
     import matplotlib.pyplot as plt
 
-    # Plot the initialization and final design side by side, use subplots kwd to ensure square
+    # Plot the initialization and final design side by side, use
+    # subplots kwd to ensure square
     fig, ax = plt.subplots(1, 2, figsize=(10, 5), subplot_kw={"aspect": "equal"})
     ax[0].imshow(x0.reshape(domain_shape), **common_kwd)
     ax[0].set_title("Initial design")
@@ -221,6 +215,7 @@ def main(cfg):
     ax[1].set_title("Final design")
 
     plt.show()
+
 
 if __name__ == "__main__":
     main()

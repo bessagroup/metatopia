@@ -7,4 +7,4 @@ young: 1.0
 poisson: 0.3
 young_min: 1e-9
 penalty: 3.0
-r_min: 8
+filter_radius: 8

@@ -13,13 +13,13 @@ Clone the repository from GitHub using the following command:
 ```
 git clone git@github.com:bessagroup/metatopia.git
 ```
-Set up a conda environment with Python 3.10, and install JAX 0.5.0. Detailed instructions for JAX installation can be found here: 
+Set up a conda environment with Python 3.10, and install JAX 0.4.37. Detailed instructions for JAX installation can be found here: 
 https://jax.readthedocs.io/en/latest/installation.html. For best performance, we reccomend installing the GPU version of JAX.
 ```
 cd metatopia
 conda create --name metatopia_env python=3.10
 conda activate metatopia_env
-pip install "jax[cuda12]"==0.5.0
+pip install "jax[cuda12]"==0.4.37
 ```
 
 Install the package with all requirements

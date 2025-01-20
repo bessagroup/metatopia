@@ -1,4 +1,5 @@
 import time
+from functools import partial
 from pathlib import Path
 
 import equinox as eqx
@@ -12,7 +13,7 @@ import metatopia as mtp
 import metatopia.utils as mtpu
 import numpy as np
 from hydra.utils import instantiate
-from metatopia.filters import get_cone_filter, get_hoyer_filter
+from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
 from omegaconf import DictConfig
 
 
@@ -39,17 +40,19 @@ def main(cfg: DictConfig) -> None:
         lambda x: x["reference_compliance"], sample, reference_compliance
     )
 
-    density_filter = get_cone_filter(
-        domain_shape, filter_radius=cfg.top_opt.filter_radius
+    density_filter = partial(
+        cone_filter, domain_shape=domain_shape, r_min=cfg.top_opt.filter_radius
     )
-    hoyer_filter = get_hoyer_filter()
+    hoyer_filter = partial(
+        hoyer_volume_enforcing_filter, target_vf=sample["target_vf"]
+    )
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(input)
         rho *= 10.0  # Boost the signal prior to filtering
-        rho = density_filter(rho, sample)  # Volume preserving
-        rho = hoyer_filter(rho, sample)  # Enforce volume
+        rho = density_filter(rho)  # Volume preserving
+        rho = hoyer_filter(rho)  # Enforce volume
 
         return rho.reshape(domain_shape)
 
@@ -60,9 +63,9 @@ def main(cfg: DictConfig) -> None:
         return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
-            params
-        )
+        (loss, metrics), grads = eqx.filter_value_and_grad(
+            loss_fn, has_aux=True
+        )(params)
 
         updates, opt_state = opt.update(grads, opt_state, params)
         params = eqx.apply_updates(params, updates)

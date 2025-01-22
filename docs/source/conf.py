@@ -66,4 +66,5 @@ autodoc_default_options = {
     "exclude-members": "__repr__, __str__, __weakref__",
 }
 
+myst_enable_extensions = ["amsmath", "dollarmath"]
 jupyter_execute_notebooks = "off"

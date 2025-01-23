@@ -5,7 +5,7 @@ defaults:
 - _self_
 
 
-model_path: /home/igork/projects/metatopia/runs/LetsGoBack/08-01_16-10
+model_path: /home/igork/projects/metatopia/runs/LetsGoBack/22-01_19-06
 
 meta_test:
   steps: 10
@@ -16,5 +16,5 @@ meta_test:
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/LetsGoBack/08-01_16-10
+  path: /home/igork/projects/metatopia/runs/LetsGoBack/22-01_19-06
   n_inits: 1

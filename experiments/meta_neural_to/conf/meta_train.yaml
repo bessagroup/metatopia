@@ -30,13 +30,13 @@ meta_learner:
 
 
   
-filter_name: vanilla # Used to split the model
+filter_name: default # Used to split the model
  
 meta_train:
-  outer_steps: 100
+  outer_steps: 10
   inner_steps: 1
   log_every_n: 1
-  batch_size: 5
+  batch_size: 1
 
 # Specifies the save folder
 experiment_name: LetsGoBack

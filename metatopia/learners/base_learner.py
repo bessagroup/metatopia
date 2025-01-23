@@ -85,6 +85,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     outer_loss_fn: AbstractVar[Callable]
     inner_filter: AbstractVar[PyTree[AxisSpec]]
     outer_filter: AbstractVar[PyTree[AxisSpec]]
+    name: str
 
     def adapt(
         self,

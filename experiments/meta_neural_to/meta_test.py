@@ -59,7 +59,9 @@ def run_meta_testing(
 
     aggregated_results = None
     samples_processed = 0
-    total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
+    total_batches = (
+        sample_size + batch_size - 1
+    ) // batch_size  # ceiling division
     current_batch = 0
 
     while samples_processed < sample_size:
@@ -133,8 +135,11 @@ def main(cfg_test: DictConfig) -> None:
     # Load the dataset configuration
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
-    test_path = root_path / "data" / cfg_test.dataset.meta_test.name
-    dataset_cfg = OmegaConf.load(test_path / "conf.yaml")
+    data_path = root_path / "data" / "to"
+    test_path = data_path / cfg_test.dataset.meta_test.name
+    dataset_cfg = OmegaConf.load(
+        data_path / f"{cfg_test.dataset.meta_test.name}.yaml"
+    )
 
     # Topology optimization setup
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
@@ -225,7 +230,9 @@ def main(cfg_test: DictConfig) -> None:
 
     if cfg_test.std_model.test:
         # Load the training config for standard NRTO
-        cfg_std = OmegaConf.load(join(cfg_test.std_model.path, ".hydra/config.yaml"))
+        cfg_std = OmegaConf.load(
+            join(cfg_test.std_model.path, ".hydra/config.yaml")
+        )
         model_key_std = instantiate(cfg_std.model_key)
         std_model_partial = instantiate(cfg_std.base_model)
 
@@ -254,7 +261,9 @@ def main(cfg_test: DictConfig) -> None:
                 **cfg_test.meta_test,
             )
 
-            mtp.logger.info(f"Average loss (std_{i}): {std_results['loss'].mean():.3f}")
+            mtp.logger.info(
+                f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
+            )
 
             mtp.logger.info(
                 f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"

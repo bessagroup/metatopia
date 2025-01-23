@@ -1,7 +1,8 @@
 name: ood
 meta_train:
-  path: data/default/train
+  name: train
   seed: 1
+
 meta_test:
-  path: data/default/ood
+  name: upscaled
   seed: 2

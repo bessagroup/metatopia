@@ -81,8 +81,11 @@ def main(cfg: DictConfig) -> None:
     # Load the dataset configuration
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
-    train_path = root_path / "data" / cfg.dataset.meta_train.name
-    dataset_cfg = OmegaConf.load(train_path / "conf.yaml")
+    data_path = root_path / "data" / "to"
+    train_path = data_path / cfg.dataset.meta_train.name
+    dataset_cfg = OmegaConf.load(
+        data_path / f"{cfg.dataset.meta_train.name}.yaml"
+    )
 
     # Topology optimization setup
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
@@ -97,7 +100,9 @@ def main(cfg: DictConfig) -> None:
 
     # (Optional) Load a training checkpoint
     if cfg.resume_from_checkpoint:
-        base_model = load_tree(base_model, cfg.resume_from_checkpoint, "learned_model")
+        base_model = load_tree(
+            base_model, cfg.resume_from_checkpoint, "learned_model"
+        )
 
     design_parameterisation = get_design_parameterisation(
         domain_shape, cfg.top_opt.filter_radius
@@ -112,7 +117,9 @@ def main(cfg: DictConfig) -> None:
         kind="standard",
     )
 
-    inner_filter, outer_filter = get_filters(name=cfg.filter_name, model=base_model)
+    inner_filter, outer_filter = get_filters(
+        name=cfg.filter_name, model=base_model
+    )
 
     # Instantiate the meta-learner
     meta_learner_partial = instantiate(cfg.meta_learner)
@@ -157,7 +164,9 @@ def main(cfg: DictConfig) -> None:
         f"Average loss over the first 10% of meta steps: {first_10_mean:.5f}"
     )
 
-    mtp.logger.info(f"Average loss over the last 10% of meta steps: {last_10_mean:.5f}")
+    mtp.logger.info(
+        f"Average loss over the last 10% of meta steps: {last_10_mean:.5f}"
+    )
 
     save_path = hydra.core.hydra_config.HydraConfig.get().runtime.output_dir
 

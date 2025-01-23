@@ -1,7 +1,0 @@
-name: tune_hparams
-meta_train:
-  path: data/default/train
-  seed: 1
-meta_test:
-  path: data/default/validation
-  seed: 2

@@ -2,7 +2,7 @@ _target_: metatopia.models.FourierMLP
 in_features: 2
 out_features: 1
 fourier_features: 128 
-fourier_scale: 1.0
+fourier_scale: 30.0
 hidden_features: 256
 hidden_layers: 4
 

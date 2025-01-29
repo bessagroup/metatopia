@@ -9,6 +9,7 @@ import jax
 import jax.random as jr
 import jax.tree as jt
 import metatopia as mtp
+import numpy as np
 import pandas as pd
 from common import (
     adapt_until_convergence,
@@ -120,8 +121,9 @@ def run_meta_testing(
     }
 
     df = pd.DataFrame(column_map)
+    designs = aggregated_results.outer_metrics["design"]
 
-    return df
+    return df, designs
 
 
 ###############################################################################
@@ -196,7 +198,7 @@ def main(cfg_test: DictConfig) -> None:
     )
 
     t0 = time.time()
-    mtl_results = run_meta_testing(
+    mtl_results, mtl_designs = run_meta_testing(
         learned_model,
         meta_test_iterator_fn,
         inner_filter,
@@ -212,8 +214,9 @@ def main(cfg_test: DictConfig) -> None:
     # Save the results to csv
     # [TODO Move this code outside of main (?)
     def save_results(df, save_path, filename):
+        save_path = Path(save_path)
         results_path = (
-            Path(save_path)
+            save_path
             / cfg_test.dataset.name
             / "results"
             / f"{cfg_test.meta_test.steps}_steps"
@@ -226,7 +229,30 @@ def main(cfg_test: DictConfig) -> None:
         )
         mtp.logger.info(f"Results saved to {results_path}.")
 
+    def save_designs(designs, ids, save_path, name):
+        save_path = Path(save_path)
+        designs_path = (
+            save_path
+            / cfg_test.dataset.name
+            / "designs"
+            / f"{cfg_test.meta_test.steps}_steps"
+            / f"{name}"
+        )
+        designs_path.mkdir(parents=True, exist_ok=True)
+        # Save the designs as numpy arrays with id as filename
+        for design, id in zip(designs, ids):
+            np.save(designs_path / f"{id}.npy", design)
+
+        # Save csv (easier to check)
+        for design, id in zip(designs, ids):
+            np.savetxt(designs_path / f"{id}.csv", design, delimiter=",")
+
+        mtp.logger.info(f"Designs saved to {designs_path}.")
+
     save_results(mtl_results, cfg_test.model_path, "meta_test.csv")
+    save_designs(
+        mtl_designs, mtl_results["id"], cfg_test.model_path, "meta_test"
+    )
 
     if cfg_test.std_model.test:
         # Load the training config for standard NRTO
@@ -251,7 +277,7 @@ def main(cfg_test: DictConfig) -> None:
             inner_opt_std = instantiate(cfg_std.meta_learner.inner_opt)
 
             # [NOTE]: We use a generic filter here
-            std_results = run_meta_testing(
+            std_results, std_designs = run_meta_testing(
                 base_model,
                 meta_test_iterator_fn,
                 inner_filter_std,
@@ -261,18 +287,25 @@ def main(cfg_test: DictConfig) -> None:
                 **cfg_test.meta_test,
             )
 
+            save_results(
+                std_results,
+                cfg_test.std_model.path,
+                f"std_test_{i}.csv",
+            )
+
+            save_designs(
+                std_designs,
+                std_results["id"],
+                cfg_test.model_path,
+                f"std_test_{i}",
+            )
+
             mtp.logger.info(
                 f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
             )
 
             mtp.logger.info(
                 f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"
-            )
-
-            save_results(
-                std_results,
-                cfg_test.std_model.path,
-                f"std_test_{i}.csv",
             )
 
         t1 = time.time()

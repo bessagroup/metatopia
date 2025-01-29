@@ -54,7 +54,6 @@ def get_loss_fn(
     design_parameterisation: Callable,
     condition_on_strain_energy: bool,
     kind: Literal["thresholded", "standard"] = "standard",
-    return_design: bool = False,
 ) -> Tuple[Callable, Callable]:
     ####################################################################
 
@@ -79,17 +78,11 @@ def get_loss_fn(
         loss = compliance / sample["reference_compliance"]
         volume = jnp.mean(rho)
 
-        if not return_design:
-            return loss, {
-                "compliance": compliance,
-                "volume": volume,
-            }
-        else:
-            return loss, {
-                "compliance": compliance,
-                "volume": volume,
-                "design": rho,
-            }
+        return loss, {
+            "compliance": compliance,
+            "volume": volume,
+            "design": rho,
+        }
 
     return loss_fn
 

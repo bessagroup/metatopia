@@ -2,6 +2,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree as jt
+from jax._src.api import _std_basis
 
 
 def value_and_jacrev(fun, has_aux=False):
@@ -25,6 +26,18 @@ def value_and_jacrev(fun, has_aux=False):
         where gradients is a PyTree matching the structure of outputs
 
     """
+    def wrap_outputs(fn):
+        def wrapped(x):
+            out = fn(x)
+            if has_aux:
+                diff, aux = out
+                diff = jt.map(jnp.asarray, diff)
+                return diff, aux
+            else:
+                return jt.map(jnp.asarray, out)
+        return wrapped
+
+    fun = wrap_outputs(fun)
 
     def value_and_jac_fn(x):
         # Get output and vjp function
@@ -34,17 +47,14 @@ def value_and_jacrev(fun, has_aux=False):
             output, pullback = eqx.filter_vjp(fun, x)
             metrics = None
 
-        # Create identity matrix seed
-        output_shapes = eqx.filter_eval_shape(
-            lambda x: fun(x)[0] if has_aux else fun(x), x
-        )
-        output_treedef = jt.structure(output_shapes)
-        n_outputs = len(jt.leaves(output_shapes))
+        output_treedef = jt.structure(output)
+        n_outputs = len(jt.leaves(output))
 
         identity = jnp.eye(n_outputs)
-        seed = jax.vmap(lambda l: jt.unflatten(output_treedef, leaves=l))(
+        seed = eqx.filter_vmap(lambda l: jt.unflatten(output_treedef, leaves=l))(
             identity
         )
+
 
         # Calculate gradients by performing N pullbacks
         grads = jax.vmap(lambda x: pullback(x)[0])(seed)
@@ -95,3 +105,17 @@ print("Metrics:", metrics)
 
 print("Outputs:", output2)
 print("Output gradients:", grads2)
+
+def neural_fn(x):
+    return 1.0
+
+# Question: How can we efficiently calculate the value and gradient of
+# the objective and constraint for an input x?
+
+x = jnp.array([1.0, 2.0, 3.0])  # Primal input
+output, grads, metrics = value_and_jacrev(f, has_aux=True)(x)
+output2, grads2 = value_and_jacrev(g)(x)
+output3, grads3 = value_and_jacrev(neural_fn)(x)
+
+print("Outputs:", output3)
+print("Output gradients:", grads3)

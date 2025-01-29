@@ -6,8 +6,9 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
+from matplotlib import markers
 from matplotlib.lines import Line2D
-from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+from matplotlib.path import Path
 from pandas import DataFrame
 
 
@@ -115,8 +116,6 @@ def plot_meta_losses(
 
 
 ###############################################################################
-
-
 def plot_performance_profiles(
     results_df: DataFrame,
     solver_names: list[str],
@@ -235,428 +234,148 @@ def plot_performance_profiles(
         plt.show()
 
 
-def plot_test_designs(
-    designs_standard,
-    designs_meta,
-    metrics_standard_inner,
-    metrics_meta_inner,
-    metrics_standard_outer,
-    metrics_meta_outer,
-    steps_standard,
-    steps_meta,
-    test_batch,
-    labels=None,
-    save_path=None,
-    save_name=None,
-):
-    # Determine the number of plots from the input designs
-    n_plots = len(designs_standard)
+def align_marker(marker, halign="center", valign="middle"):
+    if isinstance(halign, (str)):
+        halign = {
+            "right": -1.0,
+            "middle": 0.0,
+            "center": 0.0,
+            "left": 1.0,
+        }[halign]
 
-    # Default labels if none are provided
-    if labels is None:
-        labels = [f"Task\,{i+1}" for i in range(n_plots)]
+    if isinstance(valign, (str)):
+        valign = {
+            "top": -1.0,
+            "middle": 0.0,
+            "center": 0.0,
+            "bottom": 1.0,
+        }[valign]
 
-    # Ensure labels are provided for both rows
-    if len(labels) < n_plots:
-        raise ValueError("Number of labels must match the number of plots in each row.")
+    bm = markers.MarkerStyle(marker)
 
-    compliances_standard = (
-        metrics_standard_outer.compliance / test_batch["reference_compliance"]
-    )
-    volumes_standard = metrics_standard_outer.volume
+    m_arr = bm.get_path().transformed(bm.get_transform()).vertices
 
-    compliances_meta = (
-        metrics_meta_outer.compliance / test_batch["reference_compliance"]
-    )
+    m_arr[:, 0] += halign / 2
+    m_arr[:, 1] += valign / 2
 
-    volumes_meta = metrics_meta_outer.volume
-    volumes = jnp.concatenate(
-        [volumes_standard[:n_plots], volumes_meta[:n_plots]], axis=0
-    )
+    return Path(m_arr, bm.get_path().codes)
 
-    compliance_improvement = (
-        100 * (compliances_standard - compliances_meta) / compliances_standard
-    )
 
-    # Concatenate designs
-    designs = jnp.concatenate(
-        [designs_standard[:n_plots], designs_meta[:n_plots]], axis=0
-    )
+def plot_design(rho, problem, title=None, ax=None, save_path=None, save_name=None):
+    forces = problem["forces"]
+    normals = problem["normals"]
 
-    # Concatenate forces and supports
-    forces = jnp.concatenate([test_batch["forces"][:n_plots]] * 2, axis=0)
-    normals = jnp.concatenate([test_batch["normals"][:n_plots]] * 2, axis=0)
+    if ax is None:
+        fig, ax = plt.subplots(1, 1)
 
-    _, Ny, Nx = designs.shape
+    fig = ax.figure  # Get the parent figure for colorbar
+
+    # Get design dimensions
+    Ny, Nx = rho.shape
+
+    # Design and boundary conditions might be defined on a different grid
+    sy = Ny / (forces.shape[1] - 1)
+    sx = Nx / (forces.shape[0] - 1)
+
+    # Coordinate grid
     x = np.arange(Nx + 1)
     y = np.arange(Ny + 1)
 
-    WIDTH = 150 * MM
-    fig, axs = plt.subplots(
-        nrows=3,
-        ncols=n_plots,
-        figsize=(WIDTH, WIDTH),
-        squeeze=False,
-        subplot_kw=dict(box_aspect=1),
-        sharey="row",
+    # Setup colormap
+    cmap = mpl.colormaps["Dark2"]
+    colors = cmap.colors
+
+    # Plot the design
+    im = ax.pcolormesh(
+        x,
+        y,
+        rho,
+        antialiased=True,
+        vmin=0,
+        vmax=1,
+        zorder=0,
+        cmap="Grays",
+        edgecolors="None",
+        rasterized=True,
     )
 
-    # First 2 rows
+    ax.invert_yaxis()
 
-    for i, ax in enumerate(axs.flat[: 2 * n_plots]):
-        cmap = mpl.cm.get_cmap("Dark2")
-        colors = cmap.colors
-        ax.pcolormesh(
-            x,
-            y,
-            designs[i],
-            antialiased=True,
-            vmin=0,
-            vmax=1,
-            zorder=0,
-            cmap="Grays",
-            edgecolors="None",
-            rasterized=True,
-        )
+    plt.colorbar(im, ax=ax, shrink=0.3)
 
-        # Set title
-        if i < n_plots:
-            ax.set_title(
-                r"$\bf{"
-                + labels[i]
-                + r"}$"
-                + "\n"
-                + f"improvement: {compliance_improvement[i]:+.2f}%"
-                + "\n"
-                + f"volume fraction: {volumes[i]:.2f}",
-                fontsize=7,
-                pad=10,
-            )
+    # Add title if provided
+    if title is not None:
+        ax.set_title(title)
 
-        # Add forces using quiver
-        force = forces[i]
-        force_indices = np.argwhere(np.any(force != 0, axis=2))
+    # Add forces using quiver
+    force_indices = np.argwhere(np.any(forces != 0, axis=2))
+    scaled_positions = force_indices * [sy, sx]
 
-        Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
-        Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
+    if len(force_indices) > 0:
+        Fx = forces[force_indices[:, 0], force_indices[:, 1], 0]
+        Fy = forces[force_indices[:, 0], force_indices[:, 1], 1]
 
-        base_Nx, _ = 64, 64
-
-        ax.scatter(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            linewidths=0,
-            color=colors[1],
-            label="Forces",
-            zorder=2,
-            s=10,
-            clip_on=False,
-        )
-
-        # [NOTE] The scaling solution here is bit hacky
         ax.quiver(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            Fx,
-            Fy,
-            angles="xy",
-            scale_units="xy",
-            scale=0.1 * (base_Nx / Nx),
+            scaled_positions[:, 0],
+            scaled_positions[:, 1],
+            Fx / np.abs(forces).max(),
+            Fy / np.abs(forces).max(),
+            # angles="xy",
+            # scale_units="xy",
+            scale=15,
             color=colors[1],
             linewidths=0,
-            width=0.015,
-            zorder=2,
-            clip_on=False,
-        )
-
-        # Add supports as scatter points
-        support = normals[i]
-        x_support_indices = np.argwhere((support[:, :, 0] != 0))
-        y_support_indices = np.argwhere((support[:, :, 1] != 0))
-
-        ax.scatter(
-            x_support_indices[:, 0],
-            x_support_indices[:, 1],
-            marker=6,
-            s=15,
-            linewidths=0,
-            color=colors[0],
-            label="X supports",
-            zorder=2,
-            clip_on=False,
-        )
-
-        ax.scatter(
-            y_support_indices[:, 0],
-            y_support_indices[:, 1],
-            linewidths=0,
-            marker=5,
-            s=15,
-            color=colors[3],
-            label="Y supports",
-            zorder=2,
-            clip_on=False,
-        )
-
-        ax.set_aspect("equal")
-        ax.set_yticks([])
-        ax.set_xticks([])
-
-        ax.set_axisbelow(True)
-
-        for k, spine in ax.spines.items():
-            spine.set_zorder(0)
-
-    axs[0, 0].set_ylabel("vanilla NRTO", weight="bold")
-    axs[1, 0].set_ylabel("Metatopia", weight="bold")
-    axs[2, 0].set_ylabel("Final loss", weight="bold")
-
-    axs[2, 1].set_xlabel("Iteration")
-
-    # Adjust y-label positions
-    for ax in axs[:, 0]:
-        ax.yaxis.set_label_coords(-0.4, 0.5)
-
-    # Third row
-    colors = sns.color_palette()
-    max_iters = np.arange(len(metrics_meta_inner.compliance[0]))
-
-    for i, ax in enumerate(axs.flat[2 * n_plots :]):
-        color = colors[i]
-
-        iters_meta = np.arange(steps_meta[i] + 1)
-        iters_standard = np.arange(steps_standard[i] + 1)
-
-        ax.plot(
-            iters_meta,
-            metrics_meta_inner.compliance[i][: steps_meta[i] + 1]
-            / test_batch["reference_compliance"][i],
-            linewidth=1.25,
-            color=color,
-            zorder=4,
-        )
-
-        # Mark convergence points
-        ax.scatter(
-            steps_meta[i],
-            metrics_meta_inner.compliance[i][steps_meta[i]]
-            / test_batch["reference_compliance"][i],
-            color=color,
-            zorder=5,
-            clip_on=False,
-            s=3,
-        )
-
-        ax.plot(
-            iters_standard,
-            metrics_standard_inner.compliance[i][: steps_standard[i] + 1]
-            / test_batch["reference_compliance"][i],
-            linestyle="--",
-            linewidth=0.75,
-            color=color,
+            width=0.005,
             zorder=3,
-        )
-
-        ax.scatter(
-            steps_standard[i],
-            metrics_standard_inner.compliance[i][steps_standard[i]]
-            / test_batch["reference_compliance"][i],
-            edgecolor=color,
-            color="white",
-            zorder=4,
-            clip_on=False,
-            s=3,
-        )
-
-        # Formatting the axes
-        ax.set_xlim(0, max_iters[-1])
-        ax.set_ylim(0, 1.0)
-
-        ax.set_yticks([0, 0.5, 1.0])
-        ax.set_yticks(np.arange(0, 1.1, 0.1), minor=True)
-        ax.set_yticklabels(["0", "0.5", "1.0"])
-
-        ax.xaxis.set_major_formatter(plt.ScalarFormatter())
-        # ax.yaxis.set_minor_formatter(ticker.NullFormatter())
-
-        ax.tick_params(axis="both", labelsize=5)
-
-        ax.set_axisbelow(True)
-
-        for k, spine in ax.spines.items():
-            spine.set_zorder(0)
-
-        # ax.set_yscale("log")
-
-        # Add an inset in the top right corner
-        # Add inset
-        axins = inset_axes(ax, width="40%", height="40%", loc="upper right")
-        axins.plot(
-            iters_meta,
-            metrics_meta_inner.compliance[i][: steps_meta[i] + 1]
-            / test_batch["reference_compliance"][i],
-            linewidth=1.0,
-            color=color,
-        )
-        axins.plot(
-            iters_standard,
-            metrics_standard_inner.compliance[i][: steps_standard[i] + 1]
-            / test_batch["reference_compliance"][i],
-            linestyle="--",
-            linewidth=1.0,
-            color=color,
-        )
-        axins.set_xlim(0, 10)
-        axins.set_ylim(0, 1.0)
-        axins.set_yticks([0, 0.5, 1.0])
-        axins.set_yticks(np.arange(0, 1.1, 0.1), minor=True)
-        axins.set_yticklabels(["0", "0.5", "1.0"])
-
-        axins.xaxis.set_major_formatter(plt.ScalarFormatter())
-
-        # Set ticks to have smaller font size
-        axins.tick_params(axis="both", labelsize=5)
-
-    # plt.subplots_adjust(
-    #     hspace=0.3, wspace=0.2, top=0.95, bottom=0.05, left=0.05, right=0.95
-    # )
-
-    if save_path and save_name:
-        save_figure(save_path, save_name)
-    else:
-        plt.show()
-
-
-def plot_design_gallery(
-    designs,
-    test_batch,
-    save_path=None,
-    save_name=None,
-):
-    # Define the number of rows and columns
-    nrows, ncols = 4, 4
-    total_plots = nrows * ncols
-
-    # Extend designs to fill the grid if there are fewer than total_plots designs
-    if len(designs) < total_plots:
-        blank_design = np.zeros_like(designs[0])
-        designs = np.concatenate(
-            [
-                designs,
-                np.tile(blank_design, (total_plots - len(designs), 1, 1)),
-            ]
-        )
-
-    # Concatenate forces and supports
-    forces = jnp.concatenate([test_batch["forces"][: len(designs)]], axis=0)
-    normals = jnp.concatenate([test_batch["normals"][: len(designs)]], axis=0)
-
-    _, Ny, Nx = designs.shape
-    x = np.arange(Nx + 1)
-    y = np.arange(Ny + 1)
-
-    fig, axs = plt.subplots(
-        nrows=nrows,
-        ncols=ncols,
-        figsize=(12, 12),
-        squeeze=False,
-        subplot_kw=dict(box_aspect=1),
-    )
-
-    # Plot designs
-    for i, ax in enumerate(axs.flat):
-        cmap = mpl.cm.get_cmap("Dark2")
-        colors = cmap.colors
-        ax.pcolormesh(
-            x,
-            y,
-            designs[i],
-            antialiased=True,
-            vmin=0,
-            vmax=1,
-            zorder=0,
-            cmap="Greys",
-            edgecolors="None",
-            rasterized=True,
-        )
-
-        # Add forces using quiver
-        force = forces[i]
-        force_indices = np.argwhere(np.any(force != 0, axis=2))
-
-        Fx = force[force_indices[:, 0], force_indices[:, 1], 0]
-        Fy = force[force_indices[:, 0], force_indices[:, 1], 1]
-
-        base_Nx, _ = 64, 64
-
-        ax.scatter(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            linewidths=0,
-            color=colors[1],
-            label="Forces",
-            zorder=2,
-            s=5,
             clip_on=False,
         )
 
-        ax.quiver(
-            force_indices[:, 0],
-            force_indices[:, 1],
-            Fx,
-            Fy,
-            angles="xy",
-            scale_units="xy",
-            scale=0.15 * (base_Nx / Nx),
-            color=colors[1],
-            linewidths=0,
-            width=0.010,
-            zorder=2,
-            clip_on=False,
-        )
+    # Add supports as scatter points
+    x_support_indices = np.argwhere(normals[:, :, 0] != 0)
+    scaled_x_supports = x_support_indices * [sy, sx]
+    y_support_indices = np.argwhere(normals[:, :, 1] != 0)
+    scaled_y_supports = y_support_indices * [sy, sx]
 
-        # Add supports as scatter points
-        support = normals[i]
-        x_support_indices = np.argwhere((support[:, :, 0] != 0))
-        y_support_indices = np.argwhere((support[:, :, 1] != 0))
-
+    if len(x_support_indices) > 0:
         ax.scatter(
-            x_support_indices[:, 0],
-            x_support_indices[:, 1],
-            marker=6,
-            s=10,
+            scaled_x_supports[:, 0],
+            scaled_x_supports[:, 1],
+            marker=align_marker(">", "right", "middle"),
+            s=500,
             linewidths=0,
             color=colors[0],
             label="X supports",
             zorder=2,
             clip_on=False,
+            alpha=0.5,
         )
 
+    if len(y_support_indices) > 0:
         ax.scatter(
-            y_support_indices[:, 0],
-            y_support_indices[:, 1],
+            scaled_y_supports[:, 0],
+            scaled_y_supports[:, 1],
+            marker=align_marker("^", "middle", "top"),
+            s=500,
             linewidths=0,
-            marker=5,
-            s=10,
             color=colors[3],
             label="Y supports",
             zorder=2,
             clip_on=False,
+            alpha=0.5,
         )
 
-        ax.set_aspect("equal")
-        ax.set_yticks([])
-        ax.set_xticks([])
+    # Customize plot appearance
+    ax.grid(False)
+    ax.set_aspect("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
 
-        ax.set_axisbelow(True)
+    return ax
 
-        for k, spine in ax.spines.items():
-            spine.set_zorder(0)
-
-    if save_path and save_name:
-        save_figure(save_path, save_name)
-    else:
-        plt.show()
+    # if save_path and save_name:
+    #     save_figure(save_path, save_name)
+    # else:
+    #     plt.show()
 
 
 def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):

@@ -8,10 +8,10 @@ defaults:
 model_path: /home/igork/projects/metatopia/runs/LetsGoBack/22-01_19-06
 
 meta_test:
-  steps: 10
+  steps: 200
   min_steps: 10
-  batch_size: 5
-  sample_size: 5
+  batch_size: 1
+  sample_size: 1
   tol: 1e-5
 
 std_model:

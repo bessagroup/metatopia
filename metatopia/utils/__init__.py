@@ -4,11 +4,10 @@ Miscellaneous utilities for the metatopia package.
 
 from .misc import get_grid_coords, load_tree, serialise_array, serialise_tree
 from .plot_utils import (
-    plot_design_gallery,
+    plot_design,
     plot_meta_losses,
     plot_performance_profiles,
     plot_sinusoids,
-    plot_test_designs,
 )
 from .tree_utils import (
     tree_add_scalar_mul,
@@ -24,8 +23,7 @@ __all__ = [
     "get_grid_coords",
     "plot_compliance_comparison",
     "plot_meta_losses",
-    "plot_test_designs",
-    "plot_design_gallery",
+    "plot_design",
     "plot_performance_profiles",
     "tree_extend",
     "tree_add_scalar_mul",

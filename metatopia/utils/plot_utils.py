@@ -1,12 +1,16 @@
 import os
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Optional, Tuple, List, Dict
 
+import jax
 import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 from matplotlib import markers
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.path import Path
 from pandas import DataFrame
@@ -17,13 +21,18 @@ plt.set_loglevel("ERROR")
 
 MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
 
-FIGWIDTH_2 = 180 * MM
-FIGWIDTH_1 = 80 * MM
-FIGWIDTH_3 = 50 * MM
+SMALL_FIG = 80 * MM
+MEDIUM_FIG = 120 * MM
+BIG_FIG = 180 * MM
 
-SMALL_FIGURE = (FIGWIDTH_1, FIGWIDTH_1)
-LARGE_FIGURE = (FIGWIDTH_2, (10.0 / 16.0) * FIGWIDTH_2)
-TINY_FIGURE = (FIGWIDTH_3, FIGWIDTH_3)
+
+SMALL_SQUARE = (SMALL_FIG, SMALL_FIG)
+MEDIUM_SQUARE = (MEDIUM_FIG, MEDIUM_FIG)
+BIG_SQUARE = (BIG_FIG, BIG_FIG)
+
+SMALL_GOLDEN = (SMALL_FIG, (10.0 / 16.0) * SMALL_FIG)
+MEDIUM_GOLDEN = (MEDIUM_FIG, (10.0 / 16.0) * MEDIUM_FIG)
+BIG_GOLDEN = (BIG_FIG, (10.0 / 16.0) * BIG_FIG)
 
 DPI = 300
 
@@ -52,23 +61,33 @@ palette = sns.color_palette("Dark2")
 sns.set_palette(palette)
 
 
-def save_figure(save_path, save_name):
-    pdf_path = os.path.join(save_path, f"{save_name}.pdf")
-    plt.savefig(pdf_path, dpi=DPI, format="pdf", transparent=True)
+###############################################################################
+def save_figure(fig: Figure, save_path: str, save_name: str, dpi: int = DPI):
+    for ext in ["pdf", "png"]:
+        path = Path(save_path) / f"{save_name}.{ext}"
+        fig.savefig(path, dpi=dpi, format=ext, transparent=(ext == "pdf"))
 
-    png_path = os.path.join(save_path, f"{save_name}.png")
-    plt.savefig(png_path, dpi=DPI)
 
-
+###############################################################################
 def plot_meta_losses(
-    meta_losses,
-    window_size=100,
-    save_path=None,
-    save_name=None,
-    clip_percentile=99,
-):
+    meta_losses: np.ndarray,
+    *,  # Force keyword arguments for clarity
+    window_size: int = 100,
+    clip_percentile: int = 99,
+    figsize: Tuple[float, float] = MEDIUM_SQUARE,
+    title: Optional[str] = None,
+    legend: Optional[bool] = True,
+    save_path: Optional[str] = None,
+    save_name: Optional[str] = None,
+    dpi: int = DPI,
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+    else:
+        fig = ax.figure
+
     colors = sns.color_palette()
-    fig, ax = plt.subplots(figsize=SMALL_FIGURE, layout="constrained")
 
     # Ensure meta_losses is at least a 2D array
     if meta_losses.ndim == 1:
@@ -107,134 +126,118 @@ def plot_meta_losses(
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
 
-    fig.legend(loc="outside lower center", ncol=2, frameon=False)
+    if title:
+        ax.set_title(title)
+
+    if legend:
+        fig.legend(loc="outside lower center", ncol=2, frameon=False)
 
     if save_path and save_name:
         save_figure(save_path, save_name)
-    else:
-        plt.show()
+    return fig, ax
+
+
+###############################################################################
+def calculate_performance_ratios(
+    results_df: DataFrame,
+    solver_names: List[str],
+    metric: str,
+) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+    """
+    Calculate performance ratios for solvers.
+
+    Args:
+        results_df: DataFrame containing solver results
+        solver_names: List of solver names to compare
+        metric: Metric to analyze (e.g., 'steps', 'loss')
+
+    Returns:
+        unique_taus: Sorted unique tau values
+        solver_taus: Performance profile values for each solver
+        solvers: List of solver names found in the data
+    """
+    # Get relevant columns
+    solvers = [
+        col
+        for col in results_df.columns
+        if col.startswith(metric) and any(name in col for name in solver_names)
+    ]
+
+    # Calculate ratios
+    best_metrics = results_df[solvers].min(axis=1)
+    performance_ratios = results_df[solvers].div(best_metrics, axis=0)
+
+    # Calculate profile values
+    unique_taus = np.sort(np.unique(performance_ratios.values))
+    solver_taus = np.zeros((len(solvers), len(unique_taus)))
+
+    for i, tau in enumerate(unique_taus):
+        solver_taus[:, i] = (performance_ratios <= tau).mean(axis=0)
+
+    return unique_taus, solver_taus, solvers
 
 
 ###############################################################################
 def plot_performance_profiles(
     results_df: DataFrame,
-    solver_names: list[str],
-    plotted_metric: Literal["steps", "loss"] = "steps",
-    dataset_name=None,
-    save_path=None,
-    save_name=None,
-):
-    # Plot performance profiles
-    fig, ax = plt.subplots(
-        figsize=LARGE_FIGURE,
-        nrows=1,
-        ncols=1,
-        subplot_kw=dict(box_aspect=1),
-        layout="constrained",
+    solver_names: List[str],
+    metric: str,
+    *,
+    dataset_name: Optional[str] = None,
+    x_limit: float = 2.0,
+    save_path: Optional[str] = None,
+    save_name: Optional[str] = None,
+    figsize: Tuple[float, float] = MEDIUM_SQUARE,
+    ax: Optional[Axes] = None,
+    legend: Optional[bool] = True,
+    title: Optional[str] = None,
+) -> Tuple[Figure, Axes]:
+    if ax is None:
+        fig, ax = plt.subplots(
+            figsize=figsize, subplot_kw=dict(box_aspect=1), layout="constrained"
+        )
+    else:
+        fig = ax.figure
+
+    colors = sns.color_palette()
+
+    unique_taus, solver_taus, solvers = calculate_performance_ratios(
+        results_df, solver_names, metric
     )
-    colors = sns.color_palette().copy()
-
-    # Extract unique solvers and problems
-    solvers = [
-        col
-        for col in results_df.columns
-        if col.startswith(f"{plotted_metric}")
-        and any(name in col for name in solver_names)
-    ]
-
-    best_metrics = results_df[solvers].min(axis=1)
-    performance_ratios = results_df[solvers].div(best_metrics, axis=0)
-
-    # Print performance ratios at tau = 1
-    print(f"Performance metric: {plotted_metric}")
-    print("Performance ratios at tau = 1:")
-    for solver in solvers:
-        ratio_at_1 = (performance_ratios[solver] == 1).mean()
-        print(f"{solver}: {ratio_at_1:.4f}")
-
-    if plotted_metric == "steps":
-        limits = [2.0, 3.0, 5.0]
-
-    if plotted_metric == "loss" or plotted_metric == "bw_loss":
-        limits = [1.05, 1.1, 1.5]
-
-    for limit in limits:
-        print(f"Performance ratios at tau = {limit}:")
-        for solver in solvers:
-            ratio_at_limit = (performance_ratios[solver] <= limit).mean()
-            print(f"{solver}: {ratio_at_limit:.4f}")
-
-    # Calculate unique tau values
-    unique_taus = np.sort(np.unique(performance_ratios.values))
-
-    # Calculate the fraction of problems solved within each tau
-    solver_taus = np.zeros((len(solvers), len(unique_taus)))
-
-    for i, tau in enumerate(unique_taus):
-        fraction_solved = (performance_ratios <= tau).mean(axis=0)
-        solver_taus[:, i] = fraction_solved
-
-    solver_styles = {
-        "mma_learned_init_nc": {"color": colors[4], "zorder": 3},
-        "mma_learned_init": {"color": colors[3], "zorder": 3},
-        "mma": {"color": colors[2], "zorder": 3},
-        "std": {"color": colors[1], "zorder": 2},
-        "meta": {"color": colors[0], "zorder": 4},
-    }
 
     for i, solver in enumerate(solvers):
-        # Find the first matching pattern
-        solver_style = next(
-            style for pattern, style in solver_styles.items() if pattern in solver
-        )
-
-        linewidth = 1.5
-        linestyle = "solid"
-        alpha = 1.0
-
         ax.step(
             unique_taus,
             solver_taus[i, :],
             where="post",
-            color=solver_style["color"],
-            alpha=alpha,
-            linewidth=linewidth,
-            linestyle=linestyle,
-            zorder=solver_style["zorder"],  # Meta should be on top
+            color=colors[i],
+            linewidth=1.5,
+            label=solver,
         )
 
-        dataset_name = dataset_name if dataset_name else "dataset"
+    dataset_name = dataset_name if dataset_name else "dataset"
 
-        if plotted_metric == "steps":
-            limit = 5.0
-            ax.set_xticks(np.arange(1, limit + 1.0, step=1.0), minor=False)
-            ax.set_xticks(np.arange(1, limit + 0.5, step=0.5), minor=True)
-            ax.set_title(f"Number of iterations\n{dataset_name}", fontsize=7)
-        elif plotted_metric == "loss" or plotted_metric == "bw_loss":
-            limit = 1.2
-            ax.set_xticks(np.arange(1, limit + 0.1, step=0.1), minor=False)
-            ax.set_xticks(np.arange(1, limit + 0.05, step=0.05), minor=True)
+    ax.set_xlim(1.0, x_limit)
+    ax.set_ylim(0.0, 1.0)
+    ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
+    ax.set_xticks(np.arange(1, x_limit + 0.1, step=0.1), minor=False)
+    ax.set_xlabel("Tolerance", fontsize=7)
+    ax.set_ylabel("Fraction of test problems", fontsize=7)
 
-        ax.set_xlim(1.0, limit)
+    if legend:
+        fig.legend(loc="outside lower center", ncols=len(solvers), frameon=False)
 
-        if plotted_metric == "loss":
-            ax.set_title(f"Compliance (continuous)\n{dataset_name}", fontsize=7)
-        elif plotted_metric == "bw_loss":
-            ax.set_title(f"Compliance (thresholded)\n{dataset_name}", fontsize=7)
-        ax.tick_params(axis="both", which="minor")
-
-        ax.set_ylim(0.0, 1.0)
-        ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
-        ax.set_xlabel("Tolerance", fontsize=7)
-        ax.set_ylabel("Fraction of meta-test problems", fontsize=7)
+    if title:
+        ax.set_title(title)
 
     if save_path and save_name:
         save_figure(save_path, save_name)
-    else:
-        plt.show()
+
+    return fig, ax
 
 
-def align_marker(marker, halign="center", valign="middle"):
+###############################################################################
+def _align_marker(marker, halign="center", valign="middle"):
     if isinstance(halign, (str)):
         halign = {
             "right": -1.0,
@@ -261,29 +264,31 @@ def align_marker(marker, halign="center", valign="middle"):
     return Path(m_arr, bm.get_path().codes)
 
 
-def plot_design(rho, problem, title=None, ax=None, save_path=None, save_name=None):
-    forces = problem["forces"]
-    normals = problem["normals"]
-
+def plot_design(
+    rho,
+    problem: Dict[str, np.ndarray] = None,
+    *,
+    save_path: Optional[str] = None,
+    save_name: Optional[str] = None,
+    figsize: Tuple[float, float] = BIG_SQUARE,
+    ax: Optional[Axes] = None,
+    legend: Optional[bool] = False,
+    colorbar: Optional[bool] = True,
+    title: Optional[str] = None,
+):
     if ax is None:
-        fig, ax = plt.subplots(1, 1)
+        fig, ax = plt.subplots(1, 1, figsize=figsize)
+    else:
+        fig = ax.figure
 
-    fig = ax.figure  # Get the parent figure for colorbar
+    colors = sns.color_palette()
 
     # Get design dimensions
     Ny, Nx = rho.shape
 
-    # Design and boundary conditions might be defined on a different grid
-    sy = Ny / (forces.shape[1] - 1)
-    sx = Nx / (forces.shape[0] - 1)
-
     # Coordinate grid
     x = np.arange(Nx + 1)
     y = np.arange(Ny + 1)
-
-    # Setup colormap
-    cmap = mpl.colormaps["Dark2"]
-    colors = cmap.colors
 
     # Plot the design
     im = ax.pcolormesh(
@@ -301,68 +306,92 @@ def plot_design(rho, problem, title=None, ax=None, save_path=None, save_name=Non
 
     ax.invert_yaxis()
 
-    plt.colorbar(im, ax=ax, shrink=0.3)
+    # Add margins around the figure
 
-    # Add title if provided
-    if title is not None:
-        ax.set_title(title)
-
-    # Add forces using quiver
-    force_indices = np.argwhere(np.any(forces != 0, axis=2))
-    scaled_positions = force_indices * [sy, sx]
-
-    if len(force_indices) > 0:
-        Fx = forces[force_indices[:, 0], force_indices[:, 1], 0]
-        Fy = forces[force_indices[:, 0], force_indices[:, 1], 1]
-
-        ax.quiver(
-            scaled_positions[:, 0],
-            scaled_positions[:, 1],
-            Fx / np.abs(forces).max(),
-            Fy / np.abs(forces).max(),
-            # angles="xy",
-            # scale_units="xy",
-            scale=15,
-            color=colors[1],
-            linewidths=0,
-            width=0.005,
-            zorder=3,
-            clip_on=False,
+    if problem is not None:
+        rect = plt.Rectangle(
+            (0, 0), Nx, Ny, fill=False, color="black", linewidth=1, zorder=1
         )
+        ax.add_patch(rect)
+        ax.use_sticky_edges = False
+        ax.margins(0.1)
 
-    # Add supports as scatter points
-    x_support_indices = np.argwhere(normals[:, :, 0] != 0)
-    scaled_x_supports = x_support_indices * [sy, sx]
-    y_support_indices = np.argwhere(normals[:, :, 1] != 0)
-    scaled_y_supports = y_support_indices * [sy, sx]
+        # Remove outer spines
+        for spine in ax.spines.values():
+            spine.set_visible(False)
 
-    if len(x_support_indices) > 0:
-        ax.scatter(
-            scaled_x_supports[:, 0],
-            scaled_x_supports[:, 1],
-            marker=align_marker(">", "right", "middle"),
-            s=500,
-            linewidths=0,
-            color=colors[0],
-            label="X supports",
-            zorder=2,
-            clip_on=False,
-            alpha=0.5,
-        )
+    if colorbar:
+        plt.colorbar(im, ax=ax, shrink=0.3)
 
-    if len(y_support_indices) > 0:
-        ax.scatter(
-            scaled_y_supports[:, 0],
-            scaled_y_supports[:, 1],
-            marker=align_marker("^", "middle", "top"),
-            s=500,
-            linewidths=0,
-            color=colors[3],
-            label="Y supports",
-            zorder=2,
-            clip_on=False,
-            alpha=0.5,
-        )
+    if problem is None:
+        # Legend is not needed when plotting the design only
+        legend = False
+
+    if problem is not None:
+        forces = problem["forces"]
+        normals = problem["normals"]
+
+        # Design and boundary conditions might be defined on a different grid
+        sy = Ny / (forces.shape[1] - 1)
+        sx = Nx / (forces.shape[0] - 1)
+
+        # Add forces using quiver
+        force_indices = np.argwhere(np.any(forces != 0, axis=2))
+        scaled_positions = force_indices * [sy, sx]
+
+        if len(force_indices) > 0:
+            Fx = forces[force_indices[:, 0], force_indices[:, 1], 0]
+            Fy = forces[force_indices[:, 0], force_indices[:, 1], 1]
+
+            F = jnp.sqrt(Fx**2 + Fy**2)
+
+            ax.quiver(
+                scaled_positions[:, 0],
+                scaled_positions[:, 1],
+                Fx / F.max(),
+                Fy / F.max(),
+                units="xy",
+                scale=10 / Nx,  # inverse of fraction of the design grid
+                width=0.75,
+                color=colors[1],
+                linewidths=0,
+                zorder=3,
+                joinstyle="round",
+            )
+
+        # Add supports as scatter points
+        x_support_indices = np.argwhere(normals[:, :, 0] != 0)
+        scaled_x_supports = x_support_indices * [sy, sx]
+        y_support_indices = np.argwhere(normals[:, :, 1] != 0)
+        scaled_y_supports = y_support_indices * [sy, sx]
+
+        if len(x_support_indices) > 0:
+            ax.scatter(
+                scaled_x_supports[:, 0],
+                scaled_x_supports[:, 1],
+                marker=_align_marker(">", "right", "middle"),
+                s=500,
+                linewidths=0,
+                color=colors[0],
+                label="X supports",
+                zorder=2,
+                clip_on=False,
+                alpha=0.9,
+            )
+
+        if len(y_support_indices) > 0:
+            ax.scatter(
+                scaled_y_supports[:, 0],
+                scaled_y_supports[:, 1],
+                marker=_align_marker("^", "middle", "top"),
+                s=500,
+                linewidths=0,
+                color=colors[3],
+                label="Y supports",
+                zorder=2,
+                clip_on=False,
+                alpha=0.9,
+            )
 
     # Customize plot appearance
     ax.grid(False)
@@ -370,12 +399,15 @@ def plot_design(rho, problem, title=None, ax=None, save_path=None, save_name=Non
     ax.set_xticks([])
     ax.set_yticks([])
 
-    return ax
+    ax.autoscale()
 
-    # if save_path and save_name:
-    #     save_figure(save_path, save_name)
-    # else:
-    #     plt.show()
+    if legend:
+        fig.legend(loc="outside lower center", ncols=3, frameon=False)
+
+    if title:
+        ax.set_title(title)
+
+    return fig, ax
 
 
 def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):

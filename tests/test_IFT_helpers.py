@@ -27,7 +27,7 @@ import equinox as eqx
 from conftest import get_meta_learner_comps
 
 # disable jit fof debugging
-jax.config.update("jax_disable_jit", True)
+# jax.config.update("jax_disable_jit", True)
 jax.config.update("jax_enable_x64", True)
 
 

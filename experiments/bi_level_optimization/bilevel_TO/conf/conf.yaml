@@ -1,23 +1,27 @@
 # Main configuration file for the meta_to experiment
 top_opt: 
-  Nx: 128 # Number of elements in x direction
-  Ny: 64 # Number of elements in y direction
-
+  Nx: 64 # Number of elements in x direction
+  Ny: 32 # Number of elements in y direction
   Lx: 2
   Ly: 1
-
   young: 1.0
   poisson: 0.3
   young_min: 1e-9
   penalty: 3.0
   r_min: 2
+  with_jvp: True
+
+autodiff_args:
+  use_IFT: False
+  vec_invHess_fn: "identity"
+  kwargs: {}
 
 base_model:
   _target_: metatopia.models.ContextMLP
   in_features: 2
   out_features: 1
-  hidden_features: 256
-  hidden_layers: 2
+  hidden_features: 10
+  hidden_layers: 1
   concatenate_context: False
   embedding_dim: 0
   # outermost_linear: True
@@ -27,9 +31,12 @@ base_model:
     seed: 429
 
 hyper_params:
-  # inner_lr: 1e-2
-  simp_penalty: 1.0
-  projection_beta: 1.0
+  inner_lr: 1e-3
+  simp_penalty: 3.0
+  init_scale: 1.0
+
+  # init_simp_increment: 0.01
+  # projection_beta: 1.0
 
 problem:
   _target_: metatopia.dataset.mbb_beam
@@ -38,26 +45,21 @@ problem:
   target_vf: 0.3
 
 meta_learner:
-  _target_: metatopia.learners.bilevel.BLOTO
+  _target_: metatopia.learners.bilevel.BLOTO_TEST
   _partial_: True
   meta_opt:
     _target_: optax.adam
     learning_rate: 1e-4
 
-  task_opt:
-    _target_: optax.adam
-    learning_rate: 1e-2
-
-  autodiff_mode: UG-Basic
-  autodiff_kwargs:
-    first_order: False
-    use_grad_checkpointing: true
+task_opt: "adam"
+  # _target_: optax.adam
+  # learning_rate: 1e-2
 
 filters: bilevel_igor
 
 meta_train:
   meta_steps: 30
-  task_steps: 10
+  task_steps: 1
   log_every_n: 1
 
 meta_test:

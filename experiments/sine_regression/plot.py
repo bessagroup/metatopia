@@ -20,7 +20,6 @@ DPI = 300
 
 
 def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
-
     fig, axs = plt.subplots(
         ncols=n_plots,
         subplot_kw=dict(box_aspect=1),
@@ -82,9 +81,7 @@ def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
             Line2D([0], [0], c="gray", lw=2),
             Line2D([0], [0], c="gray", ls="--", lw=2),
             Line2D([0], [0], c="k", ls="--", lw=1),
-            Line2D(
-                [0], [0], marker="o", markersize=5, c="k", linestyle="None"
-            ),
+            Line2D([0], [0], marker="o", markersize=5, c="k", linestyle="None"),
         ],
     )
 

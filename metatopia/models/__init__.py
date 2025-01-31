@@ -1,25 +1,31 @@
+"""
+Neural topology optimization models.
+"""
+
 from .context_mlp import ContextMLP
-from .hypernet import get_hypernet_model, HyperMLP
-from .parameterisation import get_design_parameterisation
+from .fourier_mlp import FourierFeatures, FourierMLP
 from .siren import (
-    get_siren_model,
-    get_siren_residual_model,
+    FiLM,
+    LatentModulatedSiren,
+    ModulatedSineLayer,
+    ModulatedSiren,
+    ResidualSiren,
+    SineLayer,
     Siren,
-    SirenResidual,
+    siren_weight_init,
 )
-from .utils import get_model_by_name
-from .wire import get_wire_model
 
 
 __all__ = [
-    "get_siren_model",
-    "get_siren_residual_model",
-    "get_hypernet_model",
-    "get_design_parameterisation",
     "ContextMLP",
-    "get_wire_model",
+    "FiLM",
     "Siren",
-    "SirenResidual",
-    "HyperMLP",
-    "get_model_by_name",
+    "ResidualSiren",
+    "ModulatedSiren",
+    "LatentModulatedSiren",
+    "ModulatedSineLayer",
+    "SineLayer",
+    "FourierFeatures",
+    "FourierMLP",
+    "siren_weight_init",
 ]

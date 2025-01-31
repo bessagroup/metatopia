@@ -80,7 +80,8 @@ def plot_meta_losses(
 
     for meta_loss, color in zip(meta_losses, colors):
         upper_bound = np.percentile(meta_loss, clip_percentile)
-        meta_loss = np.clip(meta_loss, None, upper_bound)  # Filter out outliers
+        # Filter out outliers
+        meta_loss = np.clip(meta_loss, None, upper_bound)
         ax.plot(
             meta_loss,
             label="Meta-loss",
@@ -92,7 +93,8 @@ def plot_meta_losses(
         if n_iters >= 2 * window_size:
             # Calculate moving average
             ma_values = _moving_avg(meta_loss, window_size)
-            ma_values = np.concatenate(([np.nan] * (window_size - 1), ma_values))
+            ma_values = np.concatenate(
+                ([np.nan] * (window_size - 1), ma_values))
 
             ax.plot(
                 ma_values,
@@ -219,9 +221,11 @@ def plot_performance_profiles(
         ax.set_xlim(1.0, limit)
 
         if plotted_metric == "loss":
-            ax.set_title(f"Compliance (continuous)\n{dataset_name}", fontsize=7)
+            ax.set_title(
+                f"Compliance (continuous)\n{dataset_name}", fontsize=7)
         elif plotted_metric == "bw_loss":
-            ax.set_title(f"Compliance (thresholded)\n{dataset_name}", fontsize=7)
+            ax.set_title(
+                f"Compliance (thresholded)\n{dataset_name}", fontsize=7)
         ax.tick_params(axis="both", which="minor")
 
         ax.set_ylim(0.0, 1.0)
@@ -258,7 +262,8 @@ def plot_test_designs(
 
     # Ensure labels are provided for both rows
     if len(labels) < n_plots:
-        raise ValueError("Number of labels must match the number of plots in each row.")
+        raise ValueError(
+            "Number of labels must match the number of plots in each row.")
 
     compliances_standard = (
         metrics_standard_outer.compliance / test_batch["reference_compliance"]
@@ -421,7 +426,7 @@ def plot_test_designs(
     colors = sns.color_palette()
     max_iters = np.arange(len(metrics_meta_inner.compliance[0]))
 
-    for i, ax in enumerate(axs.flat[2 * n_plots :]):
+    for i, ax in enumerate(axs.flat[2 * n_plots:]):
         color = colors[i]
 
         iters_meta = np.arange(steps_meta[i] + 1)
@@ -674,7 +679,7 @@ def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
     # be no split between train and test
     data, labels = batch["x"], batch["y"]
 
-    sines = lambda x, amp, phase: amp * np.sin(x + phase)
+    def sines(x, amp, phase): return amp * np.sin(x + phase)
 
     for (id, ax), color in zip(enumerate(axs), colors):
         ax.plot(X, Ys[id], label=f"{algo_name}", linewidth=2, color=color)
@@ -721,7 +726,8 @@ def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
             Line2D([0], [0], c="gray", lw=2),
             Line2D([0], [0], c="gray", ls="--", lw=2),
             Line2D([0], [0], c="k", ls="--", lw=1),
-            Line2D([0], [0], marker="o", markersize=5, c="k", linestyle="None"),
+            Line2D([0], [0], marker="o", markersize=5,
+                   c="k", linestyle="None"),
         ],
     )
 

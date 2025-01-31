@@ -144,9 +144,10 @@ def tree_stack(trees):
     """
     return jt.map(lambda *v: jnp.stack(v), *trees)
 
+
 def zeros_like(tree):
     """Create a tree of zeros with the same structure as the input tree.
-    
+
     If the leaves are arrays, zero matrix with the same shape is produced.
     """
     return jt.map(jnp.zeros_like, tree)

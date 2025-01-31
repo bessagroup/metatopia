@@ -76,7 +76,7 @@ def init_siren_weights(
     Linear layer, preserving the layer's structure and only updating its weights.
     """
 
-    get_weights = lambda x: x.weight
+    def get_weights(x): return x.weight
     weights = get_weights(linear)
     new_weight = siren_weight_init(weights, omega_0, is_first, key=key)
 
@@ -327,7 +327,8 @@ class Siren(eqx.Module):
             )
 
         if outermost_linear:
-            final_layer = eqx.nn.Linear(hidden_features, out_features, key=keys[-1])
+            final_layer = eqx.nn.Linear(
+                hidden_features, out_features, key=keys[-1])
             # [NOTE] LInear layers require explicit initialization
             final_layer = init_siren_weights(
                 final_layer, omega_0=omega_0, is_first=False, key=keys[-1]
@@ -555,9 +556,11 @@ class ModulatedSiren(eqx.Module):
 
         # Final layer
         if outermost_linear:
-            final_layer = eqx.nn.Linear(hidden_features, out_features, key=keys[-1])
+            final_layer = eqx.nn.Linear(
+                hidden_features, out_features, key=keys[-1])
 
-            final_layer = init_siren_weights(final_layer, omega_0, False, key=keys[-1])
+            final_layer = init_siren_weights(
+                final_layer, omega_0, False, key=keys[-1])
         else:
             final_layer = ModulatedSineLayer(
                 hidden_features,

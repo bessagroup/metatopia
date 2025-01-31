@@ -12,7 +12,6 @@ from matplotlib import markers
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
-from matplotlib.path import Path
 from pandas import DataFrame
 
 
@@ -121,7 +120,7 @@ def plot_meta_losses(
                 color=color,
             )
 
-    ax.set_xlim(0, len(meta_loss))
+    ax.set_xlim(0, len(meta_loss) - 1)
     ax.set_ylim(0.0, 1.1 * meta_loss[0])
     ax.set_xlabel("Outer loop iteration")
     ax.set_ylabel("Meta-loss")
@@ -133,7 +132,7 @@ def plot_meta_losses(
         fig.legend(loc="outside lower center", ncol=2, frameon=False)
 
     if save_path and save_name:
-        save_figure(save_path, save_name)
+        save_figure(fig, save_path, save_name)
     return fig, ax
 
 
@@ -141,7 +140,7 @@ def plot_meta_losses(
 def calculate_performance_ratios(
     results_df: DataFrame,
     solver_names: List[str],
-    metric: str,
+    metric: Literal["steps", "loss", "bw_loss"],
 ) -> Tuple[np.ndarray, np.ndarray, List[str]]:
     """
     Calculate performance ratios for solvers.
@@ -172,7 +171,8 @@ def calculate_performance_ratios(
     solver_taus = np.zeros((len(solvers), len(unique_taus)))
 
     for i, tau in enumerate(unique_taus):
-        solver_taus[:, i] = (performance_ratios <= tau).mean(axis=0)
+        fraction_solved = (performance_ratios <= tau).mean(axis=0)
+        solver_taus[:, i] = fraction_solved
 
     return unique_taus, solver_taus, solvers
 
@@ -181,7 +181,7 @@ def calculate_performance_ratios(
 def plot_performance_profiles(
     results_df: DataFrame,
     solver_names: List[str],
-    metric: str,
+    metric: Literal["steps", "loss", "bw_loss"],
     *,
     dataset_name: Optional[str] = None,
     x_limit: float = 2.0,
@@ -217,10 +217,10 @@ def plot_performance_profiles(
 
     dataset_name = dataset_name if dataset_name else "dataset"
 
-    ax.set_xlim(1.0, x_limit)
-    ax.set_ylim(0.0, 1.0)
     ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
     ax.set_xticks(np.arange(1, x_limit + 0.1, step=0.1), minor=False)
+    ax.set_xlim(1.0, x_limit)
+    ax.set_ylim(0.0, 1.01)
     ax.set_xlabel("Tolerance", fontsize=7)
     ax.set_ylabel("Fraction of test problems", fontsize=7)
 
@@ -261,7 +261,7 @@ def _align_marker(marker, halign="center", valign="middle"):
     m_arr[:, 0] += halign / 2
     m_arr[:, 1] += valign / 2
 
-    return Path(m_arr, bm.get_path().codes)
+    return mpl.path.Path(m_arr, bm.get_path().codes)
 
 
 def plot_design(
@@ -410,11 +410,72 @@ def plot_design(
     return fig, ax
 
 
+def plot_losses(
+    losses,
+    name: str,
+    *,
+    max_steps: int,
+    save_path: Optional[str] = None,
+    save_name: Optional[str] = None,
+    figsize: Tuple[float, float] = BIG_SQUARE,
+    ax: Optional[Axes] = None,
+    legend: Optional[bool] = False,
+    color: Optional[str] = "b",
+    linestyle: Optional[str] = "-",
+    title: Optional[str] = None,
+    y_limit: Optional[float] = None,
+):
+    if ax is None:
+        fig, ax = plt.subplots(1, 1, figsize=figsize)
+    else:
+        fig = ax.figure
+
+    # When the losses stagnate, i.e. it means convergence
+    ax.plot(
+        losses,
+        color=color,
+        linestyle=linestyle,
+        linewidth=2.0,
+        label=name,
+    )
+
+    ax.scatter(
+        len(losses),
+        losses[-1],
+        facecolor="none",
+        edgecolor=color,
+        clip_on=False,
+    )
+
+    ax.set_box_aspect(1)
+
+    ax.set_xlabel("Iteration")
+    ax.set_ylabel("Loss")
+    ax.set_xlim(0, max_steps)
+
+    # Plot a point at the last iteration
+
+    if title:
+        ax.set_title(title)
+
+    if legend:
+        ax.legend(ncols=1, frameon=False)
+
+    if save_path and save_name:
+        save_figure(fig, save_path, save_name)
+
+    if y_limit:
+        ax.set_ylim(0, y_limit)
+
+    return fig, ax
+
+
+# TODO: Make this the same format as the rest of the plotting functions
 def plot_sinusoids(X, Ys, Ys0, batch, n_plots, algo_name, n_steps):
     fig, axs = plt.subplots(
         ncols=n_plots,
         subplot_kw=dict(box_aspect=1),
-        figsize=LARGE_FIGURE,
+        figsize=MEDIUM_SQUARE,
         layout="constrained",
     )
     colors = sns.color_palette()

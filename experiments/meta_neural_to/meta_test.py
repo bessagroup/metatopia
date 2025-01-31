@@ -74,7 +74,7 @@ def save_batch_data(save_dir, adaptation_results, first_batch=False):
         # Save inner losses
         np.save(
             losses_dir / f"{id}.npy",
-            adaptation_results.inner_losses[i][: adaptation_results.steps[i]],
+            adaptation_results.inner_losses[i][: adaptation_results.steps[i] + 1],
         )
 
 

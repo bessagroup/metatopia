@@ -105,37 +105,6 @@ class BLOTuneInnerLR(AbstractBilevelOpt):
         return task_opt_state, dynamic_params
 
 
-class test_BLO_IFT(AbstractBilevelOpt):
-    """For testing purposes only.
-
-    Assumes a particular structure of the model.
-    See tests/test_IFT_grads.py for more details.
-    """
-    base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
-    name: str = "testIFT"
-
-    def setup_inner_opt_params(self, meta_params, meta_static):
-        """Transfer knowledge from outer to inner loop
-        """
-        model = eqx.combine(meta_params, meta_static)  # Current model
-        # Insert hyper-param value into inner model
-        model = eqx.tree_at(lambda x: x.inner_model.a, model,
-                            jnp.array([meta_params.hyper_model['a']]))
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        # Initialize task_opt_state
-        task_opt_state = self.task_opt.init(task_params)
-        return task_params, task_static, task_opt_state, {}
-
-    def inner_opt_callback(self, task_opt_state, dynamic_params):
-        return task_opt_state, dynamic_params
-
-
 class BLOTO_TEST(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate.
     """

@@ -9,13 +9,14 @@ Outer Loss: L_outer = L(w*, a) + a^2
 Calculate the required partial gradients:
 1. dL_outer / da = 2a [direct gradient]
 2. dL_outer / dW* = 2ax(y - y_true)
-3. d2_L / dw^2 = 2a^2 * x^2 [Hessian]
+3. d2_L / dw^2 = 2a^2 * x^2 [Hesssian]
 4. dL / da = 2wx(y - y_true)
 5. d2_L / dwda =  4aw.x^2 - 2xy_true
 
 
 # TODO:
-1. No need for container model. Just use the inner model + a field called hyper_model.
+1. No need for container model.
+     Just use the inner model + a field called hyper_model.
 
 """
 import pytest
@@ -24,9 +25,11 @@ from hydra import compose, initialize
 import jax
 import jax.numpy as jnp
 import equinox as eqx
-from conftest import get_meta_learner_comps
-
-# disable jit fof debugging
+from _linear_prob_conf import get_meta_learner_comps
+from metatopia.learners.ad_utils import (_get_direct_outer_grads,
+                                         _eval_vec_inv_hess_prod,
+                                         _eval_vec_mixed_partial_prod,
+                                         _eval_full_hessian)
 # jax.config.update("jax_disable_jit", True)
 jax.config.update("jax_enable_x64", True)
 
@@ -40,14 +43,14 @@ def mse_loss_fn(params, static, sample):
     return jnp.mean((sample["y"] - pred) ** 2)
 
 
-def task_loss_fn(params, static, sample, dynamic_params=None):
+def inner_loss_fn(params, static, sample, dynamic_params=None):
     model = eqx.combine(params, static)
     loss = mse_loss_fn(params, static, sample)
     return loss, model.hyper_model['a']
 
 
-def meta_loss_fn(params, static, sample, dynamic_params=None,
-                 meta_params=None):
+def outer_loss_fn(params, static, sample, dynamic_params=None,
+                  meta_params=None):
     mse_loss_at_inner_opt = mse_loss_fn(params, static, sample)
     loss = mse_loss_at_inner_opt + meta_params.hyper_model['a']**2
     return loss, None
@@ -71,13 +74,13 @@ def test_ift_grad():
         cfg = compose(config_name="ift_test_conf")
 
     # data from the configuration
-    task_steps = cfg.meta_train.task_steps
+    task_steps = cfg.meta_train.inner_steps
 
     # Get the meta learner
     meta_learner_partial, train_batch, _ = get_meta_learner_comps(cfg)
     meta_learner = meta_learner_partial(
-        task_loss_fn=task_loss_fn,
-        meta_loss_fn=meta_loss_fn)
+        inner_loss_fn=inner_loss_fn,
+        outer_loss_fn=outer_loss_fn)
 
     # # Get the required AD settings
     # vec_invHess_fn = AUTODIFF_IFT_INV_HESS_FNS[vec_invHess_fn_key]
@@ -85,11 +88,11 @@ def test_ift_grad():
     # TESTS
     # Adapt the task parameters
     meta_params, meta_static = eqx.partition(
-        meta_learner.base_model, meta_learner.meta_filter
+        meta_learner.base_model, meta_learner.outer_filter
     )
     # a. Get the adapted task parameters
     (task_params, task_static, task_opt_state,
-        dynamic_params) = meta_learner.configure_task_with_meta_params(
+        dynamic_params) = meta_learner.setup_inner_opt_params(
         meta_params, meta_static)
     (adapted_task_params, task_losses,
         task_metrics, dynamic_params) = meta_learner.adapt(
@@ -97,7 +100,7 @@ def test_ift_grad():
         dynamic_params)
     # Update base model with adapted task_params
     model = eqx.combine(adapted_task_params, task_static)
-    meta_params, meta_static = eqx.partition(model, meta_learner.meta_filter)
+    meta_params, meta_static = eqx.partition(model, meta_learner.outer_filter)
 
     # 0. Get the analytical values
     x = train_batch["x"].ravel()
@@ -110,9 +113,9 @@ def test_ift_grad():
 
     # 1. Check the direct gradients & meta loss
     (meta_loss, meta_metrics,
-     grad_meta, grad_param) = meta_learner._get_direct_meta_grads(
+     grad_meta, grad_param) = _get_direct_outer_grads(
         meta_params, adapted_task_params, task_static, train_batch,
-        dynamic_params)
+        dynamic_params, meta_learner.outer_loss_fn)
     assert jnp.allclose(
         meta_loss, L_outer), "Meta loss mismatch"
     assert jnp.allclose(
@@ -120,17 +123,18 @@ def test_ift_grad():
     assert jnp.allclose(
         grad_param.inner_model.w, grad_param_calc), "Direct gradient wr.t task mismatch"
     # 2. Check the Hessian
-    full_hessian = meta_learner._eval_full_hessian(
-        adapted_task_params, task_static, train_batch, dynamic_params)
+    full_hessian = _eval_full_hessian(
+        adapted_task_params, task_static, train_batch, dynamic_params, meta_learner.inner_loss_fn)
 
     assert jnp.allclose(
         jax.flatten_util.ravel_pytree(full_hessian)[0].ravel(), inner_hessian_calc), "Hessian mismatch"
 
     # 3. Check the mixed partials
     vec = jax.tree.map(jnp.ones_like, adapted_task_params)
-    mixed_partials = meta_learner._eval_vec_mixed_partial_prod(
+    mixed_partials = _eval_vec_mixed_partial_prod(
         vec, adapted_task_params, task_static,
-        train_batch, dynamic_params)
+        train_batch, dynamic_params, meta_learner.inner_loss_fn,
+        meta_learner.setup_inner_opt_params, meta_learner.outer_filter)
     assert jnp.allclose(
         mixed_partials.hyper_model['a'], mixed_partials_calc), "Mixed partials mismatch"
 
@@ -138,4 +142,4 @@ def test_ift_grad():
 
 
 if __name__ == "__main__":
-    test_ift_grad("identity", True, {"lr": 0.1, "steps": 5})
+    test_ift_grad()

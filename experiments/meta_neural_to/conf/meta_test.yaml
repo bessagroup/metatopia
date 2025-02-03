@@ -1,17 +1,17 @@
 # @package _global_
 defaults:
 - top_opt: default
-- dataset: default
+- dataset: test_id
 - _self_
 
 
 model_path: /home/igork/projects/metatopia/runs/LetsGoBack/31-01_12-04
 
 meta_test:
-  steps: 100
+  steps: 10
   min_steps: 10
-  batch_size: 1
-  sample_size: 2
+  batch_size: 5
+  sample_size: 10
   tol: 1e-5
 
 std_model:

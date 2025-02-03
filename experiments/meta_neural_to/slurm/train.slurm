@@ -25,5 +25,5 @@ conda activate jax
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch
 
-cd $SCRATCHDIR/metatopia/experiments/meta_topology_optimization
+cd $SCRATCHDIR/metatopia/experiments/meta_neural_to
 python meta_train.py

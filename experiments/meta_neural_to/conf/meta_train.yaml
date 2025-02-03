@@ -4,7 +4,7 @@ defaults:
 - hydra: default
 - top_opt: default
 - base_model: siren_conditioned
-- dataset: default
+- dataset: train
 - _self_
 
 model_key: 

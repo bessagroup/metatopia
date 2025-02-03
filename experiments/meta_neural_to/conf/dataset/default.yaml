@@ -1,8 +1,0 @@
-name: default
-meta_train:
-  name: train
-  seed: 1
-
-meta_test:
-  name: test
-  seed: 2

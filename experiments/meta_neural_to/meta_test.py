@@ -163,8 +163,8 @@ def main(cfg_test: DictConfig) -> None:
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
     data_path = root_path / "data" / "to"
-    test_path = data_path / cfg_test.dataset.meta_test.name
-    dataset_cfg = OmegaConf.load(data_path / f"{cfg_test.dataset.meta_test.name}.yaml")
+    test_path = data_path / cfg_test.dataset.name
+    dataset_cfg = OmegaConf.load(data_path / f"{cfg_test.dataset.name}.yaml")
 
     # Topology optimization setup
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
@@ -212,7 +212,7 @@ def main(cfg_test: DictConfig) -> None:
 
     meta_test_iterator_fn = get_iterator_fn(
         path=current_file.parent / test_path,
-        seed=cfg_test.dataset.meta_test.seed,
+        seed=cfg_test.dataset.seed,
     )
 
     mtp.logger.info(
@@ -229,7 +229,7 @@ def main(cfg_test: DictConfig) -> None:
         loss_fn,
         thresholded_loss_fn,
         save_path=cfg_test.model_path,
-        dataset_name=cfg_test.dataset.meta_test.name,
+        dataset_name=cfg_test.dataset.name,
         model_name="meta",
         **cfg_test.meta_test,
     )
@@ -266,7 +266,7 @@ def main(cfg_test: DictConfig) -> None:
                 loss_fn,
                 thresholded_loss_fn,
                 save_path=cfg_test.std_model.path,
-                dataset_name=cfg_test.dataset.meta_test.name,
+                dataset_name=cfg_test.dataset.name,
                 model_name=f"std_{i}",
                 **cfg_test.meta_test,
             )

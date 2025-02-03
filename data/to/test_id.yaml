@@ -1,6 +1,6 @@
-name: upscaled
-Nx: 256
-Ny: 256
+name: test_id
+Nx: 64
+Ny: 64
 Lx: 64
 Ly: 64
 young: 1.0

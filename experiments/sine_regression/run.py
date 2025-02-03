@@ -117,13 +117,18 @@ def run_meta_testing(
     params_std, static_std = eqx.partition(
         base_model, meta_learner.inner_filter
     )
+    # Initialize the inner optimizer states
+    in_opt_state_mtl = meta_learner.inner_opt.init(params_mtl)
+    in_opt_state_base = meta_learner.inner_opt.init(params_std)
 
-    adapted_params_mtl, mtl_losses, _ = meta_learner.adapt(
-        params_mtl, static_mtl, meta_test_batch, inner_steps
+    adapted_params_mtl, mtl_losses, *_ = meta_learner.adapt(
+        params_mtl, static_mtl, meta_test_batch, inner_steps,
+        in_opt_state_mtl, None
     )
 
-    adapted_params_std, std_losses, _ = meta_learner.adapt(
-        params_std, static_std, meta_test_batch, inner_steps
+    adapted_params_std, std_losses, *_ = meta_learner.adapt(
+        params_std, static_std, meta_test_batch, inner_steps,
+        in_opt_state_base, None
     )
 
     @partial(jax.vmap, in_axes=(0, None, None))

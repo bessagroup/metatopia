@@ -85,8 +85,8 @@ def main(cfg):
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
     data_path = root_path / "data" / "to"
-    test_path = data_path / cfg.dataset.meta_test.name
-    dataset_cfg = OmegaConf.load(data_path / f"{cfg.dataset.meta_test.name}.yaml")
+    test_path = data_path / cfg.dataset.name
+    dataset_cfg = OmegaConf.load(data_path / f"{cfg.dataset.name}.yaml")
 
     # Setup the solver
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
@@ -94,7 +94,7 @@ def main(cfg):
         domain_shape, filter_radius=cfg.top_opt.filter_radius
     )
 
-    dataset_name = cfg.dataset.meta_test.name
+    dataset_name = cfg.dataset.name
     model_name = "mma"
 
     steps = cfg.meta_test.steps
@@ -137,7 +137,7 @@ def main(cfg):
 
     test_iterator_fn = get_iterator_fn(
         path=current_file.parent / test_path,
-        seed=cfg.dataset.meta_test.seed,
+        seed=cfg.dataset.seed,
     )
 
     iterator = test_iterator_fn(batch_size=1)

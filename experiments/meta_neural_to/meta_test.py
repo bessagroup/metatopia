@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 from common import (
     adapt_until_convergence,
-    AdaptationSummary,
     get_design_parameterisation,
     get_loss_fn,
     load_learned_model,
@@ -25,7 +24,7 @@ from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
 from metatopia.solver import setup_solver_cvxopt
-from metatopia.utils import get_grid_coords, tree_extend
+from metatopia.utils import get_grid_coords
 
 # import optax
 # from jaxtyping import PyTree
@@ -68,8 +67,8 @@ def save_batch_data(save_dir, adaptation_results, first_batch=False):
     for i, (design, id) in enumerate(
         zip(adaptation_results.outer_metrics["design"], adaptation_results.id)
     ):
-        # Save design
-        np.save(designs_dir / f"{id}.npy", design)
+        # Save design in float16 for space efficiency
+        np.save(designs_dir / f"{id}.npy", design.astype(np.float16))
 
         # Save inner losses
         np.save(
@@ -107,7 +106,6 @@ def run_meta_testing(
     sample_size = sample_size or len(meta_test_iterator) * batch_size
     params, static = eqx.partition(model, inner_filter)
 
-    aggregated_results = None
     samples_processed = 0
     total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
     current_batch = 0

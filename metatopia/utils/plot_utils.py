@@ -218,7 +218,7 @@ def plot_performance_profiles(
     dataset_name = dataset_name if dataset_name else "dataset"
 
     ax.set_yticks(np.arange(0, 1 + 0.1, step=0.1), minor=False)
-    ax.set_xticks(np.arange(1, x_limit + 0.1, step=0.1), minor=False)
+    # ax.set_xticks(np.arange(1, x_limit + 0.1, step=0.1), minor=False)
     ax.set_xlim(1.0, x_limit)
     ax.set_ylim(0.0, 1.01)
     ax.set_xlabel("Tolerance", fontsize=7)
@@ -301,7 +301,7 @@ def plot_design(
         zorder=0,
         cmap="Grays",
         edgecolors="None",
-        rasterized=True,
+        rasterized=False,
     )
 
     ax.invert_yaxis()

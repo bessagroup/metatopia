@@ -13,67 +13,67 @@ AxisSpec = Union[bool, Callable[[Any], bool]]
 
 class AbstractBilevelOpt(AbstractMetaLearner):
     base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: PyTree[AxisSpec]
+    outer_filter: PyTree[AxisSpec]
     name: str = "BLO"
 
     def __init__(
         self,
         base_model: eqx.Module,
-        task_opt: optax.GradientTransformation,
-        meta_opt: optax.GradientTransformation,
-        task_loss_fn: Callable,
-        meta_loss_fn: Callable,
-        task_filter: PyTree[AxisSpec] = eqx.is_array,
-        meta_filter: PyTree[AxisSpec] = eqx.is_array,
+        inner_opt: optax.GradientTransformation,
+        outer_opt: optax.GradientTransformation,
+        inner_loss_fn: Callable,
+        outer_loss_fn: Callable,
+        inner_filter: PyTree[AxisSpec] = eqx.is_array,
+        outer_filter: PyTree[AxisSpec] = eqx.is_array,
     ):
         self.base_model = base_model
-        self.task_opt = eqxi.closure_to_pytree(task_opt)
-        self.meta_opt = eqxi.closure_to_pytree(meta_opt)
-        self.task_loss_fn = task_loss_fn
-        self.meta_loss_fn = meta_loss_fn
-        self.task_filter = task_filter
-        self.meta_filter = meta_filter
+        self.inner_opt = eqxi.closure_to_pytree(inner_opt)
+        self.outer_opt = eqxi.closure_to_pytree(outer_opt)
+        self.inner_loss_fn = inner_loss_fn
+        self.outer_loss_fn = outer_loss_fn
+        self.inner_filter = inner_filter
+        self.outer_filter = outer_filter
 
     @abstractmethod
-    def configure_task_with_meta_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, outer_params, outer_static):
         raise NotImplementedError
 
     @abstractmethod
-    def task_callback(self, task_opt_state, dynamic_params):
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
         raise NotImplementedError
 
     def update(self,
-               meta_params: PyTree,
-               meta_static: PyTree,
-               meta_opt_state: optax.OptState,
+               outer_params: PyTree,
+               outer_static: PyTree,
+               outer_opt_state: optax.OptState,
                train_batch: Any,
                validation_batch: Any,
-               task_steps: int,
+               inner_steps: int,
                *,
                use_ift: bool = False,
                vec_invHess_fn: Callable = None,
                **other_ad_kwargs: dict):
-        # get the meta_gradient
-        (meta_loss, aux), meta_grad = self.meta_grad(
-            meta_params,
-            meta_static,
+        # get the outer_gradient
+        (outer_loss, aux), outer_grad = self.outer_grad(
+            outer_params,
+            outer_static,
             train_batch,
             validation_batch,
-            task_steps,
+            inner_steps,
             use_ift=use_ift,
             vec_invHess_fn=vec_invHess_fn,
             **other_ad_kwargs)
-        updates, meta_opt_state = self.meta_opt.update(
-            meta_grad, meta_opt_state
+        updates, outer_opt_state = self.outer_opt.update(
+            outer_grad, outer_opt_state
         )
-        meta_params = eqx.apply_updates(meta_params, updates)
-        metrics = aux.meta_metrics  # TODO: fix this
-        return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+        outer_params = eqx.apply_updates(outer_params, updates)
+        metrics = aux.outer_metrics  # TODO: fix this
+        return outer_params, outer_static, outer_opt_state, outer_loss, metrics
 
 
 class BLOTuneInnerLR(AbstractBilevelOpt):
@@ -88,7 +88,7 @@ class BLOTuneInnerLR(AbstractBilevelOpt):
     meta_filter: PyTree[AxisSpec]
     name: str = "TuneInnerLR"
 
-    def configure_task_with_meta_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, meta_params, meta_static):
         """Transfer knowledge from outer to inner loop
         """
         model = eqx.combine(meta_params, meta_static)  # Current model
@@ -101,7 +101,7 @@ class BLOTuneInnerLR(AbstractBilevelOpt):
         dynamic_params = {}
         return task_params, task_static, task_opt_state, dynamic_params
 
-    def task_callback(self, task_opt_state, dynamic_params):
+    def inner_opt_callback(self, task_opt_state, dynamic_params):
         return task_opt_state, dynamic_params
 
 
@@ -120,7 +120,7 @@ class test_BLO_IFT(AbstractBilevelOpt):
     meta_filter: PyTree[AxisSpec]
     name: str = "testIFT"
 
-    def configure_task_with_meta_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, meta_params, meta_static):
         """Transfer knowledge from outer to inner loop
         """
         model = eqx.combine(meta_params, meta_static)  # Current model
@@ -132,7 +132,7 @@ class test_BLO_IFT(AbstractBilevelOpt):
         task_opt_state = self.task_opt.init(task_params)
         return task_params, task_static, task_opt_state, {}
 
-    def task_callback(self, task_opt_state, dynamic_params):
+    def inner_opt_callback(self, task_opt_state, dynamic_params):
         return task_opt_state, dynamic_params
 
 
@@ -148,7 +148,7 @@ class BLOTO_TEST(AbstractBilevelOpt):
     meta_filter: PyTree[AxisSpec]
     name: str = "tuneTO_test"
 
-    def configure_task_with_meta_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, meta_params, meta_static):
         """Transfer knowledge from outer to inner loop
         """
         model = eqx.combine(meta_params, meta_static)  # Current model
@@ -166,7 +166,7 @@ class BLOTO_TEST(AbstractBilevelOpt):
         dynamic_params = {}
         return task_params, task_static, task_opt_state, dynamic_params
 
-    def task_callback(self, task_opt_state, dynamic_params):
+    def inner_opt_callback(self, task_opt_state, dynamic_params):
         # Update the penalty
         # dynamic_params['penalty'] += dynamic_params['delta_penalty']
         return task_opt_state, dynamic_params

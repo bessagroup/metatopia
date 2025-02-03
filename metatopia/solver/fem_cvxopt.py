@@ -421,14 +421,14 @@ def setup_solver_cvx_opt_ad_wrapped(cfg: DictConfig,
         return ce, ce_dot
 
     if with_jvp:
-        def total_compliance(x_filtered, problem, penalty):
+        def total_compliance(x_filtered, problem, penalty=3.0):
             ce = elem_unscaled_comp(x_filtered, problem, penalty)
             ce_scaled = young_modulus(
                 x_filtered, young_mod, young_min, penalty) * ce
             return jnp.sum(ce_scaled)
     else:
         @jax.custom_vjp
-        def total_compliance(x_filtered, problem, penalty):
+        def total_compliance(x_filtered, problem, penalty=3.0):
             ce = elem_unscaled_comp(x_filtered, problem, penalty)
             # E(x_e) * ce
             c = young_modulus(x_filtered, young_mod, young_min, penalty) * ce

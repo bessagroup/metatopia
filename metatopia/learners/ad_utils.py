@@ -46,38 +46,38 @@ import jax.lax as lax
 #     return task_params, task_static, loss, metrics, dynamic_params
 
 
-def _get_direct_meta_grads(meta_params, adapted_task_params,
-                           task_static,
-                           validation_batch,
-                           dynamic_params,
-                           meta_loss_fn):
+def _get_direct_outer_grads(outer_params, adapted_inner_params,
+                            inner_static,
+                            validation_batch,
+                            dynamic_params,
+                            outer_loss_fn):
     """
-    Returns the direct meta gradients.
+    Returns the direct outer gradients.
     """
-    vampped_meta_loss_fn = eqx.filter_vmap(
-        meta_loss_fn, in_axes=(0, None, 0, None, None))
+    vampped_outer_loss_fn = eqx.filter_vmap(
+        outer_loss_fn, in_axes=(0, None, 0, None, None))
 
-    def scalar_meta_loss(meta_params, task_params):
-        """Evaluates the meta-loss from meta_params.
+    def scalar_outer_loss(outer_params, inner_params):
+        """Evaluates the outer-loss from outer_params.
 
-        Computes: lambda, w* -> L_meta
+        Computes: lambda, w* -> L_outer
         """
-        meta_losses, meta_metrics = vampped_meta_loss_fn(
-            task_params, task_static, validation_batch,
-            dynamic_params, meta_params)
-        return jnp.mean(meta_losses), meta_metrics
+        outer_losses, outer_metrics = vampped_outer_loss_fn(
+            inner_params, inner_static, validation_batch,
+            dynamic_params, outer_params)
+        return jnp.mean(outer_losses), outer_metrics
 
-    grad_fn = jax.value_and_grad(scalar_meta_loss, has_aux=True,
+    grad_fn = jax.value_and_grad(scalar_outer_loss, has_aux=True,
                                  argnums=(0, 1))
-    (loss, meta_metrics), (grad_meta, grad_param) = grad_fn(
-        meta_params, adapted_task_params)
-    return loss, meta_metrics, grad_meta, grad_param
+    (loss, outer_metrics), (grad_outer, grad_param) = grad_fn(
+        outer_params, adapted_inner_params)
+    return loss, outer_metrics, grad_outer, grad_param
 
 
 def _eval_vec_inv_hess_prod(vec, vec_invHess_fn,
-                            adapted_task_params, task_static,
+                            adapted_inner_params, inner_static,
                             train_batch, dynamic_params,
-                            task_loss_fn,
+                            inner_loss_fn,
                             **autodiff_kwargs):
     """
     Returns the vector inverse Hessian product.
@@ -86,90 +86,90 @@ def _eval_vec_inv_hess_prod(vec, vec_invHess_fn,
     - Mean loss across the batch is used.
     TODO: Igor has to check this
     """
-    # Define the task gradient function
-    vmapped_task_loss_fn = eqx.filter_vmap(
-        task_loss_fn, in_axes=(0, None, 0, None))
+    # Define the inner gradient function
+    vmapped_inner_loss_fn = eqx.filter_vmap(
+        inner_loss_fn, in_axes=(0, None, 0, None))
 
-    def scalar_task_loss(task_params, task_static, train_batch,
-                         dynamic_params):
-        """Evaluates the task loss.
+    def scalar_inner_loss(inner_params, inner_static, train_batch,
+                          dynamic_params):
+        """Evaluates the inner loss.
 
-        Computes: w* -> L_task
+        Computes: w* -> L_inner
         """
-        losses, aux = vmapped_task_loss_fn(
-            task_params, task_static, train_batch, dynamic_params)
+        losses, aux = vmapped_inner_loss_fn(
+            inner_params, inner_static, train_batch, dynamic_params)
         return jnp.mean(losses, axis=0), aux
 
-    task_grad_fn = jax.grad(scalar_task_loss,
-                            has_aux=True, argnums=0)
-    # d1. Compute v x H^-1, where v = dL_meta/d_task_params
-    vec_inv_hess_p = vec_invHess_fn(task_grad_fn, vec,
-                                    adapted_task_params, task_static,
+    inner_grad_fn = jax.grad(scalar_inner_loss,
+                             has_aux=True, argnums=0)
+    # d1. Compute v x H^-1, where v = dL_outer/d_inner_params
+    vec_inv_hess_p = vec_invHess_fn(inner_grad_fn, vec,
+                                    adapted_inner_params, inner_static,
                                     train_batch, dynamic_params,
                                     **autodiff_kwargs)
     return vec_inv_hess_p
 
 
-def _eval_vec_mixed_partial_prod(vec, task_params_adapted,
-                                 task_static,
+def _eval_vec_mixed_partial_prod(vec, inner_params_adapted,
+                                 inner_static,
                                  train_batch, dynamic_params,
-                                 task_loss_fn,
-                                 configure_task_with_meta_params,
-                                 meta_filter):
-    vmapped_task_loss_fn = eqx.filter_vmap(
-        task_loss_fn, in_axes=(0, None, 0, None))
+                                 inner_loss_fn,
+                                 configure_inner_with_outer_params,
+                                 outer_filter):
+    vmapped_inner_loss_fn = eqx.filter_vmap(
+        inner_loss_fn, in_axes=(0, None, 0, None))
 
-    def scalar_task_loss(meta_params, meta_static):
-        """Evaluates the task loss from meta_params.
+    def scalar_inner_loss(outer_params, outer_static):
+        """Evaluates the inner loss from outer_params.
 
-        Computes: lambda -> L_task
+        Computes: lambda -> L_inner
         without inner loop adaptation.
         """
-        (task_params, task_static, _,
-            dynamic_params) = configure_task_with_meta_params(
-            meta_params, meta_static)
-        losses, _ = vmapped_task_loss_fn(
-            task_params, task_static, train_batch, dynamic_params)
+        (inner_params, inner_static, _,
+            dynamic_params) = configure_inner_with_outer_params(
+            outer_params, outer_static)
+        losses, _ = vmapped_inner_loss_fn(
+            inner_params, inner_static, train_batch, dynamic_params)
         return jnp.mean(losses, axis=0)
 
-    def task_grad_wrt_meta_params(task_params):
+    def inner_grad_wrt_outer_params(inner_params):
         """The gradient of this function is the mixed partials.
 
-        Computes: w -> dL_task/d_lambda
+        Computes: w -> dL_inner/d_lambda
         """
-        meta_params, meta_static = eqx.partition(
-            eqx.combine(task_params, task_static), meta_filter)
-        grad = jax.grad(scalar_task_loss, has_aux=False, argnums=0)(
-            meta_params, meta_static)
+        outer_params, outer_static = eqx.partition(
+            eqx.combine(inner_params, inner_static), outer_filter)
+        grad = jax.grad(scalar_inner_loss, has_aux=False, argnums=0)(
+            outer_params, outer_static)
         return grad
 
-    indirect_gradient = eqx.filter_jvp(task_grad_wrt_meta_params,
-                                       (task_params_adapted,),
+    indirect_gradient = eqx.filter_jvp(inner_grad_wrt_outer_params,
+                                       (inner_params_adapted,),
                                        (vec, ))[1]
     return indirect_gradient
 
 
-def _eval_full_hessian(task_params, task_static, train_batch,
-                       dynamic_params, task_loss_fn):
-    """Computes the full Hessian of the task loss."""
-    # Define the task gradient function
-    vmapped_task_loss_fn = eqx.filter_vmap(
-        task_loss_fn, in_axes=(0, None, 0, None))
+def _eval_full_hessian(inner_params, inner_static, train_batch,
+                       dynamic_params, inner_loss_fn):
+    """Computes the full Hessian of the inner loss."""
+    # Define the inner gradient function
+    vmapped_inner_loss_fn = eqx.filter_vmap(
+        inner_loss_fn, in_axes=(0, None, 0, None))
 
-    def scalar_task_loss(task_params, task_static, train_batch,
-                         dynamic_params):
-        """Evaluates the task loss.
+    def scalar_inner_loss(inner_params, inner_static, train_batch,
+                          dynamic_params):
+        """Evaluates the inner loss.
 
-        Computes: w* -> L_task
+        Computes: w* -> L_inner
         """
-        losses, aux = vmapped_task_loss_fn(
-            task_params, task_static, train_batch, dynamic_params)
+        losses, aux = vmapped_inner_loss_fn(
+            inner_params, inner_static, train_batch, dynamic_params)
         return jnp.mean(losses, axis=0), aux
 
-    task_hess_fn = eqx.filter_hessian(scalar_task_loss,
-                                      has_aux=True)
-    hess, _ = task_hess_fn(task_params, task_static, train_batch,
-                           dynamic_params)
+    inner_hess_fn = eqx.filter_hessian(scalar_inner_loss,
+                                       has_aux=True)
+    hess, _ = inner_hess_fn(inner_params, inner_static, train_batch,
+                            dynamic_params)
     return hess
 
 

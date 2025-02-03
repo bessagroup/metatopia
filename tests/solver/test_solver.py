@@ -3,7 +3,7 @@ import pytest
 from jax import config, vmap
 from jax.test_util import check_grads
 from metatopia.dataset.to.validation_problems import mbb_beam
-from metatopia.solver import setup_solver_cvxopt
+from metatopia.solver import setup_solver_cvx_opt_ad_wrapped
 from omegaconf import DictConfig
 
 
@@ -42,7 +42,7 @@ def get_test_rhos(config, batch_size=10):
 
 def setup_test_solver(config, problem):
     """Helper function to set up solver with common configuration"""
-    solver = setup_solver_cvxopt(**config)
+    solver = setup_solver_cvx_opt_ad_wrapped(config)
     vmapped_solver = vmap(solver, in_axes=(0, None))
     return solver, vmapped_solver
 
@@ -69,8 +69,10 @@ def test_solver_gradients(mbb_config_and_problem):
     rhos = get_test_rhos(config)
 
     # Define compliance functions
-    compliance_fn = lambda rho: solver(rho, problem)
-    mean_compliance_fn = lambda rhos: jnp.mean(vmapped_solver(rhos, problem))
+    def compliance_fn(rho): return solver(rho, problem)
+
+    def mean_compliance_fn(rhos): return jnp.mean(
+        vmapped_solver(rhos, problem))
 
     check_grads(
         compliance_fn,

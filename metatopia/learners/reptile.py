@@ -1,4 +1,4 @@
-from typing import Any, Callable, Tuple
+from typing import Any, Callable, Tuple, Dict
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -108,47 +108,86 @@ class Reptile(AbstractMetaLearner):
         self.inner_filter = eqx.is_array
         self.outer_filter = eqx.is_array
 
-    def meta_loss_value_and_grad(
-        self, params, static, train_batch, inner_steps
-    ) -> Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]:
-        """
-        Compute the meta-loss and meta-gradients for a batch of tasks.
+    def setup_inner_opt_params(self,
+                               outer_params: PyTree,
+                               outer_static: PyTree
+                               ) -> Tuple[PyTree, PyTree,
+                                          optax.OptState,
+                                          Dict]:
+        model = eqx.combine(outer_params, outer_static)
+        inner_params, inner_static = eqx.partition(model, self.inner_filter)
+        inner_opt_state = self.inner_opt.init(inner_params)
+        dynamic_params = {}
+        return inner_params, inner_static, inner_opt_state, dynamic_params
 
-        Parameters
-        ----------
-        params : PyTree
-            Current learnable parameters of the model.
-        static : PyTree
-            Static parameters that remain fixed during meta-learning.
-        train_batch : PyTree
-            Batch of training data used for task adaptation. Contains
-            jax.Arrays/floats. First dimension is the batch dimension.
-        inner_steps : int
-            Number of adaptation steps to perform for each task.
+    # def meta_loss_value_and_grad(
+    #     self, params, static, train_batch, inner_steps
+    # ) -> Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]:
+    #     """
+    #     Compute the meta-loss and meta-gradients for a batch of tasks.
 
-        Returns
-        -------
-        Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]
-            - Tuple of (meta_loss, metrics):
-                - meta_loss: Scalar loss averaged over the batch of tasks
-                - metrics: PyTree of evaluation metrics
-            - meta_grad: PyTree of gradients for meta-update
+    #     Parameters
+    #     ----------
+    #     params : PyTree
+    #         Current learnable parameters of the model.
+    #     static : PyTree
+    #         Static parameters that remain fixed during meta-learning.
+    #     train_batch : PyTree
+    #         Batch of training data used for task adaptation. Contains
+    #         jax.Arrays/floats. First dimension is the batch dimension.
+    #     inner_steps : int
+    #         Number of adaptation steps to perform for each task.
 
-        """
-        (
-            adapted_params,
-            _,
-            _,
-            _,
-            meta_losses,
-            outer_metrics,
-        ) = self.adapt_and_evaluate(
-            params, static, train_batch, train_batch, inner_steps
+    #     Returns
+    #     -------
+    #     Tuple[Tuple[OuterLosses, OuterMetrics], PyTree]
+    #         - Tuple of (meta_loss, metrics):
+    #             - meta_loss: Scalar loss averaged over the batch of tasks
+    #             - metrics: PyTree of evaluation metrics
+    #         - meta_grad: PyTree of gradients for meta-update
+
+    #     """
+    #     (
+    #         adapted_params,
+    #         _,
+    #         _,
+    #         _,
+    #         meta_losses,
+    #         outer_metrics,
+    #     ) = self.adapt_and_evaluate(
+    #         params, static, train_batch, train_batch, inner_steps
+    #     )
+
+    #     adapted_params = jt.map(lambda x: x.mean(axis=0), adapted_params)
+    #     meta_grad = jt.map(jnp.subtract, params, adapted_params)
+    #     meta_loss = jnp.mean(meta_losses)
+
+    #     return (meta_loss, outer_metrics), meta_grad
+
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
+        return inner_opt_state, dynamic_params
+
+    def meta_grad_est_reptile(self, outer_params: PyTree,
+                              outer_static: PyTree,
+                              train_batch, validation_batch, inner_steps,
+                              first_order: bool = False,
+                              use_grad_checkpointing: bool = True,
+                              truncated_unroll: bool = False,
+                              unrolled_last_steps: int = 1):
+        outer_losses, aux_data = self.perform_outer_forward_pass(
+            outer_params,
+            outer_static,
+            train_batch, validation_batch, inner_steps,
+            first_order,
+            use_grad_checkpointing,
+            truncated_unroll,
+            unrolled_last_steps
         )
-
+        adapted_params = aux_data.adapted_inner_params
+        outer_metrics = aux_data.outer_metrics
         adapted_params = jt.map(lambda x: x.mean(axis=0), adapted_params)
-        meta_grad = jt.map(jnp.subtract, params, adapted_params)
-        meta_loss = jnp.mean(meta_losses)
+        meta_grad = jt.map(jnp.subtract, outer_params, adapted_params)
+        meta_loss = jnp.mean(outer_losses)
 
         return (meta_loss, outer_metrics), meta_grad
 
@@ -197,13 +236,18 @@ class Reptile(AbstractMetaLearner):
         adaptation and evaluation.
         """
 
-        (meta_loss, metrics), meta_grad = self.meta_loss_value_and_grad(
-            outer_params,
-            outer_static,
-            train_batch,
-            inner_steps,
+        (meta_loss, metrics), meta_grad = self.meta_grad_est_reptile(
+            outer_params, outer_static, train_batch, inner_steps
         )
 
-        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
+        # self.meta_loss_value_and_grad(
+        #     outer_params,
+        #     outer_static,
+        #     train_batch,
+        #     inner_steps,
+        # )
+
+        updates, outer_opt_state = self.outer_opt.update(
+            meta_grad, outer_opt_state)
         outer_params = eqx.apply_updates(outer_params, updates)
         return outer_params, outer_static, outer_opt_state, meta_loss, metrics

@@ -2,7 +2,6 @@ from typing import Any, Callable, Union, Tuple, Dict
 
 import equinox as eqx
 import equinox.internal as eqxi
-import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
 
@@ -109,43 +108,43 @@ class MAML(AbstractMetaLearner):
         self.first_order = first_order
         self.use_grad_checkpointing = use_grad_checkpointing
 
-    def configure_task_with_meta_params(self,
-                                        meta_params: PyTree,
-                                        meta_static: PyTree
-                                        ) -> Tuple[PyTree, PyTree,
-                                                   optax.OptState,
-                                                   Dict]:
-        model = eqx.combine(meta_params, meta_static)
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        task_opt_state = self.task_opt.init(task_params)
+    def setup_inner_opt_params(self,
+                               outer_params: PyTree,
+                               outer_static: PyTree
+                               ) -> Tuple[PyTree, PyTree,
+                                          optax.OptState,
+                                          Dict]:
+        model = eqx.combine(outer_params, outer_static)
+        inner_params, inner_static = eqx.partition(model, self.inner_filter)
+        inner_opt_state = self.inner_opt.init(inner_params)
         dynamic_params = {}
-        return task_params, task_static, task_opt_state, dynamic_params
+        return inner_params, inner_static, inner_opt_state, dynamic_params
 
-    def task_callback(self, task_opt_state, dynamic_params):
-        return task_opt_state, dynamic_params
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
+        return inner_opt_state, dynamic_params
 
     def update(self,
-               meta_params: PyTree,
-               meta_static: PyTree,
-               meta_opt_state: optax.OptState,
+               outer_params: PyTree,
+               outer_static: PyTree,
+               outer_opt_state: optax.OptState,
                train_batch: Any,
                validation_batch: Any,
                task_steps: int,
                use_ift: bool = False,
                **other_ad_kwargs):
-        # get the meta_gradient
-        (meta_loss, aux), meta_grad = self.meta_grad(
-            meta_params,
-            meta_static,
+        # get the outer_gradient
+        (outer_loss, aux), outer_grad = self.meta_grad(
+            outer_params,
+            outer_static,
             train_batch,
             validation_batch,
             task_steps,
             use_ift=use_ift,
             **other_ad_kwargs
         )
-        updates, meta_opt_state = self.meta_opt.update(
-            meta_grad, meta_opt_state
+        updates, outer_opt_state = self.outer_opt.update(
+            outer_grad, outer_opt_state
         )
-        meta_params = eqx.apply_updates(meta_params, updates)
-        metrics = aux.meta_metrics  # TODO: fix this
-        return meta_params, meta_static, meta_opt_state, meta_loss, metrics
+        outer_params = eqx.apply_updates(outer_params, updates)
+        metrics = aux.outer_metrics  # TODO: fix this
+        return outer_params, outer_static, outer_opt_state, outer_loss, metrics

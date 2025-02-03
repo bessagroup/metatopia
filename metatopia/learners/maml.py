@@ -133,7 +133,7 @@ class MAML(AbstractMetaLearner):
                use_ift: bool = False,
                **other_ad_kwargs):
         # get the outer_gradient
-        (outer_loss, aux), outer_grad = self.meta_grad(
+        (outer_loss, aux), outer_grad = self.outer_grad(
             outer_params,
             outer_static,
             train_batch,

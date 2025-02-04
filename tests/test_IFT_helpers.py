@@ -20,7 +20,6 @@ Calculate the required partial gradients:
 
 """
 import pytest
-
 from hydra import compose, initialize
 import jax
 import jax.numpy as jnp
@@ -141,5 +140,5 @@ def test_ift_grad():
     return None
 
 
-if __name__ == "__main__":
-    test_ift_grad()
+# if __name__ == "__main__":
+#     test_ift_grad()

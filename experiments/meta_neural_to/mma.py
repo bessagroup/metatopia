@@ -167,7 +167,7 @@ def main(cfg):
         problem = jax.tree.map(lambda x: x[0], problem)
 
         compliances = []
-        objective = wrap_jax_func(objective, compliances=compliances)
+        objective = wrap_jax_func(objective, compliances)
         constraint = wrap_jax_func(constraint)
 
         # Default initial guess
@@ -201,7 +201,6 @@ def main(cfg):
 
         compliance, loss = design_compliance_and_loss(rho, problem)
         compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
-
         losses = np.array(compliances) / problem["reference_compliance"]
 
         save_batch_data(

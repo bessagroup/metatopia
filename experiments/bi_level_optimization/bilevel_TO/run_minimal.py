@@ -25,31 +25,31 @@ jax.config.update("jax_enable_x64", True)
 class BLOTO_TEST(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate."""
     base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: Any
-    meta_filter: Any
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: Any
+    outer_filter: Any
     name: str = "tuneTO_test"
 
-    def configure_task_with_meta_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, outer_params, outer_static):
         """Transfer knowledge from outer to inner loop
         """
-        model = eqx.combine(meta_params, meta_static)  # Current model
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        # a. Scale task_params with hyper-params
-        task_params = jax.tree.map(lambda x: x*meta_params.hyper_model.init_scale,
-                                   task_params)
-        # b. Task opt learning rate
-        task_opt_state = self.task_opt.init(task_params)
-        task_opt_state.hyperparams['learning_rate'] = meta_params.hyper_model.inner_lr
-        # c. Dynamic params of the task
+        model = eqx.combine(outer_params, outer_static)  # Current model
+        inner_params, inner_static = eqx.partition(model, self.inner_filter)
+        # a. Scale inner_params with hyper-params
+        inner_params = jax.tree.map(lambda x: x*outer_params.hyper_model.init_scale,
+                                    inner_params)
+        # b. Inner opt learning rate
+        inner_opt_state = self.inner_opt.init(inner_params)
+        inner_opt_state.hyperparams['learning_rate'] = outer_params.hyper_model.inner_lr
+        # c. Dynamic params of the inner
         dynamic_params = {}
-        return task_params, task_static, task_opt_state, dynamic_params
+        return inner_params, inner_static, inner_opt_state, dynamic_params
 
-    def task_callback(self, task_opt_state, dynamic_params):
-        return task_opt_state, dynamic_params
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
+        return inner_opt_state, dynamic_params
 
 
 def get_design_parameterisation(cfg):
@@ -57,7 +57,7 @@ def get_design_parameterisation(cfg):
     Returns the mapping from decision variables to the design space.
     """
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
-    density_filter = get_cone_filter(domain_shape, r_min=cfg.top_opt.r_min)
+    density_filter = get_cone_filter(domain_shape, cfg.top_opt.r_min)
     hoyer_filter = get_hoyer_filter()
 
     def design_parameterisation(input, sample, params, static):
@@ -117,14 +117,15 @@ def main(cfg: DictConfig):
         return task_loss_fn(params, static, sample, dynamic_params)
 
     # Inner and outer models
-    inner_model = eqx.nn.MLP(
-        in_size=2,
-        width_size=5,
-        depth=1,
-        out_size=1,
-        activation=jnp.tanh,
-        key=jax.random.PRNGKey(0),
-    )
+    inner_model = instantiate(cfg.model)
+    # eqx.nn.MLP(
+    #     in_size=2,
+    #     width_size=5,
+    #     depth=1,
+    #     out_size=1,
+    #     activation=jnp.tanh,
+    #     key=jax.random.PRNGKey(0),
+    # )
     hyper_model = {k: jnp.array(v) for k, v in cfg.hyper_params.items()}
     # make a named tuple from dict
     hyper_model = namedtuple("x", hyper_model.keys())(*hyper_model.values())
@@ -138,21 +139,21 @@ def main(cfg: DictConfig):
         learning_rate=cfg.hyper_params['inner_lr'])
     meta_learner = BLOTO_TEST(
         base_model=base_model,
-        meta_loss_fn=outer_loss_fn,
-        task_loss_fn=task_loss_fn,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
-        task_opt=task_opt,
-        meta_opt=optax.adam(learning_rate=1e-3))
+        outer_loss_fn=outer_loss_fn,
+        inner_loss_fn=task_loss_fn,
+        inner_filter=task_filter,
+        outer_filter=meta_filter,
+        inner_opt=task_opt,
+        outer_opt=optax.adam(learning_rate=1e-3))
     samples = jax.tree.map(
         lambda x: jnp.expand_dims(x, axis=0), sample)
 
     # Test the different parts of the meta-learner
     meta_params, meta_static = eqx.partition(
-        meta_learner.base_model, meta_learner.meta_filter)
+        meta_learner.base_model, meta_learner.outer_filter)
 
     def mock_meta_to_task(meta_params, meta_static):
-        task_params, task_static, task_opt_state, dynamic_params = meta_learner.configure_task_with_meta_params(
+        task_params, task_static, task_opt_state, dynamic_params = meta_learner.setup_inner_opt_params(
             meta_params, meta_static)
         # perform a task update
         task_val, task_grad = eqx.filter_value_and_grad(
@@ -166,12 +167,12 @@ def main(cfg: DictConfig):
     # Check the gradients
     partial_mock_meta_to_task = partial(
         mock_meta_to_task, meta_static=meta_static)
-    # check_grads(partial_mock_meta_to_task, (meta_params, ),
-    #             order=2, modes=["fwd", "bwd"], rtol=1e-3)
+    check_grads(partial_mock_meta_to_task, (meta_params, ),
+                order=1, modes=["fwd", "bwd"], rtol=1e-4)
     print("# First check done")
 
     def mock_meta_to_adapted_params(meta_params, meta_static):
-        task_params, task_static, task_opt_state, dynamic_params = meta_learner.configure_task_with_meta_params(
+        task_params, task_static, task_opt_state, dynamic_params = meta_learner.setup_inner_opt_params(
             meta_params, meta_static)
         adapted_params, *_ = meta_learner.adapt(
             task_params, task_static, samples, 5, task_opt_state, dynamic_params)
@@ -181,30 +182,30 @@ def main(cfg: DictConfig):
     # Check the gradients
     partial_mock_meta_to_adapted_params = partial(
         mock_meta_to_adapted_params, meta_static=meta_static)
-    # check_grads(partial_mock_meta_to_adapted_params, (meta_params, ),
-    #             order=2, modes= ["bwd"], rtol=1e-5)
+    check_grads(partial_mock_meta_to_adapted_params, (meta_params, ),
+                order=1, modes=["bwd"], rtol=1e-5)
     print("# Second check done")
 
-    def mock_meta_grad(meta_params, meta_static):
-        task_params, task_static, task_opt_state, dynamic_params = meta_learner.configure_task_with_meta_params(
-            meta_params, meta_static)
-        adapted_params, *_ = meta_learner.adapt(
-            task_params, task_static, samples, 5, task_opt_state, dynamic_params)
-        vmapped_meta_loss_fn = eqx.filter_vmap(
-            outer_loss_fn, in_axes=(0, None, 0, None, None))
-        meta_losses, _ = vmapped_meta_loss_fn(
-            adapted_params, task_static, samples, dynamic_params,
-            meta_params)
-        return jnp.sum(meta_losses)
+    # def mock_meta_grad(meta_params, meta_static):
+    #     task_params, task_static, task_opt_state, dynamic_params = meta_learner.setup_inner_opt_params(
+    #         meta_params, meta_static)
+    #     adapted_params, *_ = meta_learner.adapt(
+    #         task_params, task_static, samples, 5, task_opt_state, dynamic_params)
+    #     vmapped_meta_loss_fn = eqx.filter_vmap(
+    #         outer_loss_fn, in_axes=(0, None, 0, None, None))
+    #     meta_losses, _ = vmapped_meta_loss_fn(
+    #         adapted_params, task_static, samples, dynamic_params,
+    #         meta_params)
+    #     return jnp.sum(meta_losses)
 
-    # Check the gradients
-    partial_mock_meta_grad = partial(
-        mock_meta_grad, meta_static=meta_static)
+    # # Check the gradients
+    # partial_mock_meta_grad = partial(
+    #     mock_meta_grad, meta_static=meta_static)
     # check_grads(partial_mock_meta_grad, (meta_params, ),
     #             order=2, modes=["bwd"], rtol=1e-5)
-    val, grad = eqx.filter_value_and_grad(
-        mock_meta_grad, has_aux=False)(meta_params, meta_static)
-    print("# Third check done")
+    # val, grad = eqx.filter_value_and_grad(
+    #     mock_meta_grad, has_aux=False)(meta_params, meta_static)
+    # print("# Third check done")
 
 
 if __name__ == "__main__":

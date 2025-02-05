@@ -21,14 +21,13 @@ model:
   out_features: 1
   hidden_features: 10
   hidden_layers: 1
-  concatenate_context: True
-  embedding_dim: 1
+  with_context: False
   key:
     _target_: jax.random.PRNGKey
     seed: 429
 
 problem:
-  _target_: metatopia.dataset.mbb_beam
+  _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
   target_vf: 0.3

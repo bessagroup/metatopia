@@ -11,28 +11,27 @@ Exp 1. Tune "p" and "beta"
     - Inner loss = compliance c
     - Outer loss = c@p=1 + discreteness measure + vol frac violation
 """
-import time
-from typing import Callable
-
-import equinox as eqx
 import hydra
+import time
 import jax
 import jax.numpy as jnp
-import jax.random as jr
-import jax.tree as jt
 import metatopia as mtp
-import metatopia.learners as mtpl
 from hydra.utils import instantiate
-from metatopia.dataset import AbstractTaskIterator
-from metatopia.models import get_design_parameterisation
 from omegaconf import DictConfig
 from collections import namedtuple
+import equinox as eqx
 import optax
 from metatopia.learners import AUTODIFF_IFT_INV_HESS_FNS
 
-# jax.config.update("jax_debug_nans", True)
-# jax.config.update("jax_disable_jit", True)
+from utils import (MockTaskIterator, run_meta_training,
+                   get_design_parameterisation, discreteness_measure)
+from metatopia.learners.bilevel import BilevelContainerModel
+
 jax.config.update("jax_enable_x64", True)
+# debug nans
+# jax.config.update("jax_debug_nans", True)
+# disable jit
+# jax.config.update("jax_disable_jit", True)
 
 optimizer_dict = {
     "adam": optax.adam,
@@ -40,78 +39,7 @@ optimizer_dict = {
     "rmsprop": optax.rmsprop,
 }
 
-###############################################################################
-# Data iterators
-###############################################################################
 
-
-class MockTaskIterator(AbstractTaskIterator):
-    generator_fn: Callable
-    batch_size: int
-    key: jax.random.PRNGKey
-
-    def __init__(self, sample):
-        self.batch_size = 1
-        self.key = jr.PRNGKey(0)
-        sample = jt.map(lambda x: jnp.expand_dims(x, axis=0), sample)
-        self.generator_fn = lambda batch_size, key: sample
-
-
-###############################################################################
-# Training
-###############################################################################
-
-
-def run_meta_training(
-    meta_learner,
-    meta_steps,
-    task_steps,
-    log_every_n,
-    train_iterator_fn,
-    use_ift=False,
-    vec_invHess_fn=None,
-    **ad_kwargs
-):
-
-    # Note: we are using the same sample for all tasks
-    meta_learned_model, meta_losses, metrics = mtpl.meta_learn(
-        meta_learner=meta_learner,
-        train_iterator_fn=train_iterator_fn,
-        validation_iterator_fn=train_iterator_fn,
-        batch_size=1,
-        meta_steps=meta_steps,
-        task_steps=task_steps,
-        log_every_n=log_every_n,
-        use_ift=use_ift,
-        vec_invHess_fn=vec_invHess_fn,
-        **ad_kwargs
-    )
-
-    return meta_learner, meta_learned_model, meta_losses, metrics
-
-
-class BilevelContainerModel(eqx.Module):
-    """
-    A container for the inner model and the hyper model.
-    """
-
-    inner_model: eqx.Module
-    hyper_model: dict
-
-    def __init__(
-            self,
-            inner_model: eqx.Module,
-            hyper_model: dict = None):
-        self.inner_model = inner_model
-        self.hyper_model = hyper_model
-
-    def __call__(self, x):
-        return self.inner_model(x)
-
-
-###############################################################################
-# Main script
-###############################################################################
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
     # Topology optimization setup
@@ -119,36 +47,43 @@ def main(cfg: DictConfig) -> None:
     coords = mtp.utils.get_grid_coords(domain_shape)
     solver = mtp.solver.setup_solver_cvx_opt_ad_wrapped(cfg.top_opt,
                                                         cfg.top_opt.with_jvp)
-    design_parameterisation = get_design_parameterisation(cfg)
+    design_parameterisation = get_design_parameterisation(
+        domain_shape, cfg.top_opt.r_min)
     sample = instantiate(cfg.problem)
 
-    def task_loss_fn(params, static, sample, dynamic_params):
+    def inner_loss_fn(params, static, sample, dynamic_params):
         """Task loss function."""
-        del dynamic_params
-        # penalty = dynamic_params["penalty"]
+        penalty = dynamic_params["penalty"]
+        # penalty = 3.0
         rho = design_parameterisation(coords, sample, params, static)
+        compliance = solver(rho, sample, penalty)
         # compliance = jnp.sum(rho**2)
-        compliance = solver(rho, sample, 3.0)
-        loss = compliance
-        return loss, None
+        return compliance, {"penalty": penalty, "design": rho}
 
     def outer_loss_fn(params, static, sample, dynamic_params, meta_params):
         """Outer loss function."""
-        del meta_params
-        return task_loss_fn(params, static, sample, dynamic_params)
+        del meta_params, dynamic_params
+        rho = design_parameterisation(coords, sample, params, static)
+        comp_p_1 = solver(rho, sample, 1.0)
+        # comp_p_1 = jnp.sum(rho**2)
+        disc_measure = discreteness_measure(rho)
+        loss = comp_p_1 + disc_measure
+        return loss, {"comp_p_1": comp_p_1, "disc_measure": disc_measure}
 
     # Inner and Outer models
     inner_model = eqx.nn.MLP(
         in_size=2,
-        width_size=5,
-        depth=1,
+        width_size=50,
+        depth=2,
         out_size=1,
         activation=jnp.tanh,
         key=jax.random.PRNGKey(0),
+        final_activation=jax.nn.sigmoid,
     )
     # instantiate(cfg.base_model)
     hyper_model = {k: jnp.array(v) for k, v in cfg.hyper_params.items()}
     hyper_model = namedtuple("x", hyper_model.keys())(*hyper_model.values())
+
     base_model = BilevelContainerModel(
         inner_model=inner_model, hyper_model=hyper_model)
     task_filter, meta_filter = mtp.learners.get_filters(
@@ -158,22 +93,26 @@ def main(cfg: DictConfig) -> None:
         return MockTaskIterator(sample=sample)
 
     meta_learner_partial = instantiate(cfg.meta_learner)
+
     # Get the task optimizer
     task_opt = optax.inject_hyperparams(
         optimizer_dict[cfg.task_opt])(
         learning_rate=cfg.hyper_params['inner_lr'])
     meta_learner = meta_learner_partial(
         base_model=base_model,
-        meta_loss_fn=outer_loss_fn,
-        task_loss_fn=task_loss_fn,
-        task_filter=task_filter,
-        meta_filter=meta_filter,
-        task_opt=task_opt,)
+        outer_loss_fn=outer_loss_fn,
+        inner_loss_fn=inner_loss_fn,
+        inner_filter=task_filter,
+        outer_filter=meta_filter,
+        inner_opt=task_opt,)
 
     mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
+
+    # Hyper-gradient estimation args
     use_ift = cfg.autodiff_args.use_IFT
     vec_invHess_fn = AUTODIFF_IFT_INV_HESS_FNS[
         cfg.autodiff_args.vec_invHess_fn]
+
     t0 = time.time()
     meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
         meta_learner, train_iterator_fn=mock_iterator_fn,

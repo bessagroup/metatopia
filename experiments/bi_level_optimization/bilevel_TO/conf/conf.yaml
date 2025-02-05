@@ -51,7 +51,7 @@ task_opt: "adam"
 filters: bilevel_igor
 
 meta_train:
-  meta_steps: 30
+  meta_steps: 50
   task_steps: 3
   log_every_n: 1
 

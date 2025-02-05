@@ -21,11 +21,8 @@ base_model:
   in_features: 2
   out_features: 1
   hidden_features: 10
-  hidden_layers: 1
-  concatenate_context: False
-  embedding_dim: 0
-  # outermost_linear: True
-  # omega_0: 60.0
+  hidden_layers: 2
+  with_context: False
   key:
     _target_: jax.random.PRNGKey
     seed: 429
@@ -34,12 +31,11 @@ hyper_params:
   inner_lr: 1e-3
   simp_penalty: 3.0
   init_scale: 1.0
-
-  # init_simp_increment: 0.01
+  init_simp_increment: 0.01
   # projection_beta: 1.0
 
 problem:
-  _target_: metatopia.dataset.mbb_beam
+  _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
   target_vf: 0.3
@@ -47,19 +43,16 @@ problem:
 meta_learner:
   _target_: metatopia.learners.bilevel.BLOTO_TEST
   _partial_: True
-  meta_opt:
+  outer_opt:
     _target_: optax.adam
     learning_rate: 1e-4
 
 task_opt: "adam"
-  # _target_: optax.adam
-  # learning_rate: 1e-2
-
 filters: bilevel_igor
 
 meta_train:
   meta_steps: 30
-  task_steps: 1
+  task_steps: 3
   log_every_n: 1
 
 meta_test:

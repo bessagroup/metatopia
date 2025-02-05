@@ -70,7 +70,7 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf  # .reshape(())
         return loss
 
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+    bisection = optx.Bisection(atol=1e-6, rtol=1e-6)
 
     b = optx.root_find(
         fn=volume_violation_fn,
@@ -78,11 +78,11 @@ def hoyer_volume_enforcing_filter(
         y0=ub,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=128,
+        max_steps=256,
         throw=True,
     )
     # print("root = {b}", b=b.value)
-    # jax.debug.print("root = {b}", b=b.value)
+    jax.debug.print("root = {b}", b=b.value)
     return transform_design(design, b.value)
 
 

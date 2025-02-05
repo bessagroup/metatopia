@@ -76,6 +76,25 @@ class AbstractBilevelOpt(AbstractMetaLearner):
         return outer_params, outer_static, outer_opt_state, outer_loss, metrics
 
 
+class BilevelContainerModel(eqx.Module):
+    """
+    A container for the inner model and the hyper model.
+    """
+
+    inner_model: eqx.Module
+    hyper_model: dict
+
+    def __init__(
+            self,
+            inner_model: eqx.Module,
+            hyper_model: dict = None):
+        self.inner_model = inner_model
+        self.hyper_model = hyper_model
+
+    def __call__(self, x):
+        return self.inner_model(x)
+
+
 class BLOTuneInnerLR(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate.
     """
@@ -109,33 +128,36 @@ class BLOTO_TEST(AbstractBilevelOpt):
     """Bilevel optimization for tuning inner learning rate.
     """
     base_model: eqx.Module
-    task_opt: optax.GradientTransformation
-    meta_opt: optax.GradientTransformation
-    task_loss_fn: Callable
-    meta_loss_fn: Callable
-    task_filter: PyTree[AxisSpec]
-    meta_filter: PyTree[AxisSpec]
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: PyTree[AxisSpec]
+    outer_filter: PyTree[AxisSpec]
     name: str = "tuneTO_test"
 
-    def setup_inner_opt_params(self, meta_params, meta_static):
+    def setup_inner_opt_params(self, outer_params, outer_static):
         """Transfer knowledge from outer to inner loop
         """
-        model = eqx.combine(meta_params, meta_static)  # Current model
-        task_params, task_static = eqx.partition(model, self.task_filter)
-        # a. Scale task_params with hyper-params
-        task_params = jax.tree.map(lambda x: x*meta_params.hyper_model.init_scale,
-                                   task_params)
-        # b. Task opt learning rate
-        task_opt_state = self.task_opt.init(task_params)
-        task_opt_state.hyperparams['learning_rate'] = meta_params.hyper_model.inner_lr
-        # c. Dynamic params of the task
-        # dynamic_params = {'penalty': meta_params.hyper_model['simp_penalty'],
-        #                   #   'delta_penalty': meta_params.hyper_model['init_simp_increment']
-        #                   }
-        dynamic_params = {}
-        return task_params, task_static, task_opt_state, dynamic_params
+        model = eqx.combine(outer_params, outer_static)  # Current model
+        inner_params, inner_static = eqx.partition(model, self.inner_filter)
 
-    def inner_opt_callback(self, task_opt_state, dynamic_params):
+        # a. Scale inner_params with hyper-params
+        inner_params = jax.tree.map(lambda x: x*outer_params.hyper_model.init_scale,
+                                    inner_params)
+
+        # b. Inner opt learning rate
+        inner_opt_state = self.inner_opt.init(inner_params)
+        inner_opt_state.hyperparams['learning_rate'] = outer_params.hyper_model.inner_lr
+
+        # c. Dynamic params of the inner
+        dynamic_params = {'penalty': outer_params.hyper_model.simp_penalty,  # ['simp_penalty'],
+                          'delta_penalty': outer_params.hyper_model.init_simp_increment
+                          }
+        # dynamic_params = {}
+        return inner_params, inner_static, inner_opt_state, dynamic_params
+
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
         # Update the penalty
-        # dynamic_params['penalty'] += dynamic_params['delta_penalty']
-        return task_opt_state, dynamic_params
+        dynamic_params['penalty'] += dynamic_params['delta_penalty']
+        return inner_opt_state, dynamic_params

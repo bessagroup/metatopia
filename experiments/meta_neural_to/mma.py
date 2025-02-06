@@ -1,22 +1,14 @@
-from os.path import join
 from pathlib import Path
 
-import equinox as eqx
 import hydra
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import metatopia as mtp
 import nlopt
 import numpy as np
 import pandas as pd
-from common import (
-    get_design_parameterisation,
-)
-
 from metatopia.dataset.to import get_iterator_fn
 from metatopia.filters import get_cone_filter, threshold_design
-from metatopia.utils import get_grid_coords
 from omegaconf import OmegaConf
 
 
@@ -67,16 +59,17 @@ def save_batch_data(
     else:
         metrics_df.to_csv(metrics_file, mode="a", header=False, index=False)
 
+
+    id = problem["id"].item()
+
     # Save design in float16 for space efficiency
-    np.save(designs_dir / f"{problem['id'].item()}.npy", rho.astype(np.float16))
+    np.save(designs_dir / f"{id}.npy", rho.astype(np.float16))
 
     # Save inner losses
     np.save(
         losses_dir / f"{id}.npy",
         losses,
     )
-
-    # Save inner losses
 
 
 @hydra.main(version_base=None, config_path="conf", config_name="meta_test")
@@ -202,6 +195,8 @@ def main(cfg):
         compliance, loss = design_compliance_and_loss(rho, problem)
         compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
         losses = np.array(compliances) / problem["reference_compliance"]
+
+        print(losses)
 
         save_batch_data(
             save_dir,

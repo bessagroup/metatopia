@@ -196,8 +196,6 @@ def main(cfg):
         compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
         losses = np.array(compliances) / problem["reference_compliance"]
 
-        print(losses)
-
         save_batch_data(
             save_dir,
             problem,

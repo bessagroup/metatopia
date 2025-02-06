@@ -1,4 +1,4 @@
-name: ood
+name: test_ood
 Nx: 64
 Ny: 64
 Lx: 64

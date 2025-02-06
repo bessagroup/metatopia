@@ -1,8 +1,0 @@
-name: tuning
-meta_train:
-  name: train
-  seed: 1
-
-meta_test:
-  name: validation
-  seed: 2

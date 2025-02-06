@@ -1,189 +1,214 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import Callable, Dict, List, Optional
 
-import matplotlib as mpl
-import matplotlib.pyplot as plt
+import jax.tree as jt
 import numpy as np
 import pandas as pd
-import seaborn as sns
-from matplotlib.lines import Line2D
-from metatopia import logger
-
-
-MM = 0.0393701  # millimeter in inches (1 mm = 0.0393701 in)
-
-FIGWIDTH_2 = 180 * MM
-FIGWIDTH_1 = 80 * MM
-FIGWIDTH_3 = 50 * MM
-
-SMALL_FIGURE = (FIGWIDTH_1, FIGWIDTH_1)
-LARGE_FIGURE = (FIGWIDTH_2, (10.0 / 16.0) * FIGWIDTH_2)
-TINY_FIGURE = (FIGWIDTH_3, FIGWIDTH_3)
-
-DPI = 300
-
-
-sns.set_palette("Dark2")
-# Matplotlib settings
-mpl.rcdefaults()
-
-mpl.rcParams["font.size"] = 7
-mpl.rcParams["axes.labelsize"] = 7
-mpl.rcParams["xtick.labelsize"] = 7
-mpl.rcParams["ytick.labelsize"] = 7
-mpl.rcParams["legend.fontsize"] = 7
-
-mpl.rcParams["font.family"] = "sans-serif"
-mpl.rcParams["font.sans-serif"] = ["Arial"]
-# mpl.rcParams["pdf.fonttype"] = 42
-
-# Set line widths
-mpl.rcParams["axes.linewidth"] = 0.5
-mpl.rcParams["grid.linewidth"] = 0.5
-mpl.rcParams["lines.linewidth"] = 1.0
-mpl.rcParams["lines.markersize"] = 3
-
-# Seaborn settings
-palette = sns.color_palette("Dark2")
-sns.set_palette(palette)
+from metatopia.dataset.to import get_iterator_fn
 
 
 @dataclass
 class MetaTestResults:
-    """Container for meta-testing results with analysis methods."""
+    """Container for meta-testing results and designs with analysis methods."""
 
-    meta_results: pd.DataFrame
-    std_results: List[pd.DataFrame]
-    mma_results: Optional[pd.DataFrame] = None
+    save_path: Path
+    dataset_name: str
+    steps: int
+    _cached_problems: Dict[int, Dict] = field(default_factory=dict)
+    _cached_designs: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
+    _cached_metrics: Optional[pd.DataFrame] = None
+    _iterator_fn: Optional[Callable] = None
 
-    @classmethod
-    def from_paths(
-        cls,
-        meta_path: Path,
-        std_path: Path,
-        steps: int,
-        dataset_name: Literal["default", "ood", "upscaled"],
-        mma_path: Optional[Path] = None,
-    ):
-        """Load results from directory structure."""
-        # Load meta-learned results
-        meta_results = pd.read_csv(
-            meta_path / dataset_name / "results" / f"{steps}_steps" / "meta_test.csv"
+    def __post_init__(self):
+        """Setup dataset iterator and validate paths."""
+        self.base_path = Path(self.save_path) / self.dataset_name
+        if not self.base_path.exists():
+            raise FileNotFoundError(f"Base path does not exist: {self.base_path}")
+
+        # Get dataset root path from config
+        current_file = Path(__file__).resolve()
+        root_path = current_file.parents[2]
+        data_path = root_path / "data" / "to"
+        self.dataset_root = data_path / self.dataset_name
+
+    @property
+    def iterator_fn(self) -> Callable:
+        """Lazy loading of iterator function."""
+        if self._iterator_fn is None:
+            self._iterator_fn = get_iterator_fn(
+                path=self.dataset_root,
+                seed=0,  # You might want to make this configurable
+            )
+        return self._iterator_fn
+
+    def _load_model_results(self, model_name: str) -> pd.DataFrame:
+        """Load results for a specific model."""
+        metrics_path = (
+            self.base_path / model_name / f"{self.steps}_steps" / "metrics.csv"
         )
-
-        # Load all available standard model results
-        std_results = []
-        std_result_path = std_path / dataset_name / "results" / f"{steps}_steps"
-        std_files = list(std_result_path.glob("std_test_*.csv"))
-
-        if not std_files:
+        if not metrics_path.exists():
             raise FileNotFoundError(
-                f"No standard test results found in {std_result_path}"
+                f"No results found for {model_name} at {metrics_path}"
             )
+        return pd.read_csv(metrics_path)
 
-        for std_file in sorted(std_files, key=lambda x: int(x.stem.split("_")[-1])):
-            std_df = pd.read_csv(std_file)
-            std_results.append(std_df)
-
-        logger.info(
-            f"Loaded meta results and {len(std_results)} standard model results"
+    def _load_model_design(self, model_name: str, id_: int) -> np.ndarray:
+        """Load a specific design for a model."""
+        design_path = (
+            self.base_path
+            / model_name
+            / f"{self.steps}_steps"
+            / "designs"
+            / f"{id_}.npy"
         )
+        if not design_path.exists():
+            raise FileNotFoundError(f"No design found for {model_name}, id {id_}")
+        return np.load(design_path)
 
-        mma_results = None
+    def _load_model_losses(self, model_name: str, id_: int) -> Dict:
+        """Load optimization trajectory for a specific design."""
+        loss_path = (
+            self.base_path
+            / model_name
+            / f"{self.steps}_steps"
+            / "losses"
+            / f"{id_}.npy"
+        )
+        if not loss_path.exists():
+            raise FileNotFoundError(f"No trajectory found for {model_name}, id {id_}")
+        return np.load(loss_path)
 
-        # Load MMA results if available
-        if mma_path:
-            mma_results = pd.read_csv(
-                mma_path / dataset_name / f"{steps}_steps" / "mma_test.csv"
-            )
-        return cls(meta_results, std_results, mma_results)
+    def get_available_models(self) -> List[str]:
+        """Get list of available model results."""
+        models = []
+        # First, check if the base path exists
+        if not self.base_path.exists():
+            raise FileNotFoundError(f"Base path does not exist: {self.base_path}")
 
-    def get_solver_names(self) -> List[str]:
-        """Extract unique solver names from the results."""
-        solver_names = ["meta"]
+        # Look for model directories that contain the expected structure
+        for model_dir in self.base_path.iterdir():
+            if not model_dir.is_dir():
+                continue
 
-        # Add standard solvers (excluding last one if MMA exists)
-        n_std = len(self.std_results)  # Just get the total number
-        solver_names.extend([f"std_{i}" for i in range(n_std)])
+            steps_dir = model_dir / f"{self.steps}_steps"
+            metrics_file = steps_dir / "metrics.csv"
 
-        # Add MMA if available
-        if self.mma_results is not None:
-            solver_names.append("mma")
+            if steps_dir.exists() and metrics_file.exists():
+                models.append(model_dir.name)
 
-        return solver_names
+        return sorted(models)
 
     def to_df(self) -> pd.DataFrame:
         """Merge all results into a single DataFrame with distinct column names."""
-        # Start with meta results
-        merged_df = self.meta_results.copy()
+        if self._cached_metrics is not None:
+            return self._cached_metrics
+
+        try:
+            models = self.get_available_models()
+        except FileNotFoundError as e:
+            print(f"Error finding models: {e}")
+            print(f"Checking path: {self.base_path}")
+            if self.base_path.exists():
+                print("Contents of base directory:")
+                for p in self.base_path.iterdir():
+                    print(f"  {p}")
+            raise
+
+        if not models:
+            raise FileNotFoundError(
+                f"No model results found in {self.base_path}. "
+                f"Expected to find directories containing '{self.steps}_steps/metrics.csv'"
+            )
+
+        # Start with first model's results
+        merged_df = self._load_model_results(models[0]).copy()
         merged_df.columns = [
-            f"{col}_meta" if col != "id" else col for col in merged_df.columns
+            f"{col}_{models[0]}" if col != "id" else col for col in merged_df.columns
         ]
 
-        # Add standard results
-        for i, std_df in enumerate(self.std_results):
-            std_copy = std_df.copy()
-            std_copy.columns = [
-                f"{col}_std_{i}" if col != "id" else col for col in std_copy.columns
+        # Add other models
+        for model in models[1:]:
+            model_df = self._load_model_results(model).copy()
+            model_df.columns = [
+                f"{col}_{model}" if col != "id" else col for col in model_df.columns
             ]
-            merged_df = pd.merge(merged_df, std_copy, on="id")
+            merged_df = pd.merge(merged_df, model_df, on="id")
 
-        # Add MMA results if available
-        if self.mma_results is not None:
-            mma_copy = self.mma_results.copy()
-            mma_copy.columns = [
-                f"{col}_mma" if col != "id" else col for col in mma_copy.columns
-            ]
-            merged_df = pd.merge(merged_df, mma_copy, on="id")
-
+        self._cached_metrics = merged_df
         return merged_df
+
+    def get_solver_names(self) -> List[str]:
+        """Get list of available solver names."""
+        return self.get_available_models()
+
+    def get_design(self, model_name: str, id_: int) -> np.ndarray:
+        """Get a specific design."""
+        if model_name not in self._cached_designs:
+            self._cached_designs[model_name] = {}
+
+        if id_ not in self._cached_designs[model_name]:
+            self._cached_designs[model_name][id_] = self._load_model_design(
+                model_name, id_
+            )
+
+        return self._cached_designs[model_name][id_]
+
+    def get_losses(self, model_name: str, id_: int) -> Dict:
+        """Get optimization trajectory for a specific design."""
+        return self._load_model_losses(model_name, id_)
+
+    def get_problem(self, id_: int) -> Optional[Dict]:
+        """Get problem definition for a specific ID."""
+        if id_ not in self._cached_problems:
+            # Create iterator with batch size 1
+            iterator = self.iterator_fn(batch_size=1)
+
+            for sample in iterator:
+                if sample["id"][0] == id_:
+                    # Extract the first item from each batch dimension
+                    problem = jt.map(lambda x: x[0], sample)
+                    self._cached_problems[id_] = problem
+                    return problem
+
+            return None
+
+        return self._cached_problems[id_]
+
+    def get_problems(self, ids: List[int]) -> Dict[int, Dict]:
+        """Get problem definitions for a list of IDs."""
+        problems = {}
+        for id_ in ids:
+            problem = self.get_problem(id_)
+            if problem is not None:
+                problems[id_] = problem
+            else:
+                print(f"Warning: Problem with ID {id_} not found")
+        return problems
 
     def summarize_statistics(self) -> pd.DataFrame:
         """Compute summary statistics for all models."""
+        models = self.get_available_models()
         stats = []
 
-        # Meta-learned model stats
-        meta_stats = {
-            "model": "Meta-learned",
-            "mean_loss": self.meta_results["loss"].mean(),
-            "std_loss": self.meta_results["loss"].std(),
-            "mean_steps": self.meta_results["steps"].mean(),
-            "mean_compliance": self.meta_results["compliance"].mean(),
-            "mean_volume": self.meta_results["volume"].mean(),
-        }
-        stats.append(meta_stats)
-
-        # Standard model stats (excluding the last one if MMA exists)
-        n_std = (
-            len(self.std_results) - 1
-            if self.mma_results is not None
-            else len(self.std_results)
-        )
-
-        for i in range(n_std):
-            std_df = self.std_results[i]
-            std_stats = {
-                "model": f"Standard {i}",  # Changed to start from 0
-                "mean_loss": std_df["loss"].mean(),
-                "std_loss": std_df["loss"].std(),
-                "mean_steps": std_df["steps"].mean(),
-                "mean_compliance": std_df["compliance"].mean(),
-                "mean_volume": std_df["volume"].mean(),
-            }
-            stats.append(std_stats)
-
-        # MMA stats if available
-        if self.mma_results is not None:
-            mma_df = self.mma_results
-            mma_stats = {
-                "model": "MMA",
-                "mean_loss": mma_df["loss"].mean(),
-                "std_loss": mma_df["loss"].std(),
-                "mean_steps": mma_df["steps"].mean(),
-                "mean_compliance": mma_df["compliance"].mean(),
-                "mean_volume": mma_df["volume"].mean(),
-            }
-            stats.append(mma_stats)
+        for model in models:
+            df = self._load_model_results(model)
+            stats.append(
+                {
+                    "model": model,
+                    "mean_loss": df["loss"].mean(),
+                    "std_loss": df["loss"].std(),
+                    "mean_steps": df["steps"].mean(),
+                    "mean_compliance": df["compliance"].mean(),
+                    "mean_volume": df["volume"].mean(),
+                }
+            )
 
         return pd.DataFrame(stats)
+
+    @classmethod
+    def from_path(
+        cls, save_path: Path, dataset_name: str, steps: int
+    ) -> "MetaTestResults":
+        """Create instance from path configuration."""
+        return cls(save_path=save_path, dataset_name=dataset_name, steps=steps)

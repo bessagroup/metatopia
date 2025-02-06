@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 from common import (
     adapt_until_convergence,
-    AdaptationSummary,
     get_design_parameterisation,
     get_loss_fn,
     load_learned_model,
@@ -25,7 +24,7 @@ from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
 from metatopia.solver import setup_solver_cvxopt
-from metatopia.utils import get_grid_coords, tree_extend
+from metatopia.utils import get_grid_coords
 
 # import optax
 # from jaxtyping import PyTree
@@ -33,6 +32,49 @@ from omegaconf import DictConfig, OmegaConf
 
 
 jax.config.update("jax_enable_x64", True)
+
+
+def save_batch_data(save_dir, adaptation_results, first_batch=False):
+    """Save a single batch of results."""
+    save_dir = Path(save_dir)
+
+    # Create directories
+    designs_dir = save_dir / "designs"
+    designs_dir.mkdir(parents=True, exist_ok=True)
+    losses_dir = save_dir / "losses"
+    losses_dir.mkdir(parents=True, exist_ok=True)
+
+    # Create metrics DataFrame for this batch
+    metrics_df = pd.DataFrame(
+        {
+            "id": adaptation_results.id,
+            "loss": adaptation_results.outer_losses,
+            "bw_loss": adaptation_results.losses_bw,
+            "steps": adaptation_results.steps,
+            "compliance": adaptation_results.outer_metrics["compliance"],
+            "volume": adaptation_results.outer_metrics["volume"],
+        }
+    )
+
+    # Save or append metrics
+    metrics_file = save_dir / "metrics.csv"
+
+    if first_batch:
+        metrics_df.to_csv(metrics_file, index=False)
+    else:
+        metrics_df.to_csv(metrics_file, mode="a", header=False, index=False)
+
+    for i, (design, id) in enumerate(
+        zip(adaptation_results.outer_metrics["design"], adaptation_results.id)
+    ):
+        # Save design in float16 for space efficiency
+        np.save(designs_dir / f"{id}.npy", design.astype(np.float16))
+
+        # Save inner losses
+        np.save(
+            losses_dir / f"{id}.npy",
+            adaptation_results.inner_losses[i][: adaptation_results.steps[i] + 1],
+        )
 
 
 ###############################################################################
@@ -51,18 +93,21 @@ def run_meta_testing(
     steps,
     min_steps,
     tol,
+    save_path,
+    dataset_name,
+    model_name,
 ):
     """Tests a single model at a time."""
     meta_test_iterator = meta_test_iterator_fn(batch_size=batch_size)
 
+    save_dir = Path(save_path) / dataset_name / model_name / f"{steps}_steps"
+    save_dir.mkdir(parents=True, exist_ok=True)
+
     sample_size = sample_size or len(meta_test_iterator) * batch_size
     params, static = eqx.partition(model, inner_filter)
 
-    aggregated_results = None
     samples_processed = 0
-    total_batches = (
-        sample_size + batch_size - 1
-    ) // batch_size  # ceiling division
+    total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
     current_batch = 0
 
     while samples_processed < sample_size:
@@ -85,21 +130,8 @@ def run_meta_testing(
             tol=tol,
         )
 
-        summary_results = AdaptationSummary(
-            outer_losses=adaptation_results.outer_losses,
-            outer_metrics=adaptation_results.outer_metrics,
-            losses_bw=adaptation_results.losses_bw,
-            steps=adaptation_results.steps,
-            id=adaptation_results.id,
-        )
-
-        # Only accumulate the most important results
-        if aggregated_results is None:
-            aggregated_results = summary_results
-        else:
-            aggregated_results = tree_extend(
-                aggregated_results, summary_results, expand_dims=False
-            )
+        # Save batch results to HDF5
+        save_batch_data(save_dir, adaptation_results, current_batch == 1)
         samples_processed += min(remaining, batch_size)
 
         # Log every batch
@@ -111,19 +143,12 @@ def run_meta_testing(
             f"{samples_processed}/{sample_size} samples)."
         )
 
-    column_map = {
-        "id": aggregated_results.id,
-        "loss": aggregated_results.outer_losses,
-        "loss_bw": aggregated_results.losses_bw,
-        "steps": aggregated_results.steps,
-        "compliance": aggregated_results.outer_metrics["compliance"],
-        "volume": aggregated_results.outer_metrics["volume"],
-    }
+    # Log final statistics from the saved CSV
+    metrics_df = pd.read_csv(save_dir / "metrics.csv")
+    mtp.logger.info(f"Average loss: {metrics_df['loss'].mean():.3f}")
+    mtp.logger.info(f"Average steps: {metrics_df['steps'].mean():.1f}")
 
-    df = pd.DataFrame(column_map)
-    designs = aggregated_results.outer_metrics["design"]
-
-    return df, designs
+    return save_dir
 
 
 ###############################################################################
@@ -138,10 +163,8 @@ def main(cfg_test: DictConfig) -> None:
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
     data_path = root_path / "data" / "to"
-    test_path = data_path / cfg_test.dataset.meta_test.name
-    dataset_cfg = OmegaConf.load(
-        data_path / f"{cfg_test.dataset.meta_test.name}.yaml"
-    )
+    test_path = data_path / cfg_test.dataset.name
+    dataset_cfg = OmegaConf.load(data_path / f"{cfg_test.dataset.name}.yaml")
 
     # Topology optimization setup
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
@@ -189,7 +212,7 @@ def main(cfg_test: DictConfig) -> None:
 
     meta_test_iterator_fn = get_iterator_fn(
         path=current_file.parent / test_path,
-        seed=cfg_test.dataset.meta_test.seed,
+        seed=cfg_test.dataset.seed,
     )
 
     mtp.logger.info(
@@ -198,67 +221,26 @@ def main(cfg_test: DictConfig) -> None:
     )
 
     t0 = time.time()
-    mtl_results, mtl_designs = run_meta_testing(
+    meta_save_dir = run_meta_testing(
         learned_model,
         meta_test_iterator_fn,
         inner_filter,
         meta_learner.inner_opt,
         loss_fn,
         thresholded_loss_fn,
+        save_path=cfg_test.model_path,
+        dataset_name=cfg_test.dataset.name,
+        model_name="meta",
         **cfg_test.meta_test,
     )
 
-    mtp.logger.info(f"Average loss (meta): {mtl_results['loss'].mean():.3f}")
-    mtp.logger.info(f"Average steps (meta): {mtl_results['steps'].mean():.3f}")
+    mtp.logger.info(f"Meta-learned model results saved to {meta_save_dir}")
 
-    # Save the results to csv
-    # [TODO Move this code outside of main (?)
-    def save_results(df, save_path, filename):
-        save_path = Path(save_path)
-        results_path = (
-            save_path
-            / cfg_test.dataset.name
-            / "results"
-            / f"{cfg_test.meta_test.steps}_steps"
-        )
-        results_path.mkdir(parents=True, exist_ok=True)
-
-        df.to_csv(
-            results_path / filename,
-            index=False,
-        )
-        mtp.logger.info(f"Results saved to {results_path}.")
-
-    def save_designs(designs, ids, save_path, name):
-        save_path = Path(save_path)
-        designs_path = (
-            save_path
-            / cfg_test.dataset.name
-            / "designs"
-            / f"{cfg_test.meta_test.steps}_steps"
-            / f"{name}"
-        )
-        designs_path.mkdir(parents=True, exist_ok=True)
-        # Save the designs as numpy arrays with id as filename
-        for design, id in zip(designs, ids):
-            np.save(designs_path / f"{id}.npy", design)
-
-        # Save csv (easier to check)
-        for design, id in zip(designs, ids):
-            np.savetxt(designs_path / f"{id}.csv", design, delimiter=",")
-
-        mtp.logger.info(f"Designs saved to {designs_path}.")
-
-    save_results(mtl_results, cfg_test.model_path, "meta_test.csv")
-    save_designs(
-        mtl_designs, mtl_results["id"], cfg_test.model_path, "meta_test"
-    )
-
+    # Test standard models if requested
     if cfg_test.std_model.test:
+        mtp.logger.info("Testing standard models...")
         # Load the training config for standard NRTO
-        cfg_std = OmegaConf.load(
-            join(cfg_test.std_model.path, ".hydra/config.yaml")
-        )
+        cfg_std = OmegaConf.load(join(cfg_test.std_model.path, ".hydra/config.yaml"))
         model_key_std = instantiate(cfg_std.model_key)
         std_model_partial = instantiate(cfg_std.base_model)
 
@@ -276,42 +258,24 @@ def main(cfg_test: DictConfig) -> None:
             )
             inner_opt_std = instantiate(cfg_std.meta_learner.inner_opt)
 
-            # [NOTE]: We use a generic filter here
-            std_results, std_designs = run_meta_testing(
+            std_save_dir = run_meta_testing(
                 base_model,
                 meta_test_iterator_fn,
                 inner_filter_std,
                 inner_opt_std,
                 loss_fn,
                 thresholded_loss_fn,
+                save_path=cfg_test.std_model.path,
+                dataset_name=cfg_test.dataset.name,
+                model_name=f"std_{i}",
                 **cfg_test.meta_test,
             )
 
-            save_results(
-                std_results,
-                cfg_test.std_model.path,
-                f"std_test_{i}.csv",
-            )
+            mtp.logger.info(f"Standard model {i + 1} results saved to {std_save_dir}")
 
-            save_designs(
-                std_designs,
-                std_results["id"],
-                cfg_test.model_path,
-                f"std_test_{i}",
-            )
-
-            mtp.logger.info(
-                f"Average loss (std_{i}): {std_results['loss'].mean():.3f}"
-            )
-
-            mtp.logger.info(
-                f"Average steps (std_{i}): {std_results['steps'].mean():.3f}"
-            )
-
-        t1 = time.time()
-        elapsed = t1 - t0
-
-        mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
+    t1 = time.time()
+    elapsed = t1 - t0
+    mtp.logger.info(f"Testing completed in {elapsed:.3f} seconds.")
 
 
 if __name__ == "__main__":

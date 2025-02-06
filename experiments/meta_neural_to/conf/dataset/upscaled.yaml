@@ -1,8 +1,0 @@
-name: upscaled
-meta_train:
-  name: train
-  seed: 1
-
-meta_test:
-  name: upscaled
-  seed: 2

@@ -14,7 +14,7 @@
 #SBATCH --nodelist=gnode03
 
 # Output file
-#SBATCH --output=logs/slurm-%j.out
+#SBATCH --output=logs/multitrain-%j.out
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
@@ -25,5 +25,5 @@ conda activate jax
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch
 
-cd $SCRATCHDIR/metatopia/experiments/meta_topology_optimization
+cd $SCRATCHDIR/metatopia/experiments/meta_neural_to
 python meta_train.py --multirun

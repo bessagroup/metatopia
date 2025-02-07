@@ -14,7 +14,7 @@
 #SBATCH --nodelist=gnode03
 
 # Output file
-#SBATCH --output=logs/multitrain-%j.out
+#SBATCH --output=logs/multi_train-%j.out
 
 # Create logs directory if it doesn't exist
 mkdir -p logs

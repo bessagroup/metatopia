@@ -7,7 +7,7 @@ outermost_linear: True
 omega_0: 30.0
 modulate_scale: True
 modulate_shift: True
-latent_dim: 512
+latent_dim: 8192
 key:
   _target_: jax.random.key
   seed: 420

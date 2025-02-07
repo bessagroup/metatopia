@@ -47,7 +47,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-# mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams['pdf.fonttype'] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5
@@ -161,6 +161,9 @@ def calculate_performance_ratios(
         for col in results_df.columns
         if col.startswith(metric) and any(name in col for name in solver_names)
     ]
+
+    # Sort alphabetically
+    solvers = sorted(solvers)
 
     # Calculate ratios
     best_metrics = results_df[solvers].min(axis=1)
@@ -406,6 +409,9 @@ def plot_design(
 
     if title:
         ax.set_title(title)
+
+    if save_path and save_name:
+        save_figure(fig, save_path, save_name)
 
     return fig, ax
 

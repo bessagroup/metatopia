@@ -2,6 +2,7 @@
 Neural topology optimization models.
 """
 
+from .cnn import HoyerCNN
 from .context_mlp import ContextMLP
 from .fourier_mlp import FourierFeatures, FourierMLP
 from .siren import (

@@ -2,13 +2,22 @@
 Miscellaneous utilities for the metatopia package.
 """
 
-from .misc import get_grid_coords, load_tree, serialise_array, serialise_tree
+from .misc import (
+    get_grid_coords,
+    load_tree,
+    process_strain_energy,
+    serialise_array,
+    serialise_tree,
+)
 from .plot_utils import (
     plot_design,
     plot_losses,
     plot_meta_losses,
     plot_performance_profiles,
     plot_sinusoids,
+    SMALL_FIG,
+    MEDIUM_FIG,
+    BIG_FIG,
 )
 from .tree_utils import (
     tree_add_scalar_mul,
@@ -37,4 +46,5 @@ __all__ = [
     "serialise_tree",
     "load_tree",
     "plot_sinusoids",
+    "process_strain_energy",
 ]

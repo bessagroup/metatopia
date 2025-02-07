@@ -60,12 +60,8 @@ def global_normalization(inputs, epsilon=1e-6):
     jnp.ndarray
         Normalized tensor.
     """
-    mean = jnp.mean(
-        inputs, axis=tuple(range(len(inputs.shape))), keepdims=True
-    )
-    variance = jnp.var(
-        inputs, axis=tuple(range(len(inputs.shape))), keepdims=True
-    )
+    mean = jnp.mean(inputs, axis=tuple(range(len(inputs.shape))), keepdims=True)
+    variance = jnp.var(inputs, axis=tuple(range(len(inputs.shape))), keepdims=True)
     net = inputs - mean
     net = net * jax.lax.rsqrt(variance + epsilon)
     return net
@@ -193,9 +189,7 @@ def variance_scaling_init(
 
     fan_in = shape[1] if len(shape) == 2 else jnp.prod(jnp.array(shape[1:]))
     fan_out = shape[0]
-    receptive_field_size = (
-        1 if len(shape) == 2 else jnp.prod(jnp.array(shape[2:]))
-    )
+    receptive_field_size = 1 if len(shape) == 2 else jnp.prod(jnp.array(shape[2:]))
 
     if mode == "fan_in":
         scale /= max(1.0, fan_in)
@@ -248,7 +242,7 @@ def orthogonal_init(key, shape, gain=1.0):
     return gain * q
 
 
-class CNNModel(eqx.Module):
+class HoyerCNN(eqx.Module):
     """Convolutional neural network model.
 
     This is a decoder-like model that takes a latent vector as input and
@@ -292,7 +286,7 @@ class CNNModel(eqx.Module):
         latent_scale=1.0,
         activation=jax.nn.tanh,
         normalization=global_normalization,
-        output_sigmoid=False
+        output_sigmoid=False,
     ):
         """Constructs the neural network graph.
 
@@ -357,8 +351,9 @@ class CNNModel(eqx.Module):
         self.design_shape = design_shape
         total_resizes = jnp.prod(jnp.array(resizes))
 
-        h, w = int(design_shape[0] // total_resizes), int(
-            design_shape[1] // total_resizes
+        h, w = (
+            int(design_shape[0] // total_resizes),
+            int(design_shape[1] // total_resizes),
         )
 
         self.dense_shape = (h, w, dense_channels)
@@ -390,8 +385,9 @@ class CNNModel(eqx.Module):
 
             layers.append(conv)
             if offset_scale is not None:
-                layers.append(AddOffset((filters, current_h, current_w),
-                              scale=offset_scale))
+                layers.append(
+                    AddOffset((filters, current_h, current_w), scale=offset_scale)
+                )
 
             in_channels = filters
 
@@ -403,22 +399,10 @@ class CNNModel(eqx.Module):
         self.activation = activation
 
     def __call__(self, x=None):
-        net = self.z
-        net = self.fc1(net)
+        net = self.fc1(self.z)
         net = net.reshape(self.dense_shape)
         net = net.transpose((2, 0, 1))
         for layer in self.layers:
             net = layer(net)
         # Squeeze the first dimension to get output in design_shape
         return net[0, :, :]
-
-
-if __name__ == "__main__":
-    key = jax.random.PRNGKey(0)
-    Ny, Nx = 32, 64
-    design_shape = (Ny, Nx)
-    model = CNNModel(key, design_shape=design_shape)
-    x = jax.random.normal(key, (1,))
-    y = model(x)
-    print(y.shape)
-    print(y)

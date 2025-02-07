@@ -178,7 +178,7 @@ def main(cfg_test: DictConfig) -> None:
     base_model = base_model_partial(key=model_key)
 
     design_parameterisation = get_design_parameterisation(
-        domain_shape, cfg_test.top_opt.filter_radius
+        domain_shape, cfg_test.top_opt.relative_r_min
     )
 
     _get_loss_fn = partial(

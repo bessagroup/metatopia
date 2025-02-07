@@ -3,6 +3,7 @@ Common functions used for running topology optimisation experiments.
 """
 
 import os
+from functools import partial
 from typing import Any, Callable, Literal, Tuple
 
 import equinox as eqx
@@ -14,8 +15,8 @@ import metatopia.utils as mtpu
 import optax
 from jaxtyping import PyTree
 from metatopia.filters import (
-    get_cone_filter,
-    get_hoyer_filter,
+    cone_filter,
+    hoyer_volume_enforcing_filter,
     threshold_design,
 )
 from metatopia.utils import (
@@ -29,20 +30,23 @@ jax.config.update("jax_enable_x64", True)
 ###############################################################################
 # Design parameterisation and loss functions
 ###############################################################################
-def get_design_parameterisation(domain_shape, filter_radius):
+def get_design_parameterisation(domain_shape, relative_r_min):
     """
     Returns the mapping from decision variables to the design space.
     """
-    density_filter = get_cone_filter(domain_shape, filter_radius=filter_radius)
-    hoyer_filter = get_hoyer_filter()
+    # Check that r_min is betweeen 0 and 1
+    if not 0.0 < relative_r_min < 1.0:
+        raise ValueError("r_min must be between 0 and 1.")
+
+    r_min = relative_r_min * domain_shape[0]
+    density_filter = partial(cone_filter, domain_shape=domain_shape, r_min=r_min)
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(input)
         rho *= 10.0  # Boost the signal prior to filtering
-        rho = density_filter(rho, sample)  # Volume preserving
-        rho = hoyer_filter(rho, sample)  # Enforce volume
-
+        rho = density_filter(rho)  # Volume preserving
+        rho = hoyer_volume_enforcing_filter(rho, sample["target_vf"])
         return rho.reshape(domain_shape)
 
     return design_parameterisation

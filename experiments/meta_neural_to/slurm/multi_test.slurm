@@ -26,4 +26,4 @@ conda activate jax
 SCRATCHDIR=$HOME/scratch
 
 cd $SCRATCHDIR/metatopia/experiments/meta_neural_to
-python meta_train.py --multirun
+python meta_test.py --multirun

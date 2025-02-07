@@ -100,7 +100,7 @@ def main(cfg: DictConfig) -> None:
         base_model = load_tree(base_model, cfg.resume_from_checkpoint, "learned_model")
 
     design_parameterisation = get_design_parameterisation(
-        domain_shape, cfg.top_opt.filter_radius
+        domain_shape, cfg.top_opt.relative_r_min
     )
 
     # Loss functions for continuous designs

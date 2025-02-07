@@ -5,16 +5,22 @@ defaults:
 - _self_
 
 
-model_path: /home/igork/projects/metatopia/runs/LetsGoBack/31-01_12-04
+model_path: /mnt/beegfs/scratch/igor.kuszczak/metatopia/experiments/meta_neural_to/runs/NewExperiments/24-01_10-34
 
 meta_test:
-  steps: 10
+  steps: 200
   min_steps: 10
-  batch_size: 5
-  sample_size: 10
+  batch_size: 100
+  sample_size: 
   tol: 1e-5
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/LetsGoBack/31-01_12-04
-  n_inits: 1
+  path: /mnt/beegfs/scratch/igor.kuszczak/metatopia/experiments/meta_neural_to/runs/NewExperiments/24-01_10-34
+  n_inits: 3
+
+
+hydra:
+  sweeper:
+    params:
+      dataset: test_id, test_ood

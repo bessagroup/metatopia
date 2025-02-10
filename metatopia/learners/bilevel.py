@@ -7,6 +7,7 @@ from jaxtyping import PyTree
 import jax
 from .base_learner import AbstractMetaLearner
 from abc import abstractmethod
+from collections import namedtuple
 
 AxisSpec = Union[bool, Callable[[Any], bool]]
 
@@ -59,7 +60,8 @@ class AbstractBilevelOpt(AbstractMetaLearner):
                vec_invHess_fn: Callable = None,
                **other_ad_kwargs: dict):
         # get the outer_gradient
-        (outer_loss, aux), outer_grad = self.outer_grad(
+        outer_grad_fn = self.outer_grad  # eqx.filter_jit(self.outer_grad)
+        (outer_loss, aux), outer_grad = outer_grad_fn(
             outer_params,
             outer_static,
             train_batch,
@@ -82,14 +84,18 @@ class BilevelContainerModel(eqx.Module):
     """
 
     inner_model: eqx.Module
-    hyper_model: dict
+    hyper_model: namedtuple
 
     def __init__(
             self,
             inner_model: eqx.Module,
-            hyper_model: dict = None):
+            hyper_params: dict = None):
         self.inner_model = inner_model
-        self.hyper_model = hyper_model
+        # Convert to jnp arrays
+        hyper_model = {k: jnp.array(v) for k, v in hyper_params.items()}
+        # convert to NamedTuple and store
+        self.hyper_model = namedtuple(
+            "x", hyper_model.keys())(*hyper_model.values())
 
     def __call__(self, x):
         return self.inner_model(x)
@@ -160,4 +166,33 @@ class BLOTO_TEST(AbstractBilevelOpt):
     def inner_opt_callback(self, inner_opt_state, dynamic_params):
         # Update the penalty
         dynamic_params['penalty'] += dynamic_params['delta_penalty']
+        return inner_opt_state, dynamic_params
+
+
+class BLOTO_MBB_2D(AbstractBilevelOpt):
+    """Bilevel optimization for tuning inner learning rate.
+    """
+    base_model: eqx.Module
+    inner_opt: optax.GradientTransformation
+    outer_opt: optax.GradientTransformation
+    inner_loss_fn: Callable
+    outer_loss_fn: Callable
+    inner_filter: PyTree[AxisSpec]
+    outer_filter: PyTree[AxisSpec]
+    name: str = "mbb_2d"
+
+    def setup_inner_opt_params(self, outer_params, outer_static):
+        """Transfer knowledge from outer to inner loop
+        """
+        model = eqx.combine(outer_params, outer_static)  # Current model
+        inner_params, inner_static = eqx.partition(model, self.inner_filter)
+        inner_opt_state = self.inner_opt.init(inner_params)
+
+        # c. Dynamic params of the inner
+        dynamic_params = {'penalty': outer_params.hyper_model.simp_penalty,
+                          'beta': outer_params.hyper_model.projection_beta
+                          }
+        return inner_params, inner_static, inner_opt_state, dynamic_params
+
+    def inner_opt_callback(self, inner_opt_state, dynamic_params):
         return inner_opt_state, dynamic_params

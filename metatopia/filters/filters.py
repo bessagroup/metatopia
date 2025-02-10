@@ -8,9 +8,9 @@ import optimistix as optx
 
 
 # This wrapper allows for dynamically configuring the filters
-def get_hoyer_filter():
-    def _hoyer_filter(design, sample):
-        return hoyer_volume_enforcing_filter(design, sample["target_vf"])
+def get_hoyer_filter(target_vf: float):
+    def _hoyer_filter(design):
+        return hoyer_volume_enforcing_filter(design, target_vf)
 
     return _hoyer_filter
 
@@ -19,7 +19,7 @@ def get_cone_filter(
     domain_shape,
     filter_radius: float,
 ):
-    def _cone_filter(design, sample):
+    def _cone_filter(design):
         return cone_filter(design, domain_shape, filter_radius)
 
     return _cone_filter

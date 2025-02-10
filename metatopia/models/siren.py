@@ -274,7 +274,7 @@ class Siren(eqx.Module):
         hidden_layers: int,
         out_features: int,
         outermost_linear: bool = False,
-        omega_0: float = 30.0,
+        omega_0: float = 33.0,
         *,
         key: jr.PRNGKey,
     ):

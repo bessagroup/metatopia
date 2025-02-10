@@ -153,7 +153,8 @@ def get_filters(
         )
         meta_filter = jt.map(eqx.is_array, model.hyper_model)
         meta_filter = eqx.tree_at(
-            lambda tree: tree.hyper_model, base_filter, meta_filter
+            # Change to task_filter for large-scale demo
+            lambda tree: tree.hyper_model, task_filter, meta_filter
         )
         return task_filter, meta_filter
 

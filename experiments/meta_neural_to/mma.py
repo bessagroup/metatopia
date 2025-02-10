@@ -88,7 +88,7 @@ def main(cfg):
     r_min = relative_r_min * domain_shape[0]
     density_filter = partial(cone_filter, domain_shape=domain_shape, r_min=r_min)
     dataset_name = cfg.dataset.name
-    
+
     model_name = "mma"
 
     steps = cfg.meta_test.steps
@@ -98,7 +98,7 @@ def main(cfg):
     def create_optimization_functions(problem):
         def design_parameterisation(x):
             rho = x.reshape(domain_shape)
-            rho = density_filter(rho, problem)
+            rho = density_filter(rho)
             return rho.reshape(domain_shape)
 
         @jax.jit

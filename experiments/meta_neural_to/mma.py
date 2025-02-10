@@ -8,8 +8,9 @@ import nlopt
 import numpy as np
 import pandas as pd
 from metatopia.dataset.to import get_iterator_fn
-from metatopia.filters import get_cone_filter, threshold_design
+from metatopia.filters import cone_filter, threshold_design
 from omegaconf import OmegaConf
+from functools import partial
 
 
 jax.config.update("jax_enable_x64", True)
@@ -59,7 +60,6 @@ def save_batch_data(
     else:
         metrics_df.to_csv(metrics_file, mode="a", header=False, index=False)
 
-
     id = problem["id"].item()
 
     # Save design in float16 for space efficiency
@@ -83,11 +83,12 @@ def main(cfg):
 
     # Setup the solver
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
-    density_filter = get_cone_filter(
-        domain_shape, filter_radius=cfg.top_opt.filter_radius
-    )
 
+    relative_r_min = cfg.top_opt.relative_r_min
+    r_min = relative_r_min * domain_shape[0]
+    density_filter = partial(cone_filter, domain_shape=domain_shape, r_min=r_min)
     dataset_name = cfg.dataset.name
+    
     model_name = "mma"
 
     steps = cfg.meta_test.steps
@@ -207,8 +208,6 @@ def main(cfg):
             steps=opt.get_numevals() - 1,
             first_batch=i == 0,
         )
-
-
 
 
 if __name__ == "__main__":

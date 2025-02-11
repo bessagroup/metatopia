@@ -1,0 +1,91 @@
+# Main configuration file for the meta_to experiment
+f3dasm:
+  domain:
+    input:
+      num_unroll_steps:  # Parameter 1
+        type: int
+        low: 1
+        high: 10
+        step: 3
+  mode: "sequential"
+  path: "/Users/suryanarayanan/Desktop/Phd/Repos/metatopia/experiments/bi_level_optimization/bilevel_TO/outputs/2025-02-11/14-43-24"
+  exp_data_from_sampling: True
+  hpc:
+    jobid: -1
+
+top_opt: 
+  Nx: 150 
+  Ny: 50
+  Lx: 3
+  Ly: 1
+  young: 1.0
+  poisson: 0.3
+  young_min: 1e-9
+  penalty: 3.0
+  r_min: 2
+  box_enforce_fn: "sine"
+  with_jvp: True
+  vmap_over_input: True  # True for SIREN,MLP and False for CNN
+
+autodiff_args:
+  use_IFT: False
+  vec_invHess_fn: "identity"
+  kwargs: {}
+
+base_model:
+  _target_: metatopia.models.Siren
+  in_features: 2
+  out_features: 1
+  hidden_features: 256
+  hidden_layers: 2
+  outermost_linear: True
+  key:
+    _target_: jax.random.PRNGKey
+    seed: 429
+
+hyper_params:
+  enforce_bounds: False
+  box_enforce_fn: "sine"
+  simp_penalty:
+    init: 5.0
+    lb: 2.0
+    ub: 10.0
+  projection_beta:
+    init: 10.0
+    lb: 1.0
+    ub: 25.0
+
+problem:
+  _target_: metatopia.dataset.to.mbb_beam
+  width: ${top_opt.Nx}
+  height: ${top_opt.Ny}
+  target_vf: 0.5
+
+meta_learner:
+  _target_: metatopia.learners.bilevel.BLOTO_MBB_2D
+  _partial_: True
+  outer_opt:
+    _target_: optax.adam
+    learning_rate: 1e-2
+
+task_opt:
+    _target_: optax.adam
+    learning_rate: 1e-3
+
+filters: bilevel_igor
+outer_loss_factor: 0.0
+
+meta_train:
+  meta_steps: 3
+  task_steps: 3
+  log_every_n: 2
+
+meta_test:
+  task_steps: 10
+
+# Output directory settings
+hydra:
+  job:
+    name: "single_task_to"  
+  run:
+    dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"

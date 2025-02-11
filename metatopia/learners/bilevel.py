@@ -1,6 +1,13 @@
+"""Bilevel optimization.
+
+
+Todo:
+- [] Model serialization
+"""
 from typing import Any, Callable, Union
 import equinox as eqx
 import equinox.internal as eqxi
+import jax.flatten_util
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree
@@ -77,6 +84,14 @@ class AbstractBilevelOpt(AbstractMetaLearner):
         metrics = aux.outer_metrics  # TODO: fix this
         return outer_params, outer_static, outer_opt_state, outer_loss, metrics
 
+    # Helper functions
+    @property
+    def outer_param_keys(self):
+        return self.base_model.hyper_model._fields
+
+    # @property
+    # def outer_norm(self)
+
 
 class BilevelContainerModel(eqx.Module):
     """
@@ -96,6 +111,10 @@ class BilevelContainerModel(eqx.Module):
         # convert to NamedTuple and store
         self.hyper_model = namedtuple(
             "x", hyper_model.keys())(*hyper_model.values())
+
+    # @property
+    # def flat_params_and_skeleton(self):
+    #     return jax.flatten_util.ravel_pytree(self.inner_model)
 
     def __call__(self, x):
         return self.inner_model(x)
@@ -196,3 +215,14 @@ class BLOTO_MBB_2D(AbstractBilevelOpt):
 
     def inner_opt_callback(self, inner_opt_state, dynamic_params):
         return inner_opt_state, dynamic_params
+
+    # @staticmethod
+    # def save(object: AbstractBilevelOpt, path: str) -> str:
+    #     ...
+
+    # @classmethod
+    # def load(cls, path: str) -> AbstractBilevelOpt:
+    #     _path = Path(path)
+
+    #     ...
+    #     return cls(...)

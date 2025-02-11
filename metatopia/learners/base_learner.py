@@ -473,6 +473,27 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         """
         pass
 
+    # Helpers
+    def get_outer_params_and_static(self) -> Tuple[PyTree, PyTree]:
+        return eqx.partition(self.base_model, self.outer_filter)
+
+    def get_inner_params_and_static(self) -> Tuple[PyTree, PyTree]:
+        return eqx.partition(self.base_model, self.inner_filter)
+
+    def run_inner_optimization(self, num_steps: int, data_batch):
+        outer_params, outer_static = self.get_outer_params_and_static()
+        # a. Inject
+        (inner_params, inner_static, inner_opt_state,
+         dynamic_params) = self.setup_inner_opt_params(
+            outer_params, outer_static)
+        # b. Adapt - Run inner optimization
+        (adapted_inner_params, inner_losses,
+         inner_metrics, dynamic_params) = self.adapt(
+            inner_params, inner_static,
+            data_batch, num_steps, inner_opt_state,
+            dynamic_params, first_order=True)
+        return adapted_inner_params, inner_losses, inner_metrics, dynamic_params
+
 
 def meta_learn(
     meta_learner: AbstractMetaLearner,

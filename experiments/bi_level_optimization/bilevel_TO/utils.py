@@ -14,6 +14,8 @@ from metatopia.filters import (
     threshold_design,
     get_xu_volume_preserving_filter
 )
+import metatopia as mtp
+import numpy as np
 
 
 class MockTaskIterator(AbstractTaskIterator):
@@ -99,7 +101,7 @@ def get_enforce_box_constraint_fn(
 
 
 def get_design_parameterisation(domain_shape, filter_radius=2.0, target_vf=0.5,
-                                box_enforce_func="sine"):
+                                box_enforce_func="sine", vmap_over_input=True):
     """
     Returns the mapping from decision variables to the design space.
     """
@@ -113,7 +115,10 @@ def get_design_parameterisation(domain_shape, filter_radius=2.0, target_vf=0.5,
 
     def design_parameterisation(input, params, static, beta):
         model = eqx.combine(params, static)
-        rho = jax.vmap(model)(input)
+        if vmap_over_input:
+            rho = jax.vmap(model)(input)
+        else:
+            rho = model(input)
         rho = enforce_box_constr(rho)
         # rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
@@ -142,3 +147,68 @@ def smooth_square_fn(x, c=1, n=40):
     x = 2*x - 1
     val = 1 / (1 + (x/c)**n)
     return val
+
+
+def get_hyper_param_dict(hyper_param_details):
+    """Remove special keyword arguments from hyper-parameter details."""
+    h_dict = {k: v['init'] for k, v in hyper_param_details.items()
+              if k not in ["enforce_bounds", "box_enforce_fn"]}
+    return h_dict
+
+
+def get_bounding_fns(hyper_param_details):
+    """Get bounding functions for hyper-parameters.
+
+    Construct a dictionary of functions that enforce box constraints on
+    hyper-parameters.
+
+    Notes
+    1. The bounding functions are identity functions if the hyper-parameters
+    are not bounded.
+    2. Special keyword arguments are:
+        - enforce_bounds: bool
+        - box_enforce_fn: str
+    """
+    hyper_params = get_hyper_param_dict(hyper_param_details)
+    bounding_fns = {}
+    if hyper_param_details.get("enforce_bounds"):
+        # Bounded hyper-parameters
+        for k, v in hyper_param_details.items():
+            # Skip special keyword arguments
+            if k not in ["enforce_bounds", "box_enforce_fn"]:
+                bounds = v["lb"], v["ub"]
+                bounding_fns[k] = get_enforce_box_constraint_fn(
+                    func=hyper_param_details.get("box_enforce_fn"),
+                    lb=bounds[0], ub=bounds[1])
+    else:
+        bounding_fns = {k: lambda x: x for k in hyper_params.keys()}
+    return bounding_fns
+
+
+def get_topopt_components(cfg):
+    coords = mtp.utils.get_grid_coords((cfg.top_opt.Ny, cfg.top_opt.Nx))
+    solver = mtp.solver.setup_solver_cvx_opt_ad_wrapped(cfg.top_opt,
+                                                        cfg.top_opt.with_jvp)
+    design_parameterization = get_design_parameterisation(
+        (cfg.top_opt.Ny, cfg.top_opt.Nx), cfg.top_opt.r_min,
+        cfg.problem.target_vf, cfg.top_opt.box_enforce_fn,
+        vmap_over_input=cfg.top_opt.vmap_over_input)
+    return coords, solver, design_parameterization
+
+
+def jax_to_numpy_pytrees(pytree):
+    """Convert jax pytree to numpy pytree for saving."""
+    return jax.tree_map(lambda x: np.array(x) if isinstance(x, jax.Array) else None, pytree)
+
+
+def store_pytree_to_disk(pytree, path):
+    """Store a pytree to disk."""
+    npy_tree = jax_to_numpy_pytrees(pytree)
+    np.save(path, npy_tree)
+    return path
+
+
+def load_pytree_from_disk(path):
+    """Load a pytree from disk."""
+    npy_tree = np.load(path, allow_pickle=True)
+    return jax.tree_map(lambda x: jnp.array(x) if x is not None else None, npy_tree)

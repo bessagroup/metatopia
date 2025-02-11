@@ -15,66 +15,112 @@
     - Outer obj: c_p=1
 
 ToDo:
--  [] Implement reparameterization of hyper-parameters
 -  [] Outer opt- hyper-parameter tuning
 
 Other details
 - Max TO iterations in paper =?
 - 26 samples [lets take 26*50 = 1300]
 """
-import hydra
+from f3dasm.datageneration import DataGenerator
+# from f3dasm.hydra_tools import update_config_with_experiment_sample
 import time
 import jax
 import metatopia as mtp
 from hydra.utils import instantiate
 from omegaconf import DictConfig
-import optax
+import optax        # noqa
 from metatopia.learners import AUTODIFF_IFT_INV_HESS_FNS
-
 from utils import (MockTaskIterator, run_meta_training,
-                   get_design_parameterisation, discreteness_measure,
-                   get_enforce_box_constraint_fn)
+                   get_bounding_fns, discreteness_measure,
+                   get_topopt_components, get_hyper_param_dict,
+                   store_pytree_to_disk, load_pytree_from_disk)
 from metatopia.learners.bilevel import BilevelContainerModel
 
 jax.config.update("jax_enable_x64", True)
-# Diable JIT for now
-# jax.config.update("jax_disable_jit", True)
-
-# optimizer_dict = {
-#     "adam": optax.adam,
-# }
 
 
-@hydra.main(version_base=None, config_path="conf", config_name="conf_mbb_2d")
-def main(cfg: DictConfig) -> None:
+class BLTO_MBB_2D_GEN(DataGenerator):
+    """Performs BLTO with MBB problem with 2 outer params."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        learner, itr_fn = get_meta_learner(cfg)
+        self.meta_learner = learner
+        self.itr_fn = itr_fn  # Mock iterator
+
+    # def arm(self, experiment_data):
+    #     pass
+
+    def execute(self):  # One row only
+        # config = update_config_with_experiment_sample(config=self.cfg,
+        #                                               experiment_sample=self.experiment_sample,
+        #                                               force_add=False)
+        # Set the study's parameters from sample
+        unroll_itr = self.experiment_sample.input_data['num_unroll_steps']
+        self.cfg.meta_train.task_steps = unroll_itr
+
+        # Training
+        use_ift = self.cfg.autodiff_args.use_IFT
+        vec_invHess_fn = AUTODIFF_IFT_INV_HESS_FNS[
+            self.cfg.autodiff_args.vec_invHess_fn]
+
+        t0 = time.time()
+        meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
+            self.meta_learner,
+            train_iterator_fn=self.itr_fn,
+            vec_invHess_fn=vec_invHess_fn,
+            use_ift=use_ift,
+            **self.cfg.autodiff_args.kwargs,
+            **self.cfg.meta_train
+        )
+        t1 = time.time()
+        elapsed = t1 - t0
+        self.experiment_sample.store(
+            name="outer_loss_train", object=float(meta_losses[-1]))
+        self.experiment_sample.store(
+            name="elapsed_time", object=float(elapsed))
+        # store the obtained hyper-parameters
+        h_param_keys = meta_learner.outer_param_keys
+        for key in h_param_keys:
+            self.experiment_sample.store(
+                name=key, object=float(getattr(meta_learned_model.hyper_model, key)))
+        # self.experiment_sample.store(
+        #     name="meta_model", object=meta_learned_model, to_disk=True,
+        #     store_function=..., load_function=...)
+
+        # Testing
+        # Use the meta-learned hyper-parameters and run full TO
+        train_iterator = self.itr_fn(batch_size=1)
+        train_batch = mtp.dataset.get_next(train_iterator)
+        adapted_inner_params, inner_losses, inner_metrics, dynamic_params = \
+            meta_learner.run_inner_optimization(self.cfg.meta_test.task_steps,
+                                                train_batch)
+        self.experiment_sample.store(
+            name="inner_loss_test", object=float(inner_losses[0, -1]))  # There is a leading task dimension
+
+        # Store non-scalars
+        losses = {"meta_losses": meta_losses, "inner_losses": inner_losses, }
+        self.experiment_sample.store(
+            name="losses", object=losses, to_disk=True,
+            store_function=store_pytree_to_disk, load_function=load_pytree_from_disk)
+        self.experiment_sample.store(
+            name="inner_metrics", object=inner_metrics, to_disk=True,
+            store_function=store_pytree_to_disk, load_function=load_pytree_from_disk)
+        # Clear caches
+        jax.clear_caches()
+
+
+def get_meta_learner(cfg: DictConfig) -> None:
     # 1. Outer optimization details
-    outer_loss_factor = cfg.outer_loss_factor
     hyper_param_details = cfg.hyper_params
-    hyper_params = {k: v["init"]
-                    for k, v in hyper_param_details.items() if k not in ["enforce_bounds",
-                                                                         "box_enforce_fn"]}
-
-    bounding_fns = {}
-    if hyper_param_details.enforce_bounds:
-        for k, v in hyper_param_details.items():
-            if k not in ["enforce_bounds", "box_enforce_fn"]:
-                bounds = v["lb"], v["ub"]
-                bounding_fns[k] = get_enforce_box_constraint_fn(
-                    func=hyper_param_details.box_enforce_fn,
-                    lb=bounds[0], ub=bounds[1])
-    else:
-        bounding_fns = {k: lambda x: x for k in hyper_params.keys()}
+    outer_loss_factor = cfg.outer_loss_factor
+    hyper_params_filtered = get_hyper_param_dict(hyper_param_details)
+    bounding_fns = get_bounding_fns(hyper_param_details)
 
     # 2. Inner TO setup
     inner_model = instantiate(cfg.base_model)  # Neural TO model
-    domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
-    coords = mtp.utils.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvx_opt_ad_wrapped(cfg.top_opt,
-                                                        cfg.top_opt.with_jvp)
+    coords, solver, design_parameterisation = get_topopt_components(cfg)
     sample = instantiate(cfg.problem)
-    design_parameterisation = get_design_parameterisation(
-        domain_shape, cfg.top_opt.r_min, sample['target_vf'],
-        cfg.top_opt.box_enforce_fn)
 
     # 3. Make the loss functions
 
@@ -107,7 +153,7 @@ def main(cfg: DictConfig) -> None:
 
     # 3. Make the meta-learner
     base_model = BilevelContainerModel(
-        inner_model=inner_model, hyper_params=hyper_params)
+        inner_model=inner_model, hyper_params=hyper_params_filtered)
     task_filter, meta_filter = mtp.learners.get_filters(
         name=cfg.filters, model=base_model)
 
@@ -116,46 +162,11 @@ def main(cfg: DictConfig) -> None:
 
     meta_learner_partial = instantiate(cfg.meta_learner)
     task_opt = instantiate(cfg.task_opt)
-    # scheduler = optax.schedules.warmup_cosine_decay_schedule(
-    #     init_value=cfg.task_opt.learning_rate,
-    #     peak_value=0.5,
-    #     warmup_steps=50,
-    #     decay_steps=500,
-    # )
-    # outer_opt = optax.inject_hyperparams(
-    #     optax.adam)(learning_rate=cfg.task_opt.learning_rate)
-
     meta_learner = meta_learner_partial(
         base_model=base_model,
         outer_loss_fn=outer_loss_fn,
         inner_loss_fn=inner_loss_fn,
         inner_filter=task_filter,
         outer_filter=meta_filter,
-        inner_opt=task_opt,
-        # outer_opt=outer_opt,
-    )
-
-    mtp.logger.info(f"Running meta-training with {meta_learner.name}.")
-
-    # Training
-    use_ift = cfg.autodiff_args.use_IFT
-    vec_invHess_fn = AUTODIFF_IFT_INV_HESS_FNS[
-        cfg.autodiff_args.vec_invHess_fn]
-
-    t0 = time.time()
-    meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
-        meta_learner, train_iterator_fn=mock_iterator_fn,
-        vec_invHess_fn=vec_invHess_fn,
-        use_ift=use_ift, **cfg.autodiff_args.kwargs, **cfg.meta_train
-    )
-    t1 = time.time()
-    elapsed = t1 - t0
-    mtp.logger.info(f"Training completed in {elapsed:.3f} seconds.")
-
-    # Testing
-    # Use the meta-learned hyper-parameters and run full TO
-    # Compare with full run at initial hyper-params
-
-
-if __name__ == "__main__":
-    main()
+        inner_opt=task_opt)
+    return meta_learner, mock_iterator_fn

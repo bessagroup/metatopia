@@ -151,10 +151,10 @@ def get_filters(
         task_filter = eqx.tree_at(
             lambda tree: tree.inner_model, base_filter, task_filter
         )
-        meta_filter = jt.map(eqx.is_array, model.hyper_model)
+        meta_filter = jt.map(eqx.is_array_like, model.hyper_model)
         meta_filter = eqx.tree_at(
             # Change to task_filter for large-scale demo
-            lambda tree: tree.hyper_model, task_filter, meta_filter
+            lambda tree: tree.hyper_model, base_filter, meta_filter
         )
         return task_filter, meta_filter
 

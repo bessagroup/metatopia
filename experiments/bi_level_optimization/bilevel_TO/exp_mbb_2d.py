@@ -22,7 +22,7 @@ Other details
 - 26 samples [lets take 26*50 = 1300]
 """
 from f3dasm.datageneration import DataGenerator
-# from f3dasm.hydra_tools import update_config_with_experiment_sample
+from f3dasm.hydra_tools import update_config_with_experiment_sample
 import time
 import jax
 import metatopia as mtp
@@ -37,6 +37,8 @@ from utils import (MockTaskIterator, run_meta_training,
 from metatopia.learners.bilevel import BilevelContainerModel
 
 jax.config.update("jax_enable_x64", True)
+# diable JIT for now
+jax.config.update("jax_disable_jit", True)
 
 
 class BLTO_MBB_2D_GEN(DataGenerator):
@@ -48,16 +50,10 @@ class BLTO_MBB_2D_GEN(DataGenerator):
         self.meta_learner = learner
         self.itr_fn = itr_fn  # Mock iterator
 
-    # def arm(self, experiment_data):
-    #     pass
-
     def execute(self):  # One row only
-        # config = update_config_with_experiment_sample(config=self.cfg,
-        #                                               experiment_sample=self.experiment_sample,
-        #                                               force_add=False)
         # Set the study's parameters from sample
-        unroll_itr = self.experiment_sample.input_data['num_unroll_steps']
-        self.cfg.meta_train.task_steps = unroll_itr
+        num_inner_steps = self.experiment_sample.input_data['num_inner_steps']
+        self.cfg.meta_train.num_inner_steps = num_inner_steps
 
         # Training
         use_ift = self.cfg.autodiff_args.use_IFT
@@ -65,14 +61,16 @@ class BLTO_MBB_2D_GEN(DataGenerator):
             self.cfg.autodiff_args.vec_invHess_fn]
 
         t0 = time.time()
-        meta_learner, meta_learned_model, meta_losses, _ = run_meta_training(
-            self.meta_learner,
+        meta_learner, meta_learned_model, meta_losses, meta_aux = run_meta_training(
+            meta_learner=self.meta_learner,
             train_iterator_fn=self.itr_fn,
             vec_invHess_fn=vec_invHess_fn,
             use_ift=use_ift,
-            **self.cfg.autodiff_args.kwargs,
-            **self.cfg.meta_train
-        )
+            meta_steps=self.cfg.meta_train.meta_steps,
+            num_inner_steps=num_inner_steps,
+            log_every_n=self.cfg.meta_train.log_every_n,
+            return_full_outer_aux_data=True,
+            **self.cfg.autodiff_args.kwargs)
         t1 = time.time()
         elapsed = t1 - t0
         self.experiment_sample.store(
@@ -83,31 +81,37 @@ class BLTO_MBB_2D_GEN(DataGenerator):
         h_param_keys = meta_learner.outer_param_keys
         for key in h_param_keys:
             self.experiment_sample.store(
-                name=key, object=float(getattr(meta_learned_model.hyper_model, key)))
-        # self.experiment_sample.store(
-        #     name="meta_model", object=meta_learned_model, to_disk=True,
-        #     store_function=..., load_function=...)
+                name=key, object=float(getattr(meta_learned_model.hyper_model,
+                                               key)))
 
         # Testing
         # Use the meta-learned hyper-parameters and run full TO
         train_iterator = self.itr_fn(batch_size=1)
         train_batch = mtp.dataset.get_next(train_iterator)
+        meta_learner.base_model = meta_learned_model
         adapted_inner_params, inner_losses, inner_metrics, dynamic_params = \
-            meta_learner.run_inner_optimization(self.cfg.meta_test.task_steps,
-                                                train_batch)
+            meta_learner.run_inner_optimization(
+                self.cfg.meta_test.num_inner_steps,
+                train_batch)
+        # There is a leading task dimension in the losses
         self.experiment_sample.store(
-            name="inner_loss_test", object=float(inner_losses[0, -1]))  # There is a leading task dimension
-
+            name="inner_loss_test", object=float(inner_losses[0, -1]))
         # Store non-scalars
         losses = {"meta_losses": meta_losses, "inner_losses": inner_losses, }
         self.experiment_sample.store(
             name="losses", object=losses, to_disk=True,
-            store_function=store_pytree_to_disk, load_function=load_pytree_from_disk)
+            store_function=store_pytree_to_disk,
+            load_function=load_pytree_from_disk)
         self.experiment_sample.store(
             name="inner_metrics", object=inner_metrics, to_disk=True,
-            store_function=store_pytree_to_disk, load_function=load_pytree_from_disk)
+            store_function=store_pytree_to_disk,
+            load_function=load_pytree_from_disk)
+        self.experiment_sample.store(
+            name="outer_grad", object=meta_aux.outer_grad, to_disk=True,
+            store_function=store_pytree_to_disk,
+            load_function=load_pytree_from_disk)
         # Clear caches
-        jax.clear_caches()
+        # jax.clear_caches()
 
 
 def get_meta_learner(cfg: DictConfig) -> None:
@@ -118,9 +122,9 @@ def get_meta_learner(cfg: DictConfig) -> None:
     bounding_fns = get_bounding_fns(hyper_param_details)
 
     # 2. Inner TO setup
-    inner_model = instantiate(cfg.base_model)  # Neural TO model
+    inner_model = instantiate(cfg.top_opt.nn)  # Neural TO model
     coords, solver, design_parameterisation = get_topopt_components(cfg)
-    sample = instantiate(cfg.problem)
+    sample = instantiate(cfg.top_opt.problem)
 
     # 3. Make the loss functions
 
@@ -137,9 +141,9 @@ def get_meta_learner(cfg: DictConfig) -> None:
         compliance = solver(rho, sample, penalty)
         return compliance, {"penalty": penalty, "design": rho, "beta": beta}
 
-    def outer_loss_fn(params, static, sample, dynamic_params, meta_params):
+    def outer_loss_fn(params, static, sample, dynamic_params, h_params):
         """Outer loss function."""
-        del meta_params
+        del h_params
         beta = dynamic_params["beta"]
         # Enforce hyper-param bounds
         beta = bounding_fns["projection_beta"](beta)
@@ -161,12 +165,12 @@ def get_meta_learner(cfg: DictConfig) -> None:
         return MockTaskIterator(sample=sample)
 
     meta_learner_partial = instantiate(cfg.meta_learner)
-    task_opt = instantiate(cfg.task_opt)
+    inner_opt = instantiate(cfg.top_opt.opt)
     meta_learner = meta_learner_partial(
         base_model=base_model,
         outer_loss_fn=outer_loss_fn,
         inner_loss_fn=inner_loss_fn,
         inner_filter=task_filter,
         outer_filter=meta_filter,
-        inner_opt=task_opt)
+        inner_opt=inner_opt)
     return meta_learner, mock_iterator_fn

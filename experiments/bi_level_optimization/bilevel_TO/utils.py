@@ -1,5 +1,4 @@
 """Utilities for running bilevel TO experiments."""
-
 import jax
 import jax.numpy as jnp
 from metatopia.dataset import AbstractTaskIterator
@@ -33,28 +32,35 @@ class MockTaskIterator(AbstractTaskIterator):
 def run_meta_training(
     meta_learner,
     meta_steps,
-    task_steps,
+    num_inner_steps,
     log_every_n,
     train_iterator_fn,
     use_ift=False,
     vec_invHess_fn=None,
+    return_full_outer_aux_data=True,
     **ad_kwargs
 ):
+    if not use_ift:
+        vec_invHess_fn = None
+
+    if vec_invHess_fn is None:
+        def vec_invHess_fn(x, *args, **kwargs): return x
 
     # Note: we are using the same sample for all tasks
-    meta_learned_model, meta_losses, metrics = mtpl.meta_learn(
+    meta_learned_model, meta_losses, aux = mtpl.meta_learn(
         meta_learner=meta_learner,
         train_iterator_fn=train_iterator_fn,
         validation_iterator_fn=None,
         batch_size=1,
         outer_steps=meta_steps,
-        inner_steps=task_steps,
+        inner_steps=num_inner_steps,
         log_every_n=log_every_n,
         use_ift=use_ift,
         vec_invHess_fn=vec_invHess_fn,
+        return_full_outer_aux_data=return_full_outer_aux_data,
         **ad_kwargs
     )
-    return meta_learner, meta_learned_model, meta_losses, metrics
+    return meta_learner, meta_learned_model, meta_losses, aux
 
 
 def get_enforce_box_constraint_fn(
@@ -190,8 +196,10 @@ def get_topopt_components(cfg):
     solver = mtp.solver.setup_solver_cvx_opt_ad_wrapped(cfg.top_opt,
                                                         cfg.top_opt.with_jvp)
     design_parameterization = get_design_parameterisation(
-        (cfg.top_opt.Ny, cfg.top_opt.Nx), cfg.top_opt.r_min,
-        cfg.problem.target_vf, cfg.top_opt.box_enforce_fn,
+        domain_shape=(cfg.top_opt.Ny, cfg.top_opt.Nx),
+        filter_radius=cfg.top_opt.r_min,
+        target_vf=cfg.top_opt.problem.target_vf,
+        box_enforce_func=cfg.top_opt.box_enforce_fn,
         vmap_over_input=cfg.top_opt.vmap_over_input)
     return coords, solver, design_parameterization
 

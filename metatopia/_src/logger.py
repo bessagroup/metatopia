@@ -4,7 +4,6 @@ Defines the logging settings for the package.
 
 import logging
 
-
 logger = logging.getLogger("metatopia")
 logger.setLevel(logging.INFO)
 

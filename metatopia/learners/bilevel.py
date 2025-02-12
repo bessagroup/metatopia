@@ -78,11 +78,10 @@ class AbstractBilevelOpt(AbstractMetaLearner):
             vec_invHess_fn=vec_invHess_fn,
             **other_ad_kwargs)
         updates, outer_opt_state = self.outer_opt.update(
-            outer_grad, outer_opt_state
-        )
+            outer_grad, outer_opt_state)
         outer_params = eqx.apply_updates(outer_params, updates)
-        metrics = aux.outer_metrics  # TODO: fix this
-        return outer_params, outer_static, outer_opt_state, outer_loss, metrics
+        aux = aux._replace(outer_grad=outer_grad.hyper_model)
+        return outer_params, outer_static, outer_opt_state, outer_loss, aux
 
     # Helper functions
     @property

@@ -11,9 +11,8 @@ pre_processing
 process
     Main process to execute
 
-To ask/test
-- From file: is that the best way to continue a study?
-- In process, Is arming needed or is automatically done?
+TODO:
+- From file: adjusting the path from cwd to config path of prev exp
 """
 
 #
@@ -23,11 +22,13 @@ To ask/test
 # Standard
 from pathlib import Path
 from time import sleep
+import sys
 
 # Third-party
 import hydra
 from f3dasm import ExperimentData
 from f3dasm.design import Domain, grid
+from hydra.utils import instantiate
 
 # Local
 from exp_mbb_2d import BLTO_MBB_2D_GEN
@@ -45,7 +46,8 @@ def pre_processing(config):
         experiment_data = sampler.call(experiment_data)
     else:
         # Continue previous study
-        experiment_data = ExperimentData.from_file(Path.cwd())  # Change: CWD to prev directory
+        experiment_data = ExperimentData.from_file(
+            Path.cwd())  # Change: CWD to prev directory
         data_errored = experiment_data.select_with_status(
             'error')
         data_open = experiment_data.select_with_status(
@@ -80,6 +82,8 @@ def process(config):
                                 f"{max_tries} attempts.")
     data_generator = BLTO_MBB_2D_GEN(config)
     # data_generator.arm(data)
+    # data_generator = instantiate(config.f3dasm.data_generator)
+    # data_generator = data_generator(config=config)
     data = data_generator.call(data, mode=config.f3dasm.mode)
 
     if config.f3dasm.mode == 'sequential':

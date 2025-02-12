@@ -32,7 +32,7 @@ import jax.numpy as jnp
 import jax
 import equinox.internal as eqxi
 import equinox as eqx
-from typing import Any, Callable, Tuple, NamedTuple
+from typing import Any, Callable, Tuple, NamedTuple, Union
 from abc import abstractmethod
 
 # Authorship and Credits
@@ -50,6 +50,7 @@ class OuterAuxData(NamedTuple):
     inner_losses: Any
     inner_metrics: Any
     adapted_inner_params: Any
+    outer_grad: Any = None
 
 
 class AbstractMetaLearner(eqx.Module, strict=True):
@@ -481,6 +482,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         return eqx.partition(self.base_model, self.inner_filter)
 
     def run_inner_optimization(self, num_steps: int, data_batch):
+        """Runs inner optimization with the current outer_params."""
         outer_params, outer_static = self.get_outer_params_and_static()
         # a. Inject
         (inner_params, inner_static, inner_opt_state,
@@ -505,8 +507,9 @@ def meta_learn(
     log_every_n: int = None,
     use_ift: bool = False,
     vec_invHess_fn: Callable = None,
+    return_full_outer_aux_data: bool = False,
     **other_ad_kwargs: dict
-) -> Tuple[eqx.Module, OuterLosses, OuterMetrics]:
+) -> Tuple[eqx.Module, OuterLosses, Union[OuterMetrics, OuterAuxData]]:
     """
     Performs meta-learning using the provided train and validation iterators.
 
@@ -536,6 +539,15 @@ def meta_learn(
     log_every_n : int | None, optional
         Frequency of logging meta-learning progress. If None, will log
         approximately 10 times during training. Default: None
+    use_ift : bool, optional
+        If True, uses the implicit function theorem to compute the
+        meta-gradient. Default: False
+    vec_invHess_fn : Callable, optional
+        Function to compute the vector-inverse Hessian product. Necessary
+        when `use_ift=True`. Default: None
+    return_full_outer_aux_data : bool, optional
+        If True, returns the full outer auxiliary data. Default: False 
+        meaning only outer_metrics are returned.
 
     Returns
     -------
@@ -566,7 +578,7 @@ def meta_learn(
     update = eqx.filter_jit(meta_learner.update)
 
     outer_losses = []
-    outer_metrics_list = []
+    outer_data_list = []
 
     train_iterator = train_iterator_fn(batch_size=batch_size)
     validation_iterator = (
@@ -588,31 +600,34 @@ def meta_learn(
             else train_batch
         )
 
-        (
-            outer_params,
+        (outer_params,
             outer_static,
             outer_opt_state,
             meta_loss,
-            outer_metrics,
-        ) = update(
+            aux_data,
+         ) = update(
             outer_params,
             outer_static,
             outer_opt_state,
             train_batch,
             validation_batch,
             inner_steps,
-        )
+            use_ift=use_ift,
+            vec_invHess_fn=vec_invHess_fn,
+            **other_ad_kwargs)
 
         if step == 0 or step % log_every_n == 0 or step == outer_steps - 1:
             mtp.logger.info(f"Step: {step:<5} Loss: {meta_loss:.5f}")
 
         outer_losses.append(jnp.array(meta_loss))
-        outer_metrics_list.append(outer_metrics)
+        if return_full_outer_aux_data:
+            outer_data_list.append(aux_data)
+        else:
+            outer_data_list.append(aux_data.outer_metrics)
 
     meta_learned_model = eqx.combine(outer_params, outer_static)
-
     outer_metrics = tree_stack(
-        outer_metrics_list) if outer_metrics_list else None
+        outer_data_list) if outer_data_list else None
     outer_losses = tree_stack(outer_losses) if outer_losses else None
 
     return meta_learned_model, outer_losses, outer_metrics

@@ -1,8 +1,0 @@
-name: upscaled
-meta_train:
-  path: data/default/train
-  seed: 1
-meta_test:
-  _target_: metatopia.dataset.get_iterator_fn
-  path: data/default/upscaled
-  seed: 2

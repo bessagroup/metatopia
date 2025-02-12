@@ -48,6 +48,7 @@ class Reptile(AbstractMetaLearner):
     outer_loss_fn: Callable
     inner_filter: PyTree[AxisSpec]
     outer_filter: PyTree[AxisSpec]
+    name: str
 
     def __init__(
         self,
@@ -58,6 +59,7 @@ class Reptile(AbstractMetaLearner):
         outer_loss_fn: Callable,
         inner_filter: PyTree[AxisSpec] = eqx.is_array,
         outer_filter: PyTree[AxisSpec] = eqx.is_array,
+        name: str = "Reptile",
     ):
         """
         Initialize the Reptile meta-learner.
@@ -107,6 +109,7 @@ class Reptile(AbstractMetaLearner):
 
         self.inner_filter = eqx.is_array
         self.outer_filter = eqx.is_array
+        self.name = name
 
     def meta_loss_value_and_grad(
         self, params, static, train_batch, inner_steps
@@ -204,6 +207,8 @@ class Reptile(AbstractMetaLearner):
             inner_steps,
         )
 
-        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
+        updates, outer_opt_state = self.outer_opt.update(
+            meta_grad, outer_opt_state
+        )
         outer_params = eqx.apply_updates(outer_params, updates)
         return outer_params, outer_static, outer_opt_state, meta_loss, metrics

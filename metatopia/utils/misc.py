@@ -3,6 +3,13 @@ from typing import Tuple
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
+
+
+def process_strain_energy(ce):
+    ce = np.log(ce)
+    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
+    return ce
 
 
 def get_grid_coords(shape: Tuple[int, int]) -> jax.Array:

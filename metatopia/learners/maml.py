@@ -48,8 +48,9 @@ class MAML(AbstractMetaLearner):
     inner_filter: PyTree[AxisSpec]
     outer_filter: PyTree[AxisSpec]
 
-    first_order: bool = False
-    use_grad_checkpointing: bool = True
+    first_order: bool
+    use_grad_checkpointing: bool
+    name: str
 
     def __init__(
         self,
@@ -63,6 +64,7 @@ class MAML(AbstractMetaLearner):
         *,
         first_order: bool = False,
         use_grad_checkpointing: bool = True,
+        name: str = "MAML",
     ):
         """
         Initialize a MAML meta-learner.
@@ -108,6 +110,7 @@ class MAML(AbstractMetaLearner):
         # MAML-specific settings
         self.first_order = first_order
         self.use_grad_checkpointing = use_grad_checkpointing
+        self.name = name
 
     def meta_loss(
         self,
@@ -223,7 +226,9 @@ class MAML(AbstractMetaLearner):
             inner_steps,
         )
 
-        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
+        updates, outer_opt_state = self.outer_opt.update(
+            meta_grad, outer_opt_state
+        )
         outer_params = eqx.apply_updates(outer_params, updates)
 
         return outer_params, outer_static, outer_opt_state, meta_loss, metrics

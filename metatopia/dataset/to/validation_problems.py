@@ -1,11 +1,13 @@
 import numpy as np
 
 
+Y=1
+X=0
+
 def mbb_beam(width, height, target_vf):
     normals = np.zeros((width + 1, height + 1, 2))
     normals[-1, -1, 1] = 1
     normals[0, :, 0] = 1
-
     forces = np.zeros((width + 1, height + 1, 2))
     forces[0, 0, 1] = -1
 

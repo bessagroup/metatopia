@@ -13,11 +13,11 @@ filters:
   _partial_: true
   name: default
 
-n_steps: 100
+n_steps: 1_00
 
 top_opt: 
-  Nx: 256 # Number of elements in x direction
-  Ny: 128 # Number of elements in y direction
+  Nx: 128 # Number of elements in x direction
+  Ny: 64 # Number of elements in y direction
 
   Lx: 2
   Ly: 1
@@ -33,4 +33,4 @@ problem:
   _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
-  target_vf: 0.3
+  target_vf: 0.5

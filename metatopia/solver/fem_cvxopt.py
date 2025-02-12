@@ -338,7 +338,7 @@ def setup_solver_cvxopt_elementwise(
             try:
                 result = compliance_fn_elementwise(x, normals, forces)
             except ArithmeticError:
-                result = np.zeros_like(x)
+                result = np.ones_like(x)
                 print(
                     f"Skipping problem {id} due to arithmetic error",
                 )

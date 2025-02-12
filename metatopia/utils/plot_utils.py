@@ -1,8 +1,6 @@
-import os
 from pathlib import Path
-from typing import Literal, Optional, Tuple, List, Dict
+from typing import Dict, List, Literal, Optional, Tuple
 
-import jax
 import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt

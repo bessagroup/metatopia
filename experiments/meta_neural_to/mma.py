@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 
 import hydra
@@ -10,7 +11,6 @@ import pandas as pd
 from metatopia.dataset.to import get_iterator_fn
 from metatopia.filters import cone_filter, threshold_design
 from omegaconf import OmegaConf
-from functools import partial
 
 
 jax.config.update("jax_enable_x64", True)

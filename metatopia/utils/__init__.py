@@ -10,14 +10,14 @@ from .misc import (
     serialise_tree,
 )
 from .plot_utils import (
+    BIG_FIG,
+    MEDIUM_FIG,
     plot_design,
     plot_losses,
     plot_meta_losses,
     plot_performance_profiles,
     plot_sinusoids,
     SMALL_FIG,
-    MEDIUM_FIG,
-    BIG_FIG,
 )
 from .tree_utils import (
     tree_add_scalar_mul,
@@ -47,4 +47,7 @@ __all__ = [
     "load_tree",
     "plot_sinusoids",
     "process_strain_energy",
+    "SMALL_FIG",
+    "MEDIUM_FIG",
+    "BIG_FIG",
 ]

@@ -1,5 +1,6 @@
 import numpy as np
 
+
 Y=1
 X=0
 

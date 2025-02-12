@@ -2,7 +2,6 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree as jt
-from jax._src.api import _std_basis
 
 
 def value_and_jacrev(fun, has_aux=False):

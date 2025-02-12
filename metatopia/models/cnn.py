@@ -32,6 +32,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
+
 #                                                          Authorship & Credits
 # =============================================================================
 __author__ = "Gawel"
@@ -189,7 +190,6 @@ def variance_scaling_init(
 
     fan_in = shape[1] if len(shape) == 2 else jnp.prod(jnp.array(shape[1:]))
     fan_out = shape[0]
-    receptive_field_size = 1 if len(shape) == 2 else jnp.prod(jnp.array(shape[2:]))
 
     if mode == "fan_in":
         scale /= max(1.0, fan_in)

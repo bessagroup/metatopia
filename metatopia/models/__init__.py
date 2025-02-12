@@ -29,4 +29,5 @@ __all__ = [
     "FourierFeatures",
     "FourierMLP",
     "siren_weight_init",
+    "HoyerCNN",
 ]

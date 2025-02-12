@@ -116,10 +116,8 @@ class MetaTestResults:
             raise
 
         if not models:
-            raise FileNotFoundError(
-                f"No model results found in {self.base_path}. "
-                f"Expected to find directories containing '{self.steps}_steps/metrics.csv'"
-            )
+            msg = f"No model results found in {self.base_path}."
+            raise FileNotFoundError(msg)
 
         # Start with first model's results
         merged_df = self._load_model_results(models[0]).copy()

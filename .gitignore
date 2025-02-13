@@ -192,3 +192,6 @@ saved_runs/
 *.eqx
 experiments/dev_files*
 
+# For cluster
+*.sh
+*slurm*.*

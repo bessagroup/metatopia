@@ -23,18 +23,17 @@ def get_grid_coords(shape: Tuple[int, int]) -> jax.Array:
 
     Notes
     -----
-    The output coordinates are arranged in row-major order, with the x-coordinate
+    The output coordinates are arranged in row-major order, 
+    with the x-coordinate
     varying fastest. The resulting grid is uniformly spaced in both dimensions.
+    The first coordinate is corresponding to thetop-left corner of the grid.
     """
     Ny, Nx = shape
-
     x = jnp.linspace(-1, 1, Nx)
-    y = jnp.linspace(-1, 1, Ny)
-
+    y = jnp.linspace(1, -1, Ny)
     coords = jnp.meshgrid(x, y)
     coords = jnp.stack(coords, axis=-1)
     coords = coords.reshape(-1, 2)
-
     return coords
 
 

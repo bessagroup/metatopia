@@ -91,7 +91,7 @@ def process(config):
         data.store()
 
 
-@hydra.main(config_path="conf", config_name="conf_cluster")
+@hydra.main(version_base=None, config_path="conf", config_name="conf_cluster")
 def main(config):
     """Main script to call
 
@@ -103,6 +103,7 @@ def main(config):
     # Execute the initial_script for the first job
     if config.f3dasm.hpc.jobid == 0:
         pre_processing(config)
+        process(config)
 
     elif config.f3dasm.hpc.jobid == -1:  # Sequential
         pre_processing(config)

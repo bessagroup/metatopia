@@ -90,6 +90,4 @@ filters: bilevel_igor
 # Output directory settings
 hydra:
   job:
-    name: "single_task_to"  
-  run:
-    dir: "outputs/${hydra.job.name}/${now:%d-%m_%H-%M}"
+    chdir: True

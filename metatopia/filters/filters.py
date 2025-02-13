@@ -36,21 +36,25 @@ def cone_filter(design: jax.Array, domain_shape: Tuple,
                 r_min: float) -> jax.Array:
     """Cone filter for density-based topology optimization.
 
-    Assumes that the design is either
-    1. An array of shape (Ny*Nx, 1), which logically represents a 2D design
-       such that the first element is the bottom-left corner of the design
-       and progresses row-wise till the top-right corner.
-    2. An array of shape (Ny, Nx), which logically represents a 2D design.
+    domain_shape : Tuple
+        Shape of the design domain = (Ny, Nx).
+
+    Note:
+    -----
+    Assumes that the design is an
+    1. Array of shape (Ny*Nx, 1), which logically represents a 2D design
+       such that the first element is the top-left corner of the design
+       and progresses row-wise till the bottom-right corner.
     """
     # Reshape to the actual design shape
-    design = np.flip(design.reshape(domain_shape), axis=0)
+    design = design.reshape(domain_shape)
     # Prepare the filtering window
     range_ = np.arange(-np.ceil(r_min) + 1, np.ceil(r_min))
     dx, dy = np.meshgrid(range_, range_)
     window = np.maximum(0, r_min - np.sqrt(dx**2 + dy**2))
     weights = jsps.convolve(np.ones(domain_shape), window, mode="same")
     filtered_design = jsps.convolve(design, window, mode="same") / weights
-    return np.flip(filtered_design, axis=0).ravel()
+    return filtered_design.ravel().reshape(-1, 1)
 
 
 def hoyer_volume_enforcing_filter(

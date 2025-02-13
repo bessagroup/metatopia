@@ -35,10 +35,11 @@ from utils import (MockTaskIterator, run_meta_training,
                    get_topopt_components, get_hyper_param_dict,
                    store_pytree_to_disk, load_pytree_from_disk)
 from metatopia.learners.bilevel import BilevelContainerModel
+from metatopia.learners import update_base_model
 
 jax.config.update("jax_enable_x64", True)
 # diable JIT for now
-jax.config.update("jax_disable_jit", True)
+# jax.config.update("jax_disable_jit", True)
 
 
 class BLTO_MBB_2D_GEN(DataGenerator):
@@ -88,9 +89,12 @@ class BLTO_MBB_2D_GEN(DataGenerator):
         # Use the meta-learned hyper-parameters and run full TO
         train_iterator = self.itr_fn(batch_size=1)
         train_batch = mtp.dataset.get_next(train_iterator)
-        meta_learner.base_model = meta_learned_model
+
+        # meta_learner = update_base_model(
+        #     meta_learner, meta_learned_model)
         adapted_inner_params, inner_losses, inner_metrics, dynamic_params = \
             meta_learner.run_inner_optimization(
+                meta_learned_model,
                 self.cfg.meta_test.num_inner_steps,
                 train_batch)
         # There is a leading task dimension in the losses

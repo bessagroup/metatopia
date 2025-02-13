@@ -475,15 +475,18 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         pass
 
     # Helpers
-    def get_outer_params_and_static(self) -> Tuple[PyTree, PyTree]:
-        return eqx.partition(self.base_model, self.outer_filter)
+    def get_outer_params_and_static(self, base_model) -> Tuple[PyTree, PyTree]:
+        return eqx.partition(base_model, self.outer_filter)
 
-    def get_inner_params_and_static(self) -> Tuple[PyTree, PyTree]:
-        return eqx.partition(self.base_model, self.inner_filter)
+    def get_inner_params_and_static(self, base_model) -> Tuple[PyTree, PyTree]:
+        return eqx.partition(base_model, self.inner_filter)
 
-    def run_inner_optimization(self, num_steps: int, data_batch):
+# TODO: This uses the self.base_model, which may notbe updated
+
+    def run_inner_optimization(self, base_model: eqx.Module, num_steps: int, data_batch):
         """Runs inner optimization with the current outer_params."""
-        outer_params, outer_static = self.get_outer_params_and_static()
+        outer_params, outer_static = self.get_outer_params_and_static(
+            base_model)
         # a. Inject
         (inner_params, inner_static, inner_opt_state,
          dynamic_params) = self.setup_inner_opt_params(
@@ -652,3 +655,10 @@ def vectorize_outer_loss_fn(single_outer_loss_fn):
     """Vectorizes a scalar outer loss function."""
     return eqx.filter_vmap(single_outer_loss_fn, in_axes=(0, None, 0, None,
                                                           None))
+
+
+def update_base_model(meta_learner: AbstractMetaLearner, new_base_model: eqx.Module):
+    """Updates the base model of the meta-learner."""
+    def where(x): return x.base_model
+    new_learner = eqx.tree_at(where, meta_learner, new_base_model)
+    return new_learner

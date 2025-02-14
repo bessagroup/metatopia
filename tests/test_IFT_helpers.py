@@ -24,7 +24,7 @@ from hydra import compose, initialize
 import jax
 import jax.numpy as jnp
 import equinox as eqx
-from _linear_prob_conf import get_meta_learner_comps
+from tests.linear_prob_conf import get_meta_learner_comps
 from metatopia.learners.ad_utils import (_get_direct_outer_grads,
                                          _eval_vec_inv_hess_prod,
                                          _eval_vec_mixed_partial_prod,

@@ -50,6 +50,26 @@ def young_modulus(x, E_0, E_min, p=3):
     return E_min + x**p * (E_0 - E_min)
 
 
+def get_B_matrix(Lx, Ly, Nx, Ny):
+    H = Ly / Ny
+    W = Lx / Nx
+
+    # Strain-displacement matrix (B) - this is the proper scaling!
+    B = (
+        1
+        / (H * W)
+        * np.array(
+            [
+                [-H, 0, H, 0, H, 0, -H, 0],
+                [0, -W, 0, -W, 0, W, 0, W],
+                [-W, -H, -W, H, W, H, W, -H],
+            ]
+        )
+    )
+
+    return B
+
+
 def get_k(stiffness, ke):
     # Constructs a sparse stiffness matrix, k, for use in the displace function.
     Ny, Nx = stiffness.shape
@@ -118,6 +138,91 @@ def displace_cvxopt(
     u_values = np.concatenate([u_nonzero[:, 0], np.zeros(len(fixdofs))])
 
     return u_values[index_map]
+
+
+def get_stress(x_phys, u, B, young, young_min, poisson, penalty):
+    # Index map
+    Ny, Nx = x_phys.shape
+    ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))
+
+    # Quad nodes
+    n1 = (Ny + 1) * (elx + 0) + (ely + 0)
+    n2 = (Ny + 1) * (elx + 1) + (ely + 0)
+    n3 = (Ny + 1) * (elx + 1) + (ely + 1)
+    n4 = (Ny + 1) * (elx + 0) + (ely + 1)
+
+    all_ixs = np.array(
+        [2 * n1, 2 * n1 + 1, 2 * n2, 2 * n2 + 1, 2 * n3, 2 * n3 + 1, 2 * n4, 2 * n4 + 1]
+    )
+
+    # Get element displacements
+    u_selected = u[all_ixs]
+    u_selected = u_selected.reshape(8, Nx, Ny)
+
+    # SIMP interpolation for Young's modulus (elementwise moduli)
+    E = young_min + x_phys**penalty * (young - young_min)
+
+    # Constitutive matrix (D)
+    d = (
+        1.0
+        / (1.0 - poisson**2)
+        * np.array(
+            [
+                [1.0, poisson, 0.0],
+                [poisson, 1.0, 0.0],
+                [0.0, 0.0, (1.0 - poisson) / 2.0],
+            ]
+        )
+    )
+
+    # Calculate stresses using einsum operations
+    D = np.einsum("ij,kl->ijkl", E, d)  # Material matrix for each element
+    T = np.einsum("ijkl,lm->ijkm", D, B)  # Combine with B matrix
+    stress = np.einsum("ijkl, lji->kij", T, u_selected)  # Calculate element stresses
+
+    return stress
+
+
+def get_wrinkle_constraints(stress, x_phys, delta=0.001):
+    """
+    Implements the wrinkle-free constraints from equation (12) in the paper.
+
+    Parameters:
+    -----------
+    stress : ndarray, shape (3, Ny, Nx)
+        Stress tensor components [σx, σy, τxy]
+    x_phys : ndarray, shape (Ny, Nx)
+        Physical density field
+    delta : float
+        Small positive value for inequality approximation
+
+    Returns:
+    --------
+    constraints : ndarray, shape (Ny, Nx)
+        Wrinkle constraint values. Should be <= 0 for feasibility
+    """
+    # Extract stress components
+    sigma_x = stress[0]
+    sigma_y = stress[1]
+    tau_xy = stress[2]
+
+    # Calculate first invariant I1 = σx + σy
+    I1 = sigma_x + sigma_y
+
+    # Calculate second invariant J2 = 1/3(σx^2 + σy^2 - σxσy) + τxy^2
+    J2 = (1 / 3) * (sigma_x**2 + sigma_y**2 - sigma_x * sigma_y) + tau_xy**2
+
+    # Add small epsilon to avoid division by zero
+    eps = 1e-8
+    J2 = J2 + eps
+
+    # Calculate relaxation function θ(ρ) = (1-cos(πρ))/2
+    theta = (1 - np.cos(np.pi * x_phys)) / 2
+
+    # Calculate constraint value g_e = θ(ρ)(2 - I1/√(3J2)) - 1 + δ
+    constraints = theta * (2 - I1 / np.sqrt(3 * J2)) - 1 + delta
+
+    return constraints
 
 
 def compliance(x_phys, u, ke):
@@ -373,3 +478,106 @@ def setup_solver_cvxopt_elementwise(
         return jnp.sum(c), ce
 
     return compliance_loss_elementwise
+
+
+def setup_solver_wrinkle_cvxopt(
+    young, young_min, poisson, Lx, Ly, Nx, Ny, penalty, **kwargs
+):
+    """Sets up function to calculate both compliance and stresses
+
+    Similar to setup_solver_cvxopt but returns both compliance and stresses
+    for stress-based constraints.
+    """
+    ke = get_stiffness_matrix(young, poisson, Lx, Ly, Nx, Ny)
+    B = get_B_matrix(Lx, Ly, Nx, Ny)
+
+    def solver_fn_cvxopt(x, normals, forces):
+        x = np.asarray(x)
+
+        normals = np.ravel(normals)
+        forces = np.ravel(forces)
+        fixdofs = np.flatnonzero(normals.ravel())
+        alldofs = np.arange(2 * (Nx + 1) * (Ny + 1))
+        freedofs = np.sort(list(set(alldofs) - set(fixdofs)))
+
+        # Get displacements
+        u = displace_cvxopt(
+            x,
+            ke,
+            forces,
+            freedofs,
+            fixdofs,
+            penalty=penalty,
+            E_min=young_min,
+            E_0=young,
+        )
+
+        # Get compliance
+        ce = compliance(x, u, ke)
+
+        # Get stresses
+        stress = get_stress(x, u, B, young, young_min, poisson, penalty)
+
+        # Get wrinkle constraints
+        wrinkle_constraints = get_wrinkle_constraints(stress, x)
+
+        return ce, wrinkle_constraints
+
+    @jax.custom_jvp
+    def solver_fn(x, problem):
+        def _solver_fn_host(x, normals, forces, id):
+            try:
+                ce, wrinkle = solver_fn_cvxopt(x, normals, forces)
+            except ArithmeticError:
+                # Skip on error
+                ce = np.zeros_like(x)
+                wrinkle = np.zeros_like(x)
+
+                print(f"Skipping problem {id} due to arithmetic error")
+
+            return (ce.astype(x.dtype), wrinkle.astype(x.dtype))
+
+        # Shape/dtype specs for outputs
+        ce_spec = jax.ShapeDtypeStruct(x.shape, x.dtype)
+        wrinkle_spec = jax.ShapeDtypeStruct(x.shape, x.dtype)
+
+        return jax.pure_callback(
+            _solver_fn_host,
+            (ce_spec, wrinkle_spec),
+            x,
+            problem["normals"],
+            problem["forces"],
+            problem["id"],
+            vmap_method="sequential",
+        )
+
+    @solver_fn.defjvp
+    def f_jvp(primals, tangents):
+        (x, problem) = primals
+        (x_dot, p_dot) = tangents
+        ce, wrinkle = solver_fn(x, problem)
+        return (ce, wrinkle), (ce, wrinkle)
+
+    # SIMP interpolation
+    def simp(x):
+        return young_min + x ** (penalty) * (young - young_min)
+
+    @jax.custom_vjp
+    def loss_fn(x, problem):
+        ce, wrinkle = solver_fn(x, problem)
+        c = ce * simp(x)  # SIMP law
+        return jnp.sum(c), wrinkle
+
+    def loss_fwd(x, problem):
+        ce, wrinkle = solver_fn(x, problem)
+        c = ce * simp(x)
+        return (jnp.sum(c), wrinkle), (x, ce)
+
+    def loss_bwd(res, g):
+        x, ce = res
+        g_loss, g_wrinkle = g
+        c = -ce * penalty * (x ** (penalty - 1) * (young - young_min))
+        return (g_loss * c, None)
+
+    loss_fn.defvjp(loss_fwd, loss_bwd)
+    return loss_fn

@@ -38,7 +38,7 @@ def main(cfg: DictConfig) -> None:
     # Topology optimization setup
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt(**cfg.top_opt)
+    solver = mtp.solver.setup_solver_wrinkle_cvxopt(**cfg.top_opt)
 
     # Reparameterization model
     model = instantiate(cfg.model)
@@ -47,171 +47,172 @@ def main(cfg: DictConfig) -> None:
     sample = instantiate(cfg.problem)
 
     reference_rho = jnp.ones(domain_shape) * sample["target_vf"]
-    reference_compliance = solver(reference_rho, sample)
+    reference_compliance, wrinkle = solver(reference_rho, sample)
 
-    sample = eqx.tree_at(
-        lambda x: x["reference_compliance"], sample, reference_compliance
-    )
+    print(reference_compliance)
+    print(wrinkle.shape)
 
-    density_filter = partial(
-        cone_filter, domain_shape=domain_shape, r_min=cfg.top_opt.filter_radius
-    )
+    # sample = eqx.tree_at(
+    #     lambda x: x["reference_compliance"], sample, reference_compliance
+    # )
 
-    hoyer_filter = partial(hoyer_volume_enforcing_filter, target_vf=sample["target_vf"])
+    # density_filter = partial(
+    #     cone_filter, domain_shape=domain_shape, r_min=cfg.top_opt.filter_radius
+    # )
 
-    def design_parameterisation(input, sample, params, static):
-        model = eqx.combine(params, static)
-        rho = jax.vmap(model)(input)
-        # Scale the densities from [-1, 1] to [0, 1]
-        rho = 0.5 * (rho + 1.0)
-        rho *= 10.0  # Boost the signal prior to filtering
-        rho = density_filter(rho)  # Maintain minimum feature size
-        rho = hoyer_filter(rho)  # Enforce volume fraction
-        return rho.reshape(domain_shape)
+    # hoyer_filter = partial(hoyer_volume_enforcing_filter, target_vf=sample["target_vf"])
 
-    def loss_fn(params, lambda_disc, mu_disc):
-        rho = design_parameterisation(coords, sample, params, static)
-        compliance = solver(rho, sample)
-        normalized_compliance = compliance / sample["reference_compliance"]
+    # def design_parameterisation(input, sample, params, static):
+    #     model = eqx.combine(params, static)
+    #     rho = jax.vmap(model)(input)
+    #     rho *= 10.0  # Boost the signal prior to filtering
+    #     rho = density_filter(rho)  # Maintain minimum feature size
+    #     rho = hoyer_filter(rho)  # Enforce volume fraction
+    #     return rho.reshape(domain_shape)
 
-        # Discreteness constraint
-        disc_constraint = discreteness_constraint(rho)
+    # def loss_fn(params, lambda_disc, mu_disc):
+    #     rho = design_parameterisation(coords, sample, params, static)
+    #     compliance, _, _, _ = solver(rho, sample)
+    #     normalized_compliance = compliance / sample["reference_compliance"]
 
-        # Augmented Lagrangian terms for discreteness
-        loss = (
-            normalized_compliance
-            + lambda_disc * disc_constraint
-            + mu_disc * disc_constraint**2
-        )
+    #     # Discreteness constraint
+    #     disc_constraint = discreteness_constraint(rho)
 
-        return loss, {
-            "rho": rho,
-            "disc_constraint": disc_constraint,
-            "volume": jnp.mean(rho),
-            "compliance": compliance,
-        }
+    #     # Augmented Lagrangian terms for discreteness
+    #     loss = (
+    #         normalized_compliance
+    #         + lambda_disc * disc_constraint
+    #         + mu_disc * disc_constraint**2
+    #     )
 
-    def make_step(params, opt_state, lambda_disc, mu_disc, nu_disc):
-        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
-            params, lambda_disc, mu_disc
-        )
+    #     return loss, {
+    #         "rho": rho,
+    #         "disc_constraint": disc_constraint,
+    #         "volume": jnp.mean(rho),
+    #         "compliance": compliance,
+    #     }
 
-        updates, opt_state = opt.update(grads, opt_state, params)
-        params = eqx.apply_updates(params, updates)
+    # def make_step(params, opt_state, lambda_disc, mu_disc, nu_disc):
+    #     (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
+    #         params, lambda_disc, mu_disc
+    #     )
 
-        # Update ALM parameters for discreteness
-        mu_disc, lambda_disc, nu_disc = update_penalties(
-            mu_disc, lambda_disc, nu_disc, metrics["disc_constraint"]
-        )
+    #     updates, opt_state = opt.update(grads, opt_state, params)
+    #     params = eqx.apply_updates(params, updates)
 
-        return params, opt_state, loss, metrics, lambda_disc, mu_disc, nu_disc
+    #     # Update ALM parameters for discreteness
+    #     mu_disc, lambda_disc, nu_disc = update_penalties(
+    #         mu_disc, lambda_disc, nu_disc, metrics["disc_constraint"]
+    #     )
 
-    def scan_fn(carry, _):
-        params, opt_state, lambda_disc, mu_disc, nu_disc = carry
-        params, opt_state, loss, metrics, lambda_disc, mu_disc, nu_disc = make_step(
-            params, opt_state, lambda_disc, mu_disc, nu_disc
-        )
-        return (params, opt_state, lambda_disc, mu_disc, nu_disc), (loss, metrics)
+    #     return params, opt_state, loss, metrics, lambda_disc, mu_disc, nu_disc
 
-    ####################################################################
-    partial_filters = instantiate(cfg.filters)
-    task_filter, _ = partial_filters(model=model)
-    params, static = eqx.partition(model, task_filter)
+    # def scan_fn(carry, _):
+    #     params, opt_state, lambda_disc, mu_disc, nu_disc = carry
+    #     params, opt_state, loss, metrics, lambda_disc, mu_disc, nu_disc = make_step(
+    #         params, opt_state, lambda_disc, mu_disc, nu_disc
+    #     )
+    #     return (params, opt_state, lambda_disc, mu_disc, nu_disc), (loss, metrics)
 
-    # Initialize optimizer and ALM parameters
-    opt = instantiate(cfg.opt)
-    opt_state = opt.init(params)
-    # Discreteness parameters
-    lambda_disc = jnp.array(0.0)
-    mu_disc = jnp.array(1.0)
-    nu_disc = jnp.array(0.0)
+    # ####################################################################
+    # partial_filters = instantiate(cfg.filters)
+    # task_filter, _ = partial_filters(model=model)
+    # params, static = eqx.partition(model, task_filter)
 
-    n_steps = cfg.n_steps
-    mtp.logger.info(f"Running optimization for {n_steps} steps.")
-    t0 = time.time()
+    # # Initialize optimizer and ALM parameters
+    # opt = instantiate(cfg.opt)
+    # opt_state = opt.init(params)
+    # # Discreteness parameters
+    # lambda_disc = jnp.array(0.0)
+    # mu_disc = jnp.array(1.0)
+    # nu_disc = jnp.array(0.0)
 
-    (params, opt_state, lambda_disc, mu_disc, nu_disc), (losses, metrics) = eqxi.scan(
-        scan_fn,
-        (params, opt_state, lambda_disc, mu_disc, nu_disc),
-        None,
-        length=n_steps + 1,
-        kind="lax",
-    )
+    # n_steps = cfg.n_steps
+    # mtp.logger.info(f"Running optimization for {n_steps} steps.")
+    # t0 = time.time()
 
-    rhos = metrics["rho"]
-    disc_constraints = metrics["disc_constraint"]
-    volumes = metrics["volume"]
-    compliances = metrics["compliance"]
-    t1 = time.time()
+    # (params, opt_state, lambda_disc, mu_disc, nu_disc), (losses, metrics) = eqxi.scan(
+    #     scan_fn,
+    #     (params, opt_state, lambda_disc, mu_disc, nu_disc),
+    #     None,
+    #     length=n_steps + 1,
+    #     kind="lax",
+    # )
 
-    mtp.logger.info(
-        f"Optimization finished in {t1-t0:.3f} seconds. "
-        f"Final compliance: {compliances[-1]:.3f}. "
-        f"Final volume: {volumes[-1]:.3f}, "
-        f"Final discreteness: {disc_constraints[-1]:.3f}. "
-        "Creating animation."
-    )
+    # rhos = metrics["rho"]
+    # disc_constraints = metrics["disc_constraint"]
+    # volumes = metrics["volume"]
+    # compliances = metrics["compliance"]
+    # t1 = time.time()
 
-    ###################################################################
-    # Create animation
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 5))
-    plot_settings = {
-        "vmin": 0.0,
-        "vmax": 1.0,
-        "cmap": "Grays",
-    }
+    # mtp.logger.info(
+    #     f"Optimization finished in {t1-t0:.3f} seconds. "
+    #     f"Final compliance: {compliances[-1]:.3f}. "
+    #     f"Final volume: {volumes[-1]:.3f}, "
+    #     f"Final discreteness: {disc_constraints[-1]:.3f}. "
+    #     "Creating animation."
+    # )
 
-    # Set static axes for plots
-    ax2.set_xlim(0, n_steps)
-    ax2.set_ylim(jnp.min(compliances), jnp.max(compliances))
-    ax3.set_xlim(0, n_steps)
-    ax3.set_ylim(0.0, jnp.max(disc_constraints))
+    # ###################################################################
+    # # Create animation
+    # fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 5))
+    # plot_settings = {
+    #     "vmin": 0.0,
+    #     "vmax": 1.0,
+    #     "cmap": "Grays",
+    # }
 
-    (line1,) = ax2.plot([], [], "b-", linewidth=2.0)
-    (line2,) = ax3.plot([], [], "r-", linewidth=2.0)
+    # # Set static axes for plots
+    # ax2.set_xlim(0, n_steps)
+    # ax2.set_ylim(jnp.min(compliances), jnp.max(compliances))
+    # ax3.set_xlim(0, n_steps)
+    # ax3.set_ylim(0.0, jnp.max(disc_constraints))
 
-    def animate(i):
-        # Structure plot
-        ax1.clear()
-        im = ax1.imshow(rhos[i], **plot_settings)
-        ax1.set_title(f"Design at iteration {i}")
+    # (line1,) = ax2.plot([], [], "b-", linewidth=2.0)
+    # (line2,) = ax3.plot([], [], "r-", linewidth=2.0)
 
-        # Update loss plot
-        xdata = range(i + 1)
-        line1.set_data(xdata, compliances[: i + 1])
-        ax2.set_title(f"Compliance: {compliances[i]:.4f}")
-        ax2.set_xlabel("Iteration")
-        ax2.set_ylabel("Compliance")
-        ax2.grid(True)
+    # def animate(i):
+    #     # Structure plot
+    #     ax1.clear()
+    #     im = ax1.imshow(rhos[i], **plot_settings)
+    #     ax1.set_title(f"Design at iteration {i}")
 
-        # Update discreteness plot
-        line2.set_data(xdata, disc_constraints[: i + 1])
-        ax3.set_title(f"Discreteness: {disc_constraints[i]:.4f}")
-        ax3.set_xlabel("Iteration")
-        ax3.set_ylabel("Discreteness Measure")
-        ax3.grid(True)
+    #     # Update loss plot
+    #     xdata = range(i + 1)
+    #     line1.set_data(xdata, compliances[: i + 1])
+    #     ax2.set_title(f"Compliance: {compliances[i]:.4f}")
+    #     ax2.set_xlabel("Iteration")
+    #     ax2.set_ylabel("Compliance")
+    #     ax2.grid(True)
 
-        return [im, line1, line2]
+    #     # Update discreteness plot
+    #     line2.set_data(xdata, disc_constraints[: i + 1])
+    #     ax3.set_title(f"Discreteness: {disc_constraints[i]:.4f}")
+    #     ax3.set_xlabel("Iteration")
+    #     ax3.set_ylabel("Discreteness Measure")
+    #     ax3.grid(True)
 
-    anim = animation.FuncAnimation(
-        fig, animate, frames=n_steps + 1, interval=50, blit=True
-    )
+    #     return [im, line1, line2]
 
-    file_path = Path(__file__).parent.resolve()
-    save_path = file_path / "animations"
-    save_path.mkdir(parents=True, exist_ok=True)
-    save_name = "optimization_trajectory.gif"
+    # anim = animation.FuncAnimation(
+    #     fig, animate, frames=n_steps + 1, interval=50, blit=True
+    # )
 
-    anim.save(save_path / save_name, writer="pillow")
-    plt.close()
+    # file_path = Path(__file__).parent.resolve()
+    # save_path = file_path / "animations"
+    # save_path.mkdir(parents=True, exist_ok=True)
+    # save_name = "optimization_trajectory.gif"
 
-    # Save the final topology
-    fig, ax = plt.subplots(1, 1, figsize=(6, 6))
-    ax.imshow(rhos[-1], **plot_settings)
-    ax.set_title("Final design")
-    plt.savefig(save_path / "final_design.png")
+    # anim.save(save_path / save_name, writer="pillow")
+    # plt.close()
 
-    mtp.logger.info("Done.")
+    # # Save the final topology
+    # fig, ax = plt.subplots(1, 1, figsize=(6, 6))
+    # ax.imshow(rhos[-1], **plot_settings)
+    # ax.set_title("Final design")
+    # plt.savefig(save_path / "final_design.png")
+
+    # mtp.logger.info("Done.")
 
 
 if __name__ == "__main__":

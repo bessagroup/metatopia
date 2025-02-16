@@ -108,7 +108,7 @@ def main(cfg: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=(cfg.base_model.in_features == 3),
+        condition_on_strain_energy=False, # temporary
         kind="standard",
     )
 

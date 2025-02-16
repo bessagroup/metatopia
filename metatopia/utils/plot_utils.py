@@ -297,10 +297,11 @@ def plot_design(
         y,
         rho,
         antialiased=True,
-        vmin=0,
-        vmax=1,
-        zorder=0,
-        cmap="Grays",
+        # vmin=0,
+        # vmax=1,
+        # zorder=0,
+        # cmap="Grays",
+        cmap="jet", # Red blue white
         edgecolors="None",
         rasterized=False,
     )

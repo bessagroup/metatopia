@@ -186,7 +186,7 @@ def main(cfg_test: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=(cfg_train.base_model.in_features == 3),
+        condition_on_strain_energy=False, # temporary
     )
     loss_fn = _get_loss_fn(kind="standard")
     thresholded_loss_fn = _get_loss_fn(kind="thresholded")

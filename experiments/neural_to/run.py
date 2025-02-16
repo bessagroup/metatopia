@@ -49,8 +49,9 @@ def main(cfg: DictConfig) -> None:
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
-        rho = jax.vmap(model)(input)
-        rho *= 10.0  # Boost the signal prior to filtering
+        rho = model(input)
+        # rho = jax.vmap(model)(input)
+        # rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
         rho = hoyer_filter(rho)  # Enforce volume
 

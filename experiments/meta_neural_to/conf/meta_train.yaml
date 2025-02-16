@@ -3,7 +3,7 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: siren_conditioned
+- base_model: cnn
 - dataset: train
 - _self_
 
@@ -11,8 +11,6 @@ model_key:
   _target_: jax.random.key
   seed: 0
 
-base_model:
-  omega_0: 60.0
 
 resume_from_checkpoint: # Provide a path here
 
@@ -25,7 +23,7 @@ meta_learner:
 
   inner_opt:
     _target_: optax.adam
-    learning_rate: 1e-4
+    learning_rate: 1e-3
     eps_root: 1e-8
 
 

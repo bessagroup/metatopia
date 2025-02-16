@@ -23,7 +23,7 @@ meta_learner:
 
   inner_opt:
     _target_: optax.adam
-    learning_rate: 1e-3
+    learning_rate: 1e-4
     eps_root: 1e-8
 
 
@@ -31,16 +31,10 @@ meta_learner:
 filter_name: default # Used to split the model
  
 meta_train:
-  outer_steps: 10
-  inner_steps: 1
-  log_every_n: 1
-  batch_size: 1
+  outer_steps: 6_000
+  inner_steps: 10
+  log_every_n: 600
+  batch_size: 5
 
 # Specifies the save folder
-experiment_name: LetsGoBack
-
-hydra:
-  sweeper:
-    params:
-      dataset.meta_train.seed: 0, 1
-      base_model.omega_0: 30.0, 60.0
+experiment_name: HereWeGoCNN

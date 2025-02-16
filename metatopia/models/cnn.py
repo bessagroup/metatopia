@@ -32,6 +32,9 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
+# Local
+from metatopia.models import compute_fan_in_and_fan_out
+
 #                                                          Authorship & Credits
 # =============================================================================
 __author__ = "Gawel"
@@ -60,18 +63,14 @@ def global_normalization(inputs, epsilon=1e-6):
     jnp.ndarray
         Normalized tensor.
     """
-    mean = jnp.mean(
-        inputs, axis=tuple(range(len(inputs.shape))), keepdims=True
-    )
-    variance = jnp.var(
-        inputs, axis=tuple(range(len(inputs.shape))), keepdims=True
-    )
+    mean = jnp.mean(inputs)
+    variance = jnp.var(inputs)
     net = inputs - mean
     net = net * jax.lax.rsqrt(variance + epsilon)
     return net
 
 
-def get_up_sampling_2d(factor):
+def get_up_sampling_2d(factor, method="bilinear"):
     """Get the 2D upsampling function.
 
     Increases the resolution of a 2D image by a factor using bilinear
@@ -86,14 +85,15 @@ def get_up_sampling_2d(factor):
     -------
     Callable
         Upsampling function.
+
+    Note:
+    - Assumes (C, H, W) format for the input tensor.
     """
 
     def upsample(x):
+        new_img_shape = (x.shape[0], x.shape[1] * factor, x.shape[2] * factor)
         return jax.image.resize(
-            x,
-            (x.shape[0], x.shape[1] * factor, x.shape[2] * factor),
-            method="bilinear",
-        )
+            x, new_img_shape, method=method)
 
     return upsample
 
@@ -123,36 +123,7 @@ class AddOffset(eqx.Module):
         return x + self.scale * self.bias
 
 
-class Reshape(eqx.Module):
-    """Reshapes the input tensor.
-
-    Reshapes the input tensor to the specified shape.
-
-    Attributes
-    ----------
-    Nx : int
-        Number of pixels along x direction.
-    Ny : int
-        Number of pixels along y direction.
-    c : int
-        Number of channels.
-    """
-
-    Nx: int = eqx.field(static=True)
-    Ny: int = eqx.field(static=True)
-    c: int = eqx.field(static=True)
-
-    def __init__(self, shape):
-        Nx, Ny, c = shape
-        self.Nx = Nx
-        self.Ny = Ny
-        self.c = c
-
-    def __call__(self, x):
-        return x.reshape((self.Nx, self.Ny, self.c))
-
-
-def variance_scaling_init(
+def _variance_scaled_wts(
     key, shape, scale=1.0, mode="fan_in", distribution="truncated_normal"
 ):
     """Variance scaling initialization.
@@ -188,14 +159,10 @@ def variance_scaling_init(
     ValueError
         If the distribution is invalid.
     """
+    assert scale > 0.0, "Scale must be positive"
     if len(shape) < 2:
         raise ValueError("Shape must be at least 2D")
-
-    fan_in = shape[1] if len(shape) == 2 else jnp.prod(jnp.array(shape[1:]))
-    fan_out = shape[0]
-    receptive_field_size = (
-        1 if len(shape) == 2 else jnp.prod(jnp.array(shape[2:]))
-    )
+    fan_in, fan_out = compute_fan_in_and_fan_out(shape)
 
     if mode == "fan_in":
         scale /= max(1.0, fan_in)
@@ -219,7 +186,7 @@ def variance_scaling_init(
         raise ValueError("Invalid distribution: {}".format(distribution))
 
 
-def orthogonal_init(key, shape, gain=1.0):
+def _orthogonal_wts(key, shape, gain=1.0):
     """Orthogonal initialization.
 
     Initializes the weights of a neural network layer using the orthogonal
@@ -248,6 +215,51 @@ def orthogonal_init(key, shape, gain=1.0):
     return gain * q
 
 
+def get_orthogonally_initialized_linear_layer(linear: eqx.nn.Linear, key,
+                                              gain_scale=1.0):
+    """Get an orthogonally initialized linear layer.
+
+    Parameters
+    ----------
+    linear : eqx.nn.Linear
+        Linear layer.
+    key : jax.random.PRNGKey
+        Random key.
+
+    Returns
+    -------
+    eqx.nn.Linear
+        Orthogonally initialized linear layer.
+    """
+    GAIN = 1.0 * gain_scale
+    current_weights = linear.weight
+    new_weight = _orthogonal_wts(key, current_weights.shape, GAIN)
+    assert new_weight.shape == current_weights.shape
+    return eqx.tree_at(lambda x: x.weight, linear, new_weight)
+
+
+def get_variance_scaled_conv2d(conv: eqx.nn.Conv2d, key):
+    """Get a variance-scaled convolutional layer.
+
+    Parameters
+    ----------
+    conv : eqx.nn.Conv2d
+        Convolutional layer.
+    key : jax.random.PRNGKey
+        Random key.
+
+    Returns
+    -------
+    eqx.nn.Conv2d
+        Variance-scaled convolutional layer.
+    """
+    SCALE = 1.0
+    current_weights = conv.weight
+    new_weight = _variance_scaled_wts(key, current_weights.shape, SCALE)
+    assert new_weight.shape == current_weights.shape
+    return eqx.tree_at(lambda x: x.weight, conv, new_weight)
+
+
 class CNNModel(eqx.Module):
     """Convolutional neural network model.
 
@@ -267,8 +279,6 @@ class CNNModel(eqx.Module):
         Shape of the dense layer.
     design_shape : tuple
         Shape of the expected output.
-    activation : Callable
-        Activation function.
     """
 
     layers: list
@@ -276,23 +286,25 @@ class CNNModel(eqx.Module):
     fc1: eqx.nn.Linear
     dense_shape: tuple
     design_shape: tuple
-    activation: Callable
+    name: str
 
     def __init__(
         self,
         key,
-        design_shape=(16, 16),
+        design_shape,
         latent_size=128,
         dense_channels=32,
         resizes=(1, 2, 2, 2, 1),
         conv_filters=(128, 64, 32, 16, 1),
         cf=16,
-        offset_scale=10,
+        offset_scale=10.0,
         kernel_size=5,
         latent_scale=1.0,
         activation=jax.nn.tanh,
         normalization=global_normalization,
-        output_sigmoid=False
+        output_sigmoid=False,
+        name="CNN",
+        upsampling_method="bilinear",
     ):
         """Constructs the neural network graph.
 
@@ -301,7 +313,10 @@ class CNNModel(eqx.Module):
         key : jax.random.PRNGKey
             Random key.
         design_shape : tuple, optional
-            Shape of the expected output, by default (16, 16)
+            Shape of the expected output.
+            This is needed to determine the sizes of
+            many of the layers in the network.
+            Should be (Ny, Nx).
         latent_size : int, optional
             Size of the latent vector (starting), by default 128
         dense_channels : int, optional
@@ -313,7 +328,9 @@ class CNNModel(eqx.Module):
             by default (128, 64, 32, 16, 1)
             Same size as resizes.
         cf : int, optional
-            Convolutional filter scaling factor, by default 16
+            Convolutional filter scaling factor, by default 16.
+            Scales the number of filters in each layer.
+            ie. conv_filters = (8 * cf, 4 * cf, 2 * cf, cf, 1)
         offset_scale : int, optional
             Scaling factor for the offset, by default 10
         kernel_size : int, optional
@@ -330,10 +347,9 @@ class CNNModel(eqx.Module):
             Whether to apply a sigmoid activation to the output,
             by default False
         """
-
-        # convert to tuples, to ensure consistency when the model i initialized
+        self.name = name
+        # convert to tuples, to ensure consistency when the model is initd
         # using hydra configs
-
         if not isinstance(design_shape, tuple):
             design_shape = tuple(design_shape)
         if not isinstance(resizes, tuple):
@@ -349,63 +365,66 @@ class CNNModel(eqx.Module):
             elif activation == "tanh":
                 activation = jax.nn.tanh
 
-        if cf is not None:
+        if conv_filters is None and cf is not None:
             conv_filters = (int(8 * cf), int(4 * cf), int(2 * cf), int(cf), 1)
-
+        assert len(conv_filters) == len(resizes), \
+            "Length of conv_filters and resizes must be the same"
         kernel_size = (kernel_size, kernel_size)
         keys = jax.random.split(key, num=len(conv_filters) + 2)
         self.design_shape = design_shape
         total_resizes = jnp.prod(jnp.array(resizes))
-
+        # Check that the design shape is divisible by the total resizes
+        assert design_shape[0] % total_resizes == 0 and \
+            design_shape[1] % total_resizes == 0, \
+            "Design shape must be divisible by the total resizes"
         h, w = int(design_shape[0] // total_resizes), int(
-            design_shape[1] // total_resizes
-        )
-
+            design_shape[1] // total_resizes)
         self.dense_shape = (h, w, dense_channels)
-
-        dense_key, *conv_keys = keys
-        self.z = jax.random.normal(dense_key, (latent_size,)) * latent_scale
+        latent_key, dense_key, *conv_keys = keys
+        # latent trainable parameters
+        self.z = jax.random.normal(latent_key, (latent_size,)) * latent_scale
+        del latent_key
         filters = dense_channels * h * w
-
-        fc1 = eqx.nn.Linear(latent_size, filters, key=dense_key)
-        self.fc1 = fc1
+        # Fully connected layer
+        self.fc1 = get_orthogonally_initialized_linear_layer(
+            eqx.nn.Linear(latent_size, filters, key=dense_key),
+            dense_key,
+            gain_scale=jnp.sqrt(max(filters / latent_size, 1)))
+        del dense_key
+        # Other layers
         layers = []
         in_channels = dense_channels
         current_h = h
         current_w = w
         for resize, filters, conv_key in zip(resizes, conv_filters, conv_keys):
+            # Activation function
             layers.append(activation)
-            # print('Resize:', resize)
-            upsample_fn = get_up_sampling_2d(resize)
+            upsample_fn = get_up_sampling_2d(resize, method=upsampling_method)
             current_h = current_h * resize
             current_w = current_w * resize
-
+            # Upsampling layer
             layers.append(upsample_fn)
             if normalization is not None:
                 layers.append(normalization)
-            ck1, ck2 = jax.random.split(conv_key, 2)
             conv = eqx.nn.Conv2d(
-                in_channels, filters, kernel_size, key=ck1, padding="SAME"
-            )
-
-            layers.append(conv)
+                in_channels, filters, kernel_size,
+                key=conv_key, padding="SAME")
+            # Convolutional layer
+            layers.append(get_variance_scaled_conv2d(conv, conv_key))
+            # Trainable offsets
             if offset_scale is not None:
                 layers.append(AddOffset((filters, current_h, current_w),
                               scale=offset_scale))
-
             in_channels = filters
 
         if output_sigmoid:
             layers.append(jax.nn.sigmoid)
-        layers.append(normalization)
-
         self.layers = layers
-        self.activation = activation
 
     def __call__(self, x=None):
         net = self.z
         net = self.fc1(net)
-        net = net.reshape(self.dense_shape)
+        net = net.reshape(self.dense_shape)  # (h, w, C)
         net = net.transpose((2, 0, 1))
         for layer in self.layers:
             net = layer(net)

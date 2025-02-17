@@ -277,6 +277,7 @@ class Siren(eqx.Module):
         omega_0: float = 33.0,
         *,
         key: jr.PRNGKey,
+        name: str = "Siren",
     ):
         """
         Initialize a Siren network.
@@ -298,7 +299,7 @@ class Siren(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
-
+        self.name = name
         # First layer
         keys = jr.split(key, hidden_layers + 2)
 
@@ -379,6 +380,7 @@ class ResidualSiren(eqx.Module):
         omega_0: float = 30.0,
         *,
         key: jr.PRNGKey,
+        name: str = "ResidualSiren",
     ):
         """
         Initialize a ResidualSiren network.
@@ -402,7 +404,7 @@ class ResidualSiren(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
-
+        self.name = name
         # Split the keys for initialisation
         num_layers = num_resnet_blocks * num_layers_per_block + 2
         keys = jr.split(key, num_layers)
@@ -499,6 +501,7 @@ class ModulatedSiren(eqx.Module):
         modulate_shift: bool = True,
         *,
         key: jr.PRNGKey,
+        name: str = "ModulatedSiren",
     ):
         """
         Initialize a ModulatedSiren network.
@@ -524,6 +527,7 @@ class ModulatedSiren(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
+        self.name = name
         keys = jr.split(key, hidden_layers + 2)
 
         self.layers = []
@@ -615,6 +619,7 @@ class LatentModulatedSiren(eqx.Module):
         omega_0: float = 30.0,
         *,
         key: jr.PRNGKey,
+        name: str = "LatentModulatedSiren",
     ):
         """
         Initialize a LatentModulatedSiren network.
@@ -642,6 +647,7 @@ class LatentModulatedSiren(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
+        self.name = name
         keys = jr.split(key, 2)  # 1 for FiLM generator, 1 for siren layers
 
         # Initialize latent vector

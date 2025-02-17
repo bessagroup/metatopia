@@ -11,3 +11,4 @@ latent_dim: 512
 key:
   _target_: jax.random.key
   seed: 420
+name: latent_modulated_siren

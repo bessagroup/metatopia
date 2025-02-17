@@ -1,0 +1,3 @@
+_target_: metatopia.models.PixelModel
+_partial_: false
+name: pixel

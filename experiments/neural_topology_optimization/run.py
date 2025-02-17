@@ -1,7 +1,13 @@
-import time
-from functools import partial
-from pathlib import Path
+"""Test Neural TO with different models.
 
+Notes:
+- Models are identified by their names in the config file. The models are
+instantiated and used in the optimization loop.
+- pixel model is run unconstrained, while the rest are run with the Hoyer
+volume enforcing filter.
+"""
+import time
+from pathlib import Path
 import equinox as eqx
 import equinox.internal as eqxi
 import hydra
@@ -11,30 +17,61 @@ import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import metatopia as mtp
 import metatopia.utils as mtpu
-import numpy as np
 from hydra.utils import instantiate
 from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
 from omegaconf import DictConfig
+import optax
 
-jax.config.update("jax_disable_jit", True)
+# jax.config.update("jax_disable_jit", True)
 jax.config.update("jax_enable_x64", True)
+
+# Add model names here
+CURRENT_MODELS_IN_CONFIG = ["cnn", "pixel", "fouer_mlp",
+                            "siren", "latent_moduled_siren", "latent_siren",
+                            "modulated_siren", "residual_siren"]
 
 
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig) -> None:
     # Topology optimization setup
+    n_steps = 40
     domain_shape = (cfg.top_opt.Ny, cfg.top_opt.Nx)
     coords = mtpu.get_grid_coords(domain_shape)
-    solver = mtp.solver.setup_solver_cvxopt_test(cfg.top_opt)
+    solver = mtp.solver.setup_solver_cvx_opt_ad_wrapped(cfg.top_opt,
+                                                        with_jvp=True)
+    model_name = cfg.model.name.lower()
 
-    # Reparameterization model
-    model = instantiate(cfg.model)
+    # Reparameterization models that do not require vmap
+    if model_name in ["cnn", "pixel"]:
+        model_factory = instantiate(cfg.model, _partial_=True)
+        model = model_factory(design_shape=domain_shape)
+        if model_name == "pixel":
+            model = model.scale_init(cfg.problem.target_vf)
+        use_vmap = False
+    else:
+        # For INR models
+        use_vmap = True
+        model = instantiate(cfg.model)
 
     # Data sample
     sample = instantiate(cfg.problem)
+    volfrac = sample["target_vf"]
 
     def loss_fn(params, simp_penal):
-        rho = design_parameterisation(coords, sample, params, static)
+        model = eqx.combine(params, static)
+        if use_vmap:
+            rho = jax.vmap(model)(coords)
+            rho = rho.reshape(domain_shape)
+        else:
+            rho = model(None)
+        if model_name != "pixel":
+            rho = hoyer_volume_enforcing_filter(rho, target_vf=volfrac)
+        else:
+            # Apply sigmoid to the output of the pixel model
+            rho = jax.nn.sigmoid(rho)
+        rho = cone_filter(rho, domain_shape=domain_shape,
+                          r_min=cfg.top_opt.filter_radius)
+        rho = rho.reshape(domain_shape)
         compliance = solver(rho, sample, simp_penal) / \
             sample["reference_compliance"]
         loss = compliance
@@ -42,12 +79,12 @@ def main(cfg: DictConfig) -> None:
 
     def make_step(params, opt_state, simp_penal):
         (loss, rho), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
-            params, simp_penal
-        )
-        updates, opt_state = opt.update(grads, opt_state, params)
+            params, simp_penal)
+        updates, opt_state = opt.update(grads, opt_state, params,
+                                        value=loss, grad=grads,
+                                        value_fn=lambda x: loss_fn(x, simp_penal)[0])
         params = eqx.apply_updates(params, updates)
-
-        return params, opt_state, loss, metrics
+        return params, opt_state, loss, rho
 
     def scan_fn(carry, _):
         params, opt_state, simp_penal = carry
@@ -59,15 +96,15 @@ def main(cfg: DictConfig) -> None:
     task_filter, _ = partial_filters(model=model)
     params, static = eqx.partition(model, task_filter)
 
-    opt = optax.adam(1e-4)
+    opt = instantiate(cfg.opt)
     opt_state = opt.init(params)
-
     simp_penal = cfg.top_opt.penalty
-    n_steps = 100
+
+    sample['reference_compliance'] = solver(
+        jnp.ones(domain_shape), sample, simp_penal)
     print(f"Running optimization for {n_steps} steps.")
     t0 = time.time()
-
-    (params, opt_state), (losses, metrics) = eqxi.scan(
+    (params, opt_state, _), (losses, metrics) = eqxi.scan(
         scan_fn,
         (params, opt_state, simp_penal),
         None,
@@ -142,7 +179,7 @@ def main(cfg: DictConfig) -> None:
     )
     ax.set_title("Final design")
     plt.savefig(save_path / "final_design.png")
-
+    mtp.logger.info(f"Final design vf = {jnp.mean(rhos[-1]):.3f}")
     mtp.logger.info("Done.")
 
 

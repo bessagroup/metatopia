@@ -16,6 +16,7 @@ class FourierFeatures(eqx.Module):
 
     frequencies: jnp.ndarray
     scale: float = 1.0
+    name: str = "FourierFeatures"
 
     def __init__(
         self,
@@ -24,6 +25,7 @@ class FourierFeatures(eqx.Module):
         scale: float = 1.0,
         *,
         key: jr.PRNGKey,
+        name: str = "FourierFeatures",
     ):
         """
         Initialize the Fourier feature mapping layer.
@@ -39,7 +41,9 @@ class FourierFeatures(eqx.Module):
         key : jr.PRNGKey
             Random key for initialization.
         """
-        self.frequencies = scale * jr.normal(key, (fourier_features, in_features))
+        self.name = name
+        self.frequencies = scale * \
+            jr.normal(key, (fourier_features, in_features))
         self.scale = scale
 
     def __call__(self, x):

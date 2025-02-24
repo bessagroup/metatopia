@@ -9,13 +9,21 @@ Checks required by Igor
 4. eqxi.scan is not reverse mode AD compatible. Should we use it?
  - Change to lax mode for forward mode AD.
  - Checkpoint mode for reverse mode AD.
+
+IMPORTANT:
+----------
+1. For truncated backprop, the inner optimization is shortcut.
+What this means is a custom_jvp wrapper that passes the tangents
+unmodified. Currently, gradients w.r.t sample attributes are not
+supported.
 """
 
 # Modules
 # =============================================================================
 from metatopia.learners.ad_utils import (_get_direct_outer_grads,
                                          _eval_vec_inv_hess_prod,
-                                         _eval_vec_mixed_partial_prod)
+                                         _eval_vec_mixed_partial_prod,
+                                         wrap_to_bypass_ad)
 from metatopia.utils import tree_stack
 from metatopia._custom_types import (
     AxisSpec,
@@ -34,6 +42,7 @@ import equinox.internal as eqxi
 import equinox as eqx
 from typing import Any, Callable, Tuple, NamedTuple, Union
 from abc import abstractmethod
+from functools import partial
 
 # Authorship and Credits
 # =============================================================================
@@ -112,6 +121,54 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     inner_filter: AbstractVar[PyTree[AxisSpec]]
     outer_filter: AbstractVar[PyTree[AxisSpec]]
 
+    def _opt_for_single_task(
+            self,
+            inner_params: PyTree,
+            inner_static: PyTree,
+            sample: Any,
+            inner_steps: int,
+            inner_opt_state: optax.OptState,
+            dynamic_params: dict,
+            first_order: bool = False,
+            use_grad_checkpointing: bool = True
+    ) -> Tuple[PyTree, jax.Array, InnerMetrics, dict]:
+        """Single task adaptation.
+
+        Iterates a task-specific model through data batch for a number
+        of steps, updating the model parameters using the task_opt
+        optimizer.
+        """
+
+        def scan_fn(carry, _):
+            inner_params, opt_state, dynamic_params = carry
+            (loss, metrics), grads = eqx.filter_value_and_grad(
+                self.inner_loss_fn, has_aux=True)(
+                inner_params, inner_static, sample,
+                dynamic_params)
+
+            if first_order:
+                grads = jax.lax.stop_gradient(grads)
+
+            updates, opt_state = self.inner_opt.update(grads,
+                                                       opt_state)
+            inner_params = eqx.apply_updates(inner_params, updates)
+            # update the hyper-parameters
+            opt_state, dynamic_params = self.inner_opt_callback(
+                opt_state, dynamic_params)
+            return (inner_params, opt_state, dynamic_params), (
+                loss,
+                metrics)
+
+        (inner_params, inner_opt_state,
+            dynamic_params), (losses, metrics) = eqxi.scan(
+            scan_fn,
+            (inner_params, inner_opt_state, dynamic_params),
+            None,
+            length=inner_steps,
+            kind=("checkpoint" if use_grad_checkpointing else "lax"))
+        return (inner_params, inner_static, inner_opt_state, dynamic_params), \
+            (losses, metrics)
+
     def adapt(
         self,
         inner_params: PyTree,
@@ -123,7 +180,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         first_order: bool = False,
         use_grad_checkpointing: bool = True,
         truncated_unroll: bool = False,
-        unrolled_last_steps: int = 1,
+        unrolled_last_steps: int = 1
     ) -> Tuple[PyTree, PyTree, jax.Array, InnerMetrics]:
         """
         Adapt the base learner to a batch of tasks.
@@ -168,58 +225,47 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         batch of tasks. The adaptation is vectorized across the batch
         dimension for efficiency.
         """
+        # Function for single-task inner optimization
+        opt_fn = partial(self._opt_for_single_task, first_order=first_order,
+                         use_grad_checkpointing=use_grad_checkpointing)
+        # Wrap the function to bypass AD
+        opt_fn_custom = wrap_to_bypass_ad(opt_fn)
 
-        def _adapt(
-            inner_params: PyTree,
-            inner_static: PyTree,
-            sample: Any,
-            inner_steps: int,
-            inner_opt_state: optax.OptState,
-            dynamic_params: dict
-        ):
-            """
-            Single task adaptation.
-
-            Iterates a task-specific model through data batch for a number
-            of steps, updating the model parameters using the task_opt 
-            optimizer.
-            """
-
-            def scan_fn(carry, _):
-                inner_params, opt_state, dynamic_params = carry
-                (loss, metrics), grads = eqx.filter_value_and_grad(
-                    self.inner_loss_fn, has_aux=True)(
+        def _adapt(inner_params: PyTree,
+                   sample: Any,
+                   inner_steps: int,
+                   inner_opt_state: optax.OptState,
+                   dynamic_params: dict):
+            if truncated_unroll:
+                num_steps_to_run = inner_steps - unrolled_last_steps
+                # Run the first steps
+                (inner_params, _, inner_opt_state, dynamic_params), \
+                    (losses0, metrics0) = opt_fn_custom(
                     inner_params, inner_static, sample,
+                    num_steps_to_run,
+                    inner_opt_state,
                     dynamic_params)
-
-                if first_order:
-                    grads = jax.lax.stop_gradient(grads)
-
-                updates, opt_state = self.inner_opt.update(grads,
-                                                           opt_state)
-                inner_params = eqx.apply_updates(inner_params, updates)
-                # update the hyper-parameters
-                opt_state, dynamic_params = self.inner_opt_callback(
-                    opt_state, dynamic_params)
-                return (inner_params, opt_state, dynamic_params), (
-                    loss,
-                    metrics,
-                )
-
-            (inner_params, inner_opt_state,
-             dynamic_params), (losses, metrics) = eqxi.scan(
-                scan_fn,
-                (inner_params, inner_opt_state, dynamic_params),
-                None,
-                length=inner_steps,
-                kind=("checkpoint" if use_grad_checkpointing else "lax"),
-            )
-            return inner_params, inner_static, losses, metrics, dynamic_params
+                # Run the last steps
+                (inner_params, _, inner_opt_state, dynamic_params), \
+                    (losses1, metrics1) = opt_fn(
+                    inner_params, inner_static, sample,
+                    unrolled_last_steps,
+                    inner_opt_state,
+                    dynamic_params)
+                # Combine loss and metrics
+                losses = jnp.concatenate([losses0, losses1], axis=0)
+                metrics = jax.tree_map(jnp.concatenate, (metrics0, metrics1))
+            else:
+                (inner_params, _, inner_opt_state, dynamic_params), \
+                    (losses, metrics) = opt_fn(
+                    inner_params, inner_static, sample,
+                    inner_steps, inner_opt_state, dynamic_params)
+            return inner_params, losses, metrics, dynamic_params
 
         # Perform the adaptation by vmapping over a batch
-        adapted_params, _, losses, metrics, dynamic_params = eqx.filter_vmap(
-            _adapt, in_axes=(None, None, 0, None, None, None)
-        )(inner_params, inner_static, batch, inner_steps, inner_opt_state,
+        adapted_params, losses, metrics, dynamic_params = eqx.filter_vmap(
+            _adapt, in_axes=(None, 0, None, None, None)
+        )(inner_params, batch, inner_steps, inner_opt_state,
           dynamic_params)
 
         # The losses here represent the losses at each step of inner loop
@@ -481,23 +527,24 @@ class AbstractMetaLearner(eqx.Module, strict=True):
     def get_inner_params_and_static(self, base_model) -> Tuple[PyTree, PyTree]:
         return eqx.partition(base_model, self.inner_filter)
 
-# TODO: This uses the self.base_model, which may notbe updated
+    # TODO: This uses the self.base_model, which may notbe updated
 
-    def run_inner_optimization(self, base_model: eqx.Module, num_steps: int, data_batch):
-        """Runs inner optimization with the current outer_params."""
-        outer_params, outer_static = self.get_outer_params_and_static(
-            base_model)
-        # a. Inject
-        (inner_params, inner_static, inner_opt_state,
-         dynamic_params) = self.setup_inner_opt_params(
-            outer_params, outer_static)
-        # b. Adapt - Run inner optimization
-        (adapted_inner_params, inner_losses,
-         inner_metrics, dynamic_params) = self.adapt(
-            inner_params, inner_static,
-            data_batch, num_steps, inner_opt_state,
-            dynamic_params, first_order=True)
-        return adapted_inner_params, inner_losses, inner_metrics, dynamic_params
+    # def run_inner_optimization(self, base_model: eqx.Module, num_steps: int,
+    #                            data_batch):
+    #     """Runs inner optimization with the current outer_params."""
+    #     outer_params, outer_static = self.get_outer_params_and_static(
+    #         base_model)
+    #     # a. Inject
+    #     (inner_params, inner_static, inner_opt_state,
+    #      dynamic_params) = self.setup_inner_opt_params(
+    #         outer_params, outer_static)
+    #     # b. Adapt - Run inner optimization
+    #     (adapted_inner_params, inner_losses,
+    #      inner_metrics, dynamic_params) = self.adapt(
+    #         inner_params, inner_static,
+    #         data_batch, num_steps, inner_opt_state,
+    #         dynamic_params, first_order=True)
+    #     return adapted_inner_params, inner_losses, inner_metrics, dynamic_params
 
 
 def meta_learn(
@@ -600,8 +647,7 @@ def meta_learn(
         validation_batch = (
             mtp.dataset.get_next(validation_iterator)
             if validation_iterator
-            else train_batch
-        )
+            else train_batch)
 
         (outer_params,
             outer_static,

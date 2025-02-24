@@ -195,3 +195,5 @@ experiments/dev_files*
 # For cluster
 *.sh
 *slurm*.*
+*.gif
+*.png

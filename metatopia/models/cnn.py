@@ -438,10 +438,35 @@ class CNNModel(eqx.Module):
 
 if __name__ == "__main__":
     key = jax.random.PRNGKey(0)
-    Ny, Nx = 32, 64
+    Ny, Nx = 64, 64
     design_shape = (Ny, Nx)
     model = CNNModel(key, design_shape=design_shape)
-    x = jax.random.normal(key, (1,))
-    y = model(x)
-    print(y.shape)
-    print(y)
+    y = model(None)
+    # print(y.shape)
+    # print(y)
+
+    def loss_fn(params, static, target):
+        model = eqx.combine(params, static)
+        y = model(None).reshape(64, 64)
+        return jnp.sum((y - target) ** 2)
+    
+    grad_fn = eqx.filter_jit(eqx.filter_value_and_grad(loss_fn))
+    target = jnp.indices((64, 64)).sum(axis=0) % 2
+    import optax
+    opt = optax.adam(1e-3)
+    params, static = eqx.partition(model, eqx.is_array)
+    opt_state = opt.init(params)
+
+    for i in range(500):
+        loss, grads = grad_fn(params, static, target)
+        updates, opt_state = opt.update(grads, opt_state)
+        params = optax.apply_updates(params, updates)
+        if i % 100 == 0:
+            print(f"Loss: {loss}")
+    new_model = eqx.combine(params, static)
+    import matplotlib.pyplot as plt
+    plt.imshow(new_model(None).reshape(64, 64))
+    plt.show()
+
+
+

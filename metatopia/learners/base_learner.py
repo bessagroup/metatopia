@@ -130,7 +130,7 @@ class AbstractMetaLearner(eqx.Module, strict=True):
             inner_opt_state: optax.OptState,
             dynamic_params: dict,
             first_order: bool = False,
-            use_grad_checkpointing: bool = True
+            use_grad_checkpointing: bool = True,
     ) -> Tuple[PyTree, jax.Array, InnerMetrics, dict]:
         """Single task adaptation.
 
@@ -138,6 +138,9 @@ class AbstractMetaLearner(eqx.Module, strict=True):
         of steps, updating the model parameters using the task_opt
         optimizer.
         """
+        # For optax
+        def value_fn(x):
+            return self.inner_loss_fn(x, inner_static, sample, dynamic_params)[0]
 
         def scan_fn(carry, _):
             inner_params, opt_state, dynamic_params = carry
@@ -150,7 +153,11 @@ class AbstractMetaLearner(eqx.Module, strict=True):
                 grads = jax.lax.stop_gradient(grads)
 
             updates, opt_state = self.inner_opt.update(grads,
-                                                       opt_state)
+                                                       opt_state,
+                                                       inner_params,
+                                                       grad=grads,
+                                                       value=loss,
+                                                       value_fn=value_fn)
             inner_params = eqx.apply_updates(inner_params, updates)
             # update the hyper-parameters
             opt_state, dynamic_params = self.inner_opt_callback(

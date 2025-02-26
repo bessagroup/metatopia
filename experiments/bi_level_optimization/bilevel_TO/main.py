@@ -109,7 +109,7 @@ def main(config):
         process(config)
 
     else:
-        sleep(3*config.hpc.jobid)  # To asynchronize the jobs
+        sleep(3*config.f3dasm.hpc.jobid)  # To asynchronize the jobs
         process(config)
 
 

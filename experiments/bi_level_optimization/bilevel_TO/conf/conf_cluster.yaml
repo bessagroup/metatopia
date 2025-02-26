@@ -5,17 +5,27 @@ f3dasm:
       num_inner_steps:  # Parameter 1
         type: int
         low: 1
-        high: 10
-        step: 3
-  mode: "sequential"
+        high: 21
+        step: 5
+      inner_optimizer:  # Parameter 2
+        type: category
+        categories: ["adam_1e-3", 'lbfgs']
+      ad_mode:  # Parameter 3
+        type: category
+        categories: ["ift_identity", "unroll"]  # "trunc_unroll_50", "trunc_unroll_75", 
+      outer_optimizer:  # Parameter 4
+        type: category
+        categories: ["adam_1e-5", "adam_1e-4", "adam_1e-3", "adam_1e-2", 'lbfgs']
+      nn_model:
+        type: category
+        categories: ["siren", "cnn"]
+  mode: "cluster"
   prev_exp_path: "..."
   exp_data_from_sampling: True
   hpc:
     jobid: -1
-  # data_generator:
-  #   _target_: BLOTO_MBB_2D
-  #   _partial_: True
 
+# Default settings - Will be modifed internally
 hyper_params:
   enforce_bounds: False
   box_enforce_fn: "sine"
@@ -31,22 +41,26 @@ hyper_params:
 autodiff_args:
   use_IFT: False
   vec_invHess_fn: "identity"
-  kwargs: {}
+  kwargs:
+    first_order: False
+    truncated_unroll: False
+    unrolled_last_steps: 1
+    use_grad_checkpointing: True
 
 outer_loss_factor: 0.0
 
 meta_train:
-  meta_steps: 3
+  meta_steps: 500
   num_inner_steps: 3
-  log_every_n: 2
+  log_every_n: 50
 
 meta_test:
-  num_inner_steps: 10
+  num_inner_steps: 150
 
 top_opt: 
   # FEM details
-  Nx: 150 
-  Ny: 50
+  Nx: 144 
+  Ny: 48
   Lx: 3
   Ly: 1
   young: 1.0
@@ -65,17 +79,16 @@ top_opt:
     in_features: 2
     out_features: 1
     hidden_features: 256
-    hidden_layers: 2
+    hidden_layers: 5
     outermost_linear: True
     key:
       _target_: jax.random.PRNGKey
       seed: 429
-  vmap_over_input: True  # True for SIREN,MLP and False for CNN
-  box_enforce_fn: "sine"
+  vmap_over_input: True  # True for SIREN, MLP and False for CNN
+  box_enforce_fn: "hoyer"
   opt:
     _target_: optax.adam
     learning_rate: 1e-2
-    nesterov: False
 
 meta_learner:
   _target_: metatopia.learners.bilevel.BLOTO_MBB_2D
@@ -83,7 +96,6 @@ meta_learner:
   outer_opt:
     _target_: optax.adam
     learning_rate: 1e-2
-    nesterov: False
 
 filters: bilevel_igor
 

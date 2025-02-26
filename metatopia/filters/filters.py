@@ -92,7 +92,7 @@ def hoyer_volume_enforcing_filter(
         throw=True,
     )
     # print("root = {b}", b=b.value)
-    jax.debug.print("root = {b}", b=b.value)
+    # jax.debug.print("root = {b}", b=b.value)
     return transform_design(design, b.value)
 
 

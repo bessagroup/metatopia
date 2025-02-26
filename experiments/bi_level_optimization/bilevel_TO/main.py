@@ -28,7 +28,7 @@ import sys
 import hydra
 from f3dasm import ExperimentData
 from f3dasm.design import Domain, grid
-from hydra.utils import instantiate
+# from hydra.utils import instantiate
 
 # Local
 from exp_mbb_2d import BLTO_MBB_2D_GEN
@@ -53,7 +53,6 @@ def pre_processing(config):
         data_open = experiment_data.select_with_status(
             'open')
         experiment_data = data_open.join(data_errored)
-
     experiment_data.store(Path.cwd())  # Path to prev exp
     return None
 

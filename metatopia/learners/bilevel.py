@@ -77,8 +77,19 @@ class AbstractBilevelOpt(AbstractMetaLearner):
             use_ift=use_ift,
             vec_invHess_fn=vec_invHess_fn,
             **other_ad_kwargs)
+
+        def value_fn(params):
+            return self.perform_outer_forward_pass(params,
+                                                   outer_static,
+                                                   train_batch,
+                                                   validation_batch,
+                                                   inner_steps)[0].sum()
+
         updates, outer_opt_state = self.outer_opt.update(
-            outer_grad, outer_opt_state)
+            outer_grad, outer_opt_state, outer_params,
+            grad=outer_grad,
+            value=outer_loss,
+            value_fn=value_fn)
         outer_params = eqx.apply_updates(outer_params, updates)
         aux = aux._replace(outer_grad=outer_grad.hyper_model)
         return outer_params, outer_static, outer_opt_state, outer_loss, aux

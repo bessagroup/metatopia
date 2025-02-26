@@ -5,11 +5,11 @@ f3dasm:
       num_inner_steps:  # Parameter 1
         type: int
         low: 1
-        high: 21
-        step: 5
+        high: 22
+        step: 10
       inner_optimizer:  # Parameter 2
         type: category
-        categories: ["adam_1e-3", 'lbfgs']
+        categories: ["adam_1e-3", "adam_1e-1"]
       ad_mode:  # Parameter 3
         type: category
         categories: ["ift_identity", "unroll"]  # "trunc_unroll_50", "trunc_unroll_75", 
@@ -27,7 +27,7 @@ f3dasm:
 
 # Default settings - Will be modifed internally
 hyper_params:
-  enforce_bounds: False
+  enforce_bounds: True
   box_enforce_fn: "sigmoid"
   simp_penalty:
     init: 5.0

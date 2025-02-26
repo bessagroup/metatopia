@@ -536,22 +536,22 @@ class AbstractMetaLearner(eqx.Module, strict=True):
 
     # TODO: This uses the self.base_model, which may notbe updated
 
-    # def run_inner_optimization(self, base_model: eqx.Module, num_steps: int,
-    #                            data_batch):
-    #     """Runs inner optimization with the current outer_params."""
-    #     outer_params, outer_static = self.get_outer_params_and_static(
-    #         base_model)
-    #     # a. Inject
-    #     (inner_params, inner_static, inner_opt_state,
-    #      dynamic_params) = self.setup_inner_opt_params(
-    #         outer_params, outer_static)
-    #     # b. Adapt - Run inner optimization
-    #     (adapted_inner_params, inner_losses,
-    #      inner_metrics, dynamic_params) = self.adapt(
-    #         inner_params, inner_static,
-    #         data_batch, num_steps, inner_opt_state,
-    #         dynamic_params, first_order=True)
-    #     return adapted_inner_params, inner_losses, inner_metrics, dynamic_params
+    def run_inner_optimization(self, base_model: eqx.Module, num_steps: int,
+                               data_batch):
+        """Runs inner optimization with the current outer_params."""
+        outer_params, outer_static = self.get_outer_params_and_static(
+            base_model)
+        # a. Inject
+        (inner_params, inner_static, inner_opt_state,
+         dynamic_params) = self.setup_inner_opt_params(
+            outer_params, outer_static)
+        # b. Adapt - Run inner optimization
+        (adapted_inner_params, inner_losses,
+         inner_metrics, dynamic_params) = self.adapt(
+            inner_params, inner_static,
+            data_batch, num_steps, inner_opt_state,
+            dynamic_params, first_order=True)
+        return adapted_inner_params, inner_losses, inner_metrics, dynamic_params
 
 
 def meta_learn(

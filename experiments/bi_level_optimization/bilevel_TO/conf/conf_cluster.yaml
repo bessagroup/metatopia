@@ -15,7 +15,7 @@ f3dasm:
         categories: ["ift_identity", "unroll"]  # "trunc_unroll_50", "trunc_unroll_75", 
       outer_optimizer:  # Parameter 4
         type: category
-        categories: ["adam_1e-5", "adam_1e-4", "adam_1e-3", "adam_1e-2", 'lbfgs']
+        categories: ["lbfgs", "sgd_1e-5", "sgd_1e-3", "sgd_1e-1", "adam_1e-5", "adam_1e-3", "adam_1e-1"]
       nn_model:
         type: category
         categories: ["siren", "cnn"]
@@ -28,7 +28,7 @@ f3dasm:
 # Default settings - Will be modifed internally
 hyper_params:
   enforce_bounds: False
-  box_enforce_fn: "sine"
+  box_enforce_fn: "sigmoid"
   simp_penalty:
     init: 5.0
     lb: 2.0
@@ -79,7 +79,7 @@ top_opt:
     in_features: 2
     out_features: 1
     hidden_features: 256
-    hidden_layers: 5
+    hidden_layers: 3
     outermost_linear: True
     key:
       _target_: jax.random.PRNGKey

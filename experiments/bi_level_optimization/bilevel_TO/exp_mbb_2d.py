@@ -69,8 +69,8 @@ def set_study_params_to_config(cfg, sample):
         cfg.top_opt.opt = {"_target_": target}
 
     # Change outer optimizer
-    if "adam" in outer_optimizer:
-        target = "optax.adam"
+    if "adam" in outer_optimizer or "sgd" in outer_optimizer:
+        target = "optax.adam" if "adam" in outer_optimizer else "optax.sgd"
         learning_rate = float(outer_optimizer.split("_")[1])
         cfg.meta_learner.outer_opt = {
             "_target_": target, "learning_rate": learning_rate}

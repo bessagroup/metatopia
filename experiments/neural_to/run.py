@@ -7,6 +7,7 @@ import equinox.internal as eqxi
 import hydra
 import jax
 import jax.numpy as jnp
+import jax.tree as jt
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import metatopia as mtp
@@ -14,6 +15,7 @@ import metatopia.utils as mtpu
 import numpy as np
 from hydra.utils import instantiate
 from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
+from metatopia.utils import tree_extend
 from omegaconf import DictConfig
 
 
@@ -39,19 +41,16 @@ def main(cfg: DictConfig) -> None:
     sample = eqx.tree_at(
         lambda x: x["reference_compliance"], sample, reference_compliance
     )
-
     density_filter = partial(
         cone_filter, domain_shape=domain_shape, r_min=cfg.top_opt.filter_radius
     )
-    hoyer_filter = partial(
-        hoyer_volume_enforcing_filter, target_vf=sample["target_vf"]
-    )
+    hoyer_filter = partial(hoyer_volume_enforcing_filter, target_vf=sample["target_vf"])
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
-        rho = model(input)
-        # rho = jax.vmap(model)(input)
-        # rho *= 10.0  # Boost the signal prior to filtering
+        # rho = model()
+        rho = jax.vmap(model)(input)
+        rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
         rho = hoyer_filter(rho)  # Enforce volume
 
@@ -64,14 +63,26 @@ def main(cfg: DictConfig) -> None:
         return loss, {"rho": rho}
 
     def make_step(params, opt_state):
-        (loss, metrics), grads = eqx.filter_value_and_grad(
-            loss_fn, has_aux=True
-        )(params)
+        prev_opt_state = opt_state
+        (loss, metrics), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
+            params
+        )
 
-        updates, opt_state = opt.update(grads, opt_state, params)
+        def value_fn(params):
+            return loss
+
+        updates, new_opt_state = opt.update(
+            grads, prev_opt_state, params, grad=grads, value=loss, value_fn=value_fn
+        )
+
+        # Type correction for optimizer state (need in LBFGS)
+        new_opt_state = jt.map(
+            lambda x, y: x.astype(y.dtype), new_opt_state, prev_opt_state
+        )
+
         params = eqx.apply_updates(params, updates)
 
-        return params, opt_state, loss, metrics
+        return params, new_opt_state, loss, metrics
 
     def scan_fn(carry, _):
         params, opt_state = carry
@@ -83,21 +94,48 @@ def main(cfg: DictConfig) -> None:
     task_filter, _ = partial_filters(model=model)
     params, static = eqx.partition(model, task_filter)
 
-    # mtp.logger.info(params)
-    opt = instantiate(cfg.opt)
+    t0 = time.time()
+    opt = instantiate(cfg.opt_1)
     opt_state = opt.init(params)
 
-    n_steps = cfg.n_steps
-    mtp.logger.info(f"Running optimization for {n_steps} steps.")
+    n_steps_1 = cfg.n_steps_1
+    n_steps_2 = cfg.n_steps_2
+    n_steps = n_steps_1 + n_steps_2 if cfg.two_stage else n_steps_1
+
+
+    mtp.logger.info(f"Running optimization (stage 1) for {n_steps_1} steps.")
     t0 = time.time()
 
-    (params, opt_state), (losses, metrics) = eqxi.scan(
+    # First optimizer
+    (params, opt_state), (losses_1, metrics_1) = eqxi.scan(
         scan_fn,
         (params, opt_state),
         None,
-        length=n_steps + 1,  # For the final loss
+        length=n_steps_1,  # For the final loss
         kind="lax",
     )
+
+    # Second optimizer (optional)
+    if cfg.two_stage:
+        mtp.logger.info(f"Running optimization (stage 2) for {n_steps_2} steps.")
+        opt = instantiate(cfg.opt_2)
+        opt_state = opt.init(params)
+
+        (params, opt_state), (losses_2, metrics_2) = eqxi.scan(
+            scan_fn,
+            (params, opt_state),
+            None,
+            length=n_steps_2,  # For the final loss
+            kind="lax",
+        )
+
+        losses = tree_extend(losses_1, losses_2, expand_dims=False)
+        metrics = tree_extend(metrics_1, metrics_2, expand_dims=False)
+
+    else:
+        losses = losses_1
+        metrics = metrics_1
+
     rhos = metrics["rho"]
     t1 = time.time()
 
@@ -117,6 +155,7 @@ def main(cfg: DictConfig) -> None:
     }
 
     # Set static axes for loss plot
+
     ax2.set_xlim(0, n_steps)
     ax2.set_ylim(jnp.min(losses), jnp.max(losses))
     (line,) = ax2.plot([], [], "b-", linewidth=2.0)
@@ -139,20 +178,16 @@ def main(cfg: DictConfig) -> None:
         ax2.set_xlabel("Iteration")
         ax2.set_ylabel("Compliance")
         ax2.grid(True)
+        ax2.set_ylim(0, 1.0)
 
         return [im, line]
 
-    anim = animation.FuncAnimation(
-        fig, animate, frames=n_steps + 1, interval=50, blit=True
-    )
+    anim = animation.FuncAnimation(fig, animate, frames=n_steps, interval=50, blit=True)
 
-    # [TODO] Make this more robust (relative paths)
-    # Get current file path
-
-    file_path = Path(__file__).parent.resolve()
-    save_path = file_path / "animations"
-    save_path.mkdir(parents=True, exist_ok=True)
+    save_path = Path(hydra.core.hydra_config.HydraConfig.get().runtime.output_dir)
     save_name = "optimization_trajectory.gif"
+
+    mtp.logger.info(f"Saving results to {save_path}")
 
     anim.save(save_path / save_name, writer="pillow")
     plt.close()

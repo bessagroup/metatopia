@@ -12,9 +12,10 @@ from metatopia.dataset.to import get_iterator_fn
 class MetaTestResults:
     """Container for meta-testing results and designs with analysis methods."""
 
-    save_path: Path
+    results_path: Path
     dataset_name: str
     steps: int
+    mma_path: Optional[Path] = None
     _cached_problems: Dict[int, Dict] = field(default_factory=dict)
     _cached_designs: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
     _cached_metrics: Optional[pd.DataFrame] = None
@@ -22,7 +23,7 @@ class MetaTestResults:
 
     def __post_init__(self):
         """Setup dataset iterator and validate paths."""
-        self.base_path = Path(self.save_path) / self.dataset_name
+        self.base_path = Path(self.results_path) / self.dataset_name
         if not self.base_path.exists():
             raise FileNotFoundError(f"Base path does not exist: {self.base_path}")
 
@@ -31,6 +32,20 @@ class MetaTestResults:
         root_path = current_file.parents[2]
         data_path = root_path / "data" / "to"
         self.dataset_root = data_path / self.dataset_name
+
+        # Setup mma base path if provided
+        self.mma_base_path = None
+        if self.mma_path is not None:
+            self.mma_base_path = Path(self.mma_path)
+
+    def _get_model_path(self, model_name: str) -> Path:
+        """Get the base path for a specific model, handling 'mma' specially."""
+        if model_name == "mma":
+            if self.mma_base_path is None:
+                raise ValueError("mma_path must be provided to use 'mma' model")
+            # For MMA, use the exact same structure as other models
+            return self.mma_base_path / self.dataset_name / "mma"
+        return self.base_path / model_name
 
     @property
     def iterator_fn(self) -> Callable:
@@ -44,9 +59,9 @@ class MetaTestResults:
 
     def _load_model_results(self, model_name: str) -> pd.DataFrame:
         """Load results for a specific model."""
-        metrics_path = (
-            self.base_path / model_name / f"{self.steps}_steps" / "metrics.csv"
-        )
+        model_base = self._get_model_path(model_name)
+        metrics_path = model_base / f"{self.steps}_steps" / "metrics.csv"
+
         if not metrics_path.exists():
             raise FileNotFoundError(
                 f"No results found for {model_name} at {metrics_path}"
@@ -55,26 +70,16 @@ class MetaTestResults:
 
     def _load_model_design(self, model_name: str, id_: int) -> np.ndarray:
         """Load a specific design for a model."""
-        design_path = (
-            self.base_path
-            / model_name
-            / f"{self.steps}_steps"
-            / "designs"
-            / f"{id_}.npy"
-        )
+        model_base = self._get_model_path(model_name)
+        design_path = model_base / f"{self.steps}_steps" / "designs" / f"{id_}.npy"
         if not design_path.exists():
             raise FileNotFoundError(f"No design found for {model_name}, id {id_}")
         return np.load(design_path)
 
     def _load_model_losses(self, model_name: str, id_: int) -> Dict:
         """Load optimization trajectory for a specific design."""
-        loss_path = (
-            self.base_path
-            / model_name
-            / f"{self.steps}_steps"
-            / "losses"
-            / f"{id_}.npy"
-        )
+        model_base = self._get_model_path(model_name)
+        loss_path = model_base / f"{self.steps}_steps" / "losses" / f"{id_}.npy"
         if not loss_path.exists():
             raise FileNotFoundError(f"No trajectory found for {model_name}, id {id_}")
         return np.load(loss_path)
@@ -82,23 +87,32 @@ class MetaTestResults:
     def get_available_models(self) -> List[str]:
         """Get list of available model results."""
         models = []
-        # First, check if the base path exists
-        if not self.base_path.exists():
-            raise FileNotFoundError(f"Base path does not exist: {self.base_path}")
 
-        # Look for model directories that contain the expected structure
-        for model_dir in self.base_path.iterdir():
-            if not model_dir.is_dir():
-                continue
+        # Check regular model directories
+        if self.base_path.exists():
+            for model_dir in self.base_path.iterdir():
+                if not model_dir.is_dir():
+                    continue
 
-            steps_dir = model_dir / f"{self.steps}_steps"
+                steps_dir = model_dir / f"{self.steps}_steps"
+                metrics_file = steps_dir / "metrics.csv"
+
+                if steps_dir.exists() and metrics_file.exists():
+                    if model_dir.name != "mma":  # Skip mma in regular path
+                        models.append(model_dir.name)
+
+        # Check for MMA results in dedicated path if provided
+        if self.mma_base_path is not None:
+            mma_model_path = self.mma_base_path / self.dataset_name / "mma"
+            steps_dir = mma_model_path / f"{self.steps}_steps"
             metrics_file = steps_dir / "metrics.csv"
 
             if steps_dir.exists() and metrics_file.exists():
-                models.append(model_dir.name)
+                models.append("mma")
 
         return sorted(models)
 
+    # Rest of the methods remain unchanged
     def to_df(self) -> pd.DataFrame:
         """Merge all results into a single DataFrame with distinct column names."""
         if self._cached_metrics is not None:
@@ -206,7 +220,16 @@ class MetaTestResults:
 
     @classmethod
     def from_path(
-        cls, save_path: Path, dataset_name: str, steps: int
+        cls,
+        results_path: Path,
+        dataset_name: str,
+        steps: int,
+        mma_path: Optional[Path] = None,
     ) -> "MetaTestResults":
         """Create instance from path configuration."""
-        return cls(save_path=save_path, dataset_name=dataset_name, steps=steps)
+        return cls(
+            results_path=results_path,
+            dataset_name=dataset_name,
+            steps=steps,
+            mma_path=mma_path,
+        )

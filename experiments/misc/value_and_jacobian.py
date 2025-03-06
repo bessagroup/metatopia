@@ -1,11 +1,16 @@
+from functools import partial
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree as jt
+from jax._src.api import _jacrev_unravel, _std_basis
 
 
 def value_and_jacrev(fun, has_aux=False):
     """Efficiently computes function with multiple outputs and their gradients.
+    Based on the built-in jacobian, but considers a special case with single
+    differentiated input.
 
     Parameters
     ----------
@@ -25,6 +30,7 @@ def value_and_jacrev(fun, has_aux=False):
         where gradients is a PyTree matching the structure of outputs
 
     """
+
     def wrap_outputs(fn):
         def wrapped(x):
             out = fn(x)
@@ -34,6 +40,7 @@ def value_and_jacrev(fun, has_aux=False):
                 return diff, aux
             else:
                 return jt.map(jnp.asarray, out)
+
         return wrapped
 
     fun = wrap_outputs(fun)
@@ -46,75 +53,81 @@ def value_and_jacrev(fun, has_aux=False):
             output, pullback = eqx.filter_vjp(fun, x)
             metrics = None
 
-        output_treedef = jt.structure(output)
-        n_outputs = len(jt.leaves(output))
-
-        identity = jnp.eye(n_outputs)
-        seed = eqx.filter_vmap(lambda l: jt.unflatten(output_treedef, leaves=l))(
-            identity
-        )
-
-
         # Calculate gradients by performing N pullbacks
-        grads = jax.vmap(lambda x: pullback(x)[0])(seed)
-        named_grads = jt.unflatten(output_treedef, leaves=grads)
+        jac = jax.vmap(pullback)(_std_basis(output))[0]
 
-        return (
-            (output, named_grads, metrics)
-            if has_aux
-            else (output, named_grads)
-        )
+        jac_tree = jt.map(partial(_jacrev_unravel, output), x, jac)
+        jac_tree = jt.transpose(jt.structure(x), jt.structure(output), jac_tree)
+
+        return (output, jac_tree, metrics) if has_aux else (output, jac_tree)
 
     return value_and_jac_fn
 
 
-## Example usage
-# Consider a function f: R^3 -> R^2
-@eqx.filter_jit
-def f(x):
-    objective = x[0] ** 2 + x[1] ** 2 + x[2] ** 2
-    constraint = x[0] + x[1] + x[2] - 1
-    msg = "whatever"  # tracked but not differentiated
+# ## Example usage
+# # Consider a function f: R^3 -> R^2
+# @eqx.filter_jit
+# def f(x):
+#     objective = x[0] ** 2 + x[1] ** 2 + x[2] ** 2
+#     constraint = x[0] + x[1] + x[2] - 1
+#     msg = "whatever"  # tracked but not differentiated
 
-    differentiated = {"objective": objective, "constraint": constraint}
-    aux = {"msg": msg}
-    return differentiated, aux
-
-
-@eqx.filter_jit
-def g(x):
-    objective = x[0] ** 2 + x[1] ** 2 + x[2] ** 2
-    constraint = x[0] + x[1] + x[2] - 1
-
-    differentiated = (objective, constraint)
-    return differentiated
+#     differentiated = {"objective": objective, "constraint": constraint}
+#     aux = {"msg": msg}
+#     return differentiated, aux
 
 
-# Question: How can we efficiently calculate the value and gradient of
-# the objective and constraint for an input x?
+# @eqx.filter_jit
+# def g(x):
+#     objective = x[0] ** 2 + x[1] ** 2 + x[2] ** 2
+#     constraint = x[0] + x[1] + x[2] - 1
 
-x = jnp.array([1.0, 2.0, 3.0])  # Primal input
-output, grads, metrics = value_and_jacrev(f, has_aux=True)(x)
-output2, grads2 = value_and_jacrev(g)(x)
+#     differentiated = (objective, constraint)
+#     return differentiated
 
 
-print("Outputs:", output)
-print("Output gradients:", grads)
-print("Metrics:", metrics)
+# # Question: How can we efficiently calculate the value and gradient of
+# # the objective and constraint for an input x?
 
-print("Outputs:", output2)
-print("Output gradients:", grads2)
+# x = jnp.array([1.0, 2.0, 3.0])  # Primal input
+# output, grads, metrics = value_and_jacrev(f, has_aux=True)(x)
+# output2, grads2 = value_and_jacrev(g)(x)
 
-def neural_fn(x):
-    return 1.0
 
-# Question: How can we efficiently calculate the value and gradient of
-# the objective and constraint for an input x?
+# print("Outputs:", output)
+# print("Output gradients:", grads)
+# print("Metrics:", metrics)
 
-x = jnp.array([1.0, 2.0, 3.0])  # Primal input
-output, grads, metrics = value_and_jacrev(f, has_aux=True)(x)
-output2, grads2 = value_and_jacrev(g)(x)
-output3, grads3 = value_and_jacrev(neural_fn)(x)
+# print("Outputs:", output2)
+# print("Output gradients:", grads2)
 
-print("Outputs:", output3)
-print("Output gradients:", grads3)
+
+import jax.random as jr
+
+
+def neural_fn(params, static):
+    mlp = eqx.combine(params, static)
+
+    loss = mlp(
+        jnp.array([1.0]).reshape(
+            1,
+        )
+    )
+    loss = jnp.mean(loss)
+    loss2 = jnp.mean(loss**2)
+
+    jax.debug.print("Loss: {x}", x=loss)
+
+    return {"loss": loss, "loss2": loss2}
+
+
+mlp = eqx.nn.MLP(1, 1, 2, 2, key=jr.key(0))
+params, static = eqx.partition(mlp, eqx.is_array)
+
+
+output, grads = value_and_jacrev(lambda p: neural_fn(p, static), has_aux=False)(params)
+
+
+# print(jax.jacrev(neural_fn)(params, static))
+
+print(grads)

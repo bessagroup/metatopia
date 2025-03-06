@@ -1,8 +1,10 @@
 _target_: metatopia.models.HoyerCNN
+# _partial_: True
 
-design_shape: [64, 128]
+design_shape: [128, 256]
 latent_size: 128
 dense_channels: 32
+kernel_size: 5
 
 key:
   _target_: jax.random.key

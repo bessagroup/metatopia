@@ -1,22 +1,22 @@
 # @package _global_
 defaults:
 - top_opt: default
-- dataset: test_id
+- dataset: test_single
 - _self_
 
-
-model_path: /home/igork/projects/metatopia/runs/LetsGoBack/16-02_23-41
+single_task: True
+model_path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
 
 meta_test:
-  steps: 10
-  min_steps: 1
-  batch_size: 5
-  sample_size: 5 
+  steps: 1
+  min_steps: 0
+  batch_size: 1
+  sample_size: 1
   tol: 1e-5
 
 std_model:
-  test: False
-  path: /home/igork/projects/metatopia/runs/LetsGoBack/16-02_23-41
+  test: True
+  path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
   n_inits: 3
 
 

@@ -3,8 +3,8 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: cnn
-- dataset: train
+- base_model: siren
+- dataset: test_single
 - _self_
 
 model_key: 
@@ -13,6 +13,7 @@ model_key:
 
 
 resume_from_checkpoint: # Provide a path here
+single_task: True # Used for verificaiton
 
 meta_learner:
   _target_: metatopia.learners.Reptile
@@ -31,10 +32,10 @@ meta_learner:
 filter_name: default # Used to split the model
  
 meta_train:
-  outer_steps: 6_000
-  inner_steps: 10
-  log_every_n: 600
-  batch_size: 5
+  outer_steps: 100
+  inner_steps: 1
+  log_every_n: 1
+  batch_size: 1
 
 # Specifies the save folder
-experiment_name: HereWeGoCNN
+experiment_name: SingleTaskTO

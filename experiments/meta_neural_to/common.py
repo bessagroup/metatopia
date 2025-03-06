@@ -43,8 +43,8 @@ def get_design_parameterisation(domain_shape, relative_r_min):
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
-        rho = model()
-        # rho *= 10.0  # Boost the signal prior to filtering
+        rho = eqx.filter_vmap(model)(input)
+        rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
         rho = hoyer_volume_enforcing_filter(rho, sample["target_vf"])
         return rho.reshape(domain_shape)

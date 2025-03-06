@@ -1,4 +1,5 @@
 import time
+from functools import partial
 from pathlib import Path
 
 import equinox as eqx
@@ -8,7 +9,7 @@ import metatopia as mtp
 from common import get_design_parameterisation, get_loss_fn
 from hydra.utils import instantiate
 from jaxtyping import Array, Float
-from metatopia.dataset.to import get_iterator_fn
+from metatopia.dataset.to import get_iterator_fn, to_single_task_iterator_fn
 from metatopia.learners import AbstractMetaLearner, get_filters, meta_learn
 from metatopia.utils import (
     get_grid_coords,
@@ -108,7 +109,7 @@ def main(cfg: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=False, # temporary
+        condition_on_strain_energy=False,  # temporary
         kind="standard",
     )
 
@@ -132,11 +133,23 @@ def main(cfg: DictConfig) -> None:
 
     t0 = time.time()
 
-    # Get the meta-training iterator function
-    meta_train_iterator_fn = get_iterator_fn(
-        path=data_path / cfg.dataset.name,
-        seed=cfg.dataset.seed,
-    )
+    if cfg.single_task:
+        meta_train_iterator_fn = partial(
+            to_single_task_iterator_fn,
+            domain_shape=domain_shape,
+            target_vf=0.3,
+            name="mbb_beam",
+        )
+
+        mtp.logger.warning("Single task training is enabled.")
+
+    else:
+
+        # Get the meta-training iterator function
+        meta_train_iterator_fn = get_iterator_fn(
+            path=data_path / cfg.dataset.name,
+            seed=cfg.dataset.seed,
+        )
 
     meta_learner, meta_learned_model, metrics, meta_losses = run_meta_training(
         meta_learner,

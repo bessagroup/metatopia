@@ -109,7 +109,7 @@ def main(cfg: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=False,  # temporary
+        condition_on_strain_energy=(cfg.base_model.in_features == 3),
         kind="standard",
     )
 
@@ -144,7 +144,6 @@ def main(cfg: DictConfig) -> None:
         mtp.logger.warning("Single task training is enabled.")
 
     else:
-
         # Get the meta-training iterator function
         meta_train_iterator_fn = get_iterator_fn(
             path=data_path / cfg.dataset.name,

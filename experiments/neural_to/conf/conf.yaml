@@ -15,20 +15,22 @@ opt_1:
 
 opt_2:
   _target_: optax.lbfgs    
-  memory_size: 10
-
+  memory_size: 100
+  linesearch:
+    _target_: optax.scale_by_backtracking_linesearch
+    max_backtracking_steps: 15
 
 filters:
   _target_: metatopia.learners.get_filters
   _partial_: true
   name: default
 
-n_steps_1: 150
-n_steps_2: 50
+n_steps_1: 100
+n_steps_2: 0
 
 top_opt: 
-  Nx: 256 # Number of elements in x direction
-  Ny: 128 # Number of elements in y direction
+  Nx: 128 # Number of elements in x direction
+  Ny: 64 # Number of elements in y direction
 
   Lx: 2.0
   Ly: 1.0

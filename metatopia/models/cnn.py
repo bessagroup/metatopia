@@ -126,7 +126,7 @@ class HoyerCNN(eqx.Module):
         Fully connected layer.
     dense_shape : tuple
         Shape of the dense layer.
-    design_shape : tuple
+    domain_shape : tuple
         Shape of the expected output.
     """
 
@@ -137,7 +137,7 @@ class HoyerCNN(eqx.Module):
     def __init__(
         self,
         key,
-        design_shape,
+        domain_shape,
         latent_size=128,
         dense_channels=32,
         resizes=(1, 2, 2, 2, 1),
@@ -157,7 +157,7 @@ class HoyerCNN(eqx.Module):
         ----------
         key : jax.random.PRNGKey
             Random key.
-        design_shape : tuple, optional
+        domain_shape : tuple, optional
             Shape of the expected output.
             This is needed to determine the sizes of
             many of the layers in the network.
@@ -191,8 +191,8 @@ class HoyerCNN(eqx.Module):
         self.name = name
 
         total_resize = int(np.prod(np.array(resizes)))
-        h = design_shape[0] // total_resize
-        w = design_shape[1] // total_resize
+        h = domain_shape[0] // total_resize
+        w = domain_shape[1] // total_resize
 
         filters = h * w * dense_channels
 
@@ -288,13 +288,13 @@ class HoyerCNN(eqx.Module):
 if __name__ == "__main__":
     key = jax.random.PRNGKey(0)
     Ny, Nx = 64, 64
-    design_shape = (Ny, Nx)
-    model = HoyerCNN(key, design_shape=design_shape)
+    domain_shape = (Ny, Nx)
+    model = HoyerCNN(key, domain_shape=domain_shape)
     y = model()
 
     import matplotlib.pyplot as plt
-    
-    fig, ax = plt.subplots(1, 1, figsize = (10, 10), layout="constrained")
+
+    fig, ax = plt.subplots(1, 1, figsize=(10, 10), layout="constrained")
     im = ax.imshow(y.squeeze())
     fig.colorbar(im, ax=ax)
     plt.show()

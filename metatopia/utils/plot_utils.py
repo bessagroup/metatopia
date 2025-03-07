@@ -276,6 +276,9 @@ def plot_design(
     legend: Optional[bool] = False,
     colorbar: Optional[bool] = True,
     title: Optional[str] = None,
+    vmin: Optional[float] = 0,
+    vmax: Optional[float] = 1,
+    cmap: Optional[str] = "Grays",
 ):
     if ax is None:
         fig, ax = plt.subplots(1, 1, figsize=figsize)
@@ -297,10 +300,10 @@ def plot_design(
         y,
         rho,
         antialiased=True,
-        vmin=0,
-        vmax=1,
+        vmin=vmin,
+        vmax=vmax,
         zorder=0,
-        cmap="Grays",
+        cmap=cmap,
         edgecolors="None",
         rasterized=False,
     )

@@ -48,7 +48,6 @@ def main(cfg: DictConfig) -> None:
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
-        # rho = model()
         rho = jax.vmap(model)(input)
         rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
@@ -101,7 +100,6 @@ def main(cfg: DictConfig) -> None:
     n_steps_1 = cfg.n_steps_1
     n_steps_2 = cfg.n_steps_2
     n_steps = n_steps_1 + n_steps_2 if cfg.two_stage else n_steps_1
-
 
     mtp.logger.info(f"Running optimization (stage 1) for {n_steps_1} steps.")
     t0 = time.time()

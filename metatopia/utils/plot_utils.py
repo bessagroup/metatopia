@@ -45,7 +45,7 @@ mpl.rcParams["legend.fontsize"] = 7
 
 mpl.rcParams["font.family"] = "sans-serif"
 mpl.rcParams["font.sans-serif"] = ["Arial"]
-mpl.rcParams['pdf.fonttype'] = 42
+mpl.rcParams["pdf.fonttype"] = 42
 
 # Set line widths
 mpl.rcParams["axes.linewidth"] = 0.5
@@ -431,6 +431,7 @@ def plot_losses(
     linestyle: Optional[str] = "-",
     title: Optional[str] = None,
     y_limit: Optional[float] = None,
+    label: Optional[str] = None,
 ):
     if ax is None:
         fig, ax = plt.subplots(1, 1, figsize=figsize)
@@ -443,18 +444,18 @@ def plot_losses(
         color=color,
         linestyle=linestyle,
         linewidth=2.0,
-        label=name,
+        label=label,
     )
 
     ax.scatter(
-        len(losses),
+        len(losses) - 1,
         losses[-1],
         facecolor="none",
         edgecolor=color,
         clip_on=False,
     )
 
-    ax.set_box_aspect(1)
+    # ax.set_box_aspect(1)
 
     ax.set_xlabel("Iteration")
     ax.set_ylabel("Loss")

@@ -277,12 +277,15 @@ class HoyerCNN(eqx.Module):
         # Save the layers
         self.layers = layers
 
-    def __call__(self):
+    def __call__(self, z=None):
         x = self.latent_vector
 
         for layer in self.layers:
             x = layer(x)
         return x.squeeze(axis=0)
+
+
+###############################################################################
 
 
 if __name__ == "__main__":

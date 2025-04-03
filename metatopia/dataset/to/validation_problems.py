@@ -1,5 +1,6 @@
 from typing import Callable, Literal
 
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import jax.tree as jt
@@ -68,7 +69,6 @@ class TOSingleTaskIterator(AbstractTaskIterator):
     def __init__(
         self,
         domain_shape: tuple[int, int],
-        target_vf: float,
         name: Literal["mbb_beam", "cantilever_beam", "tensile"] = "mbb_beam",
     ):
         self.batch_size = 1
@@ -83,13 +83,18 @@ class TOSingleTaskIterator(AbstractTaskIterator):
         }
 
         def _generator_fn(batch_size, key):
-            # Always return the same task
-            return jt.map(
-                lambda t: jnp.expand_dims(t, 0), problem_dict[name](Nx, Ny, target_vf)
-            )
+            # Only vary the volume fraction
+            # target_vf = jr.uniform(key, (batch_size,), minval=0.1, maxval=0.5).ravel()
+
+            target_vf = jnp.full((batch_size,), 0.5) # Dummy value - single vf
+
+            def get_problem(target_vf):
+                return problem_dict[name](Nx, Ny, target_vf)
+
+            return jax.vmap(get_problem)(target_vf)
 
         self.generator_fn = _generator_fn
 
 
-def to_single_task_iterator_fn(domain_shape, target_vf, name, batch_size):
-    return TOSingleTaskIterator(domain_shape, target_vf, name)
+def to_single_task_iterator_fn(domain_shape, name, batch_size):
+    return TOSingleTaskIterator(domain_shape, name)

@@ -4,8 +4,8 @@ hidden_features: 256
 hidden_layers: 4
 out_features: 1
 outermost_linear: True
-omega_0: 60.0
-modulate_scale: True
+omega_0: 30.0
+modulate_scale: False
 modulate_shift: True
 key:
   _target_: jax.random.key

@@ -1,29 +1,28 @@
 # @package _global_
 
 defaults: 
-  - model: siren
+  - model: modulated_siren_conditioned
   - _self_
 
-
-experiment_name: 
+experiment_name: Exploration
 two_stage: False
+
+filter_1:
+  _target_: metatopia.learners.get_filters
+  _partial_: true
+  name: default
+filter_2:
+  _target_: metatopia.learners.get_filters
+  _partial_: true
+  name: latent
 
 opt_1:
   _target_: optax.adam
   learning_rate: 1e-4
 
-
 opt_2:
-  _target_: optax.lbfgs    
-  memory_size: 100
-  linesearch:
-    _target_: optax.scale_by_backtracking_linesearch
-    max_backtracking_steps: 15
-
-filters:
-  _target_: metatopia.learners.get_filters
-  _partial_: true
-  name: default
+  _target_: optax.sgd
+  learning_rate: 0.1
 
 n_steps_1: 100
 n_steps_2: 0
@@ -46,7 +45,7 @@ problem:
   _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
-  target_vf: 0.3
+  target_vf: 0.2
 
 # Hydra grid sweeper configuration
 

@@ -15,7 +15,6 @@ class MetaTestResults:
     results_path: Path
     dataset_name: str
     steps: int
-    mma_path: Optional[Path] = None
     _cached_problems: Dict[int, Dict] = field(default_factory=dict)
     _cached_designs: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
     _cached_metrics: Optional[pd.DataFrame] = None
@@ -33,18 +32,7 @@ class MetaTestResults:
         data_path = root_path / "data" / "to"
         self.dataset_root = data_path / self.dataset_name
 
-        # Setup mma base path if provided
-        self.mma_base_path = None
-        if self.mma_path is not None:
-            self.mma_base_path = Path(self.mma_path)
-
     def _get_model_path(self, model_name: str) -> Path:
-        """Get the base path for a specific model, handling 'mma' specially."""
-        if model_name == "mma":
-            if self.mma_base_path is None:
-                raise ValueError("mma_path must be provided to use 'mma' model")
-            # For MMA, use the exact same structure as other models
-            return self.mma_base_path / self.dataset_name / "mma"
         return self.base_path / model_name
 
     @property
@@ -98,28 +86,33 @@ class MetaTestResults:
                 metrics_file = steps_dir / "metrics.csv"
 
                 if steps_dir.exists() and metrics_file.exists():
-                    if model_dir.name != "mma":  # Skip mma in regular path
-                        models.append(model_dir.name)
-
-        # Check for MMA results in dedicated path if provided
-        if self.mma_base_path is not None:
-            mma_model_path = self.mma_base_path / self.dataset_name / "mma"
-            steps_dir = mma_model_path / f"{self.steps}_steps"
-            metrics_file = steps_dir / "metrics.csv"
-
-            if steps_dir.exists() and metrics_file.exists():
-                models.append("mma")
+                    models.append(model_dir.name)
 
         return sorted(models)
 
     # Rest of the methods remain unchanged
-    def to_df(self) -> pd.DataFrame:
-        """Merge all results into a single DataFrame with distinct column names."""
-        if self._cached_metrics is not None:
+    def to_df(self, model_names: Optional[List[str]] = None) -> pd.DataFrame:
+        """
+        Merge results into a single DataFrame with distinct column names.
+
+        Parameters:
+        -----------
+        model_names : Optional[List[str]]
+            If provided, only include data from these specific models
+
+        Returns:
+        --------
+        pd.DataFrame
+            Combined DataFrame with results from specified models
+        """
+        # If we're requesting specific models, don't use the cache
+        use_cache = model_names is None and self._cached_metrics is not None
+
+        if use_cache:
             return self._cached_metrics
 
         try:
-            models = self.get_available_models()
+            available_models = self.get_available_models()
         except FileNotFoundError as e:
             print(f"Error finding models: {e}")
             print(f"Checking path: {self.base_path}")
@@ -129,9 +122,19 @@ class MetaTestResults:
                     print(f"  {p}")
             raise
 
-        if not models:
+        if not available_models:
             msg = f"No model results found in {self.base_path}."
             raise FileNotFoundError(msg)
+
+        # Filter models if requested
+        if model_names is not None:
+            models = [m for m in model_names if m in available_models]
+            if not models:
+                raise ValueError(
+                    f"None of the requested models {model_names} were found. Available models: {available_models}"
+                )
+        else:
+            models = available_models
 
         # Start with first model's results
         merged_df = self._load_model_results(models[0]).copy()
@@ -147,7 +150,10 @@ class MetaTestResults:
             ]
             merged_df = pd.merge(merged_df, model_df, on="id")
 
-        self._cached_metrics = merged_df
+        # Only cache when we're retrieving all models
+        if model_names is None:
+            self._cached_metrics = merged_df
+
         return merged_df
 
     def get_solver_names(self) -> List[str]:
@@ -224,12 +230,60 @@ class MetaTestResults:
         results_path: Path,
         dataset_name: str,
         steps: int,
-        mma_path: Optional[Path] = None,
     ) -> "MetaTestResults":
         """Create instance from path configuration."""
         return cls(
             results_path=results_path,
             dataset_name=dataset_name,
             steps=steps,
-            mma_path=mma_path,
         )
+
+
+def extract_multi_trial_df(
+    trials: List[MetaTestResults],
+    model_selections: List[List[str]],
+    trial_names: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """
+    Merge specific models from multiple trials into a single DataFrame.
+
+    Parameters:
+    -----------
+    trials : List[MetaTestResults]
+        List of MetaTestResults objects from different trials
+    model_selections : List[List[str]]
+        List of model names to include from each trial
+    trial_names : Optional[List[str]]
+        Names to identify each trial (defaults to trial0, trial1, etc.)
+
+    Returns:
+    --------
+    pd.DataFrame
+        Combined DataFrame with results from selected models across trials
+    """
+    if trial_names is None:
+        trial_names = [f"trial{i}" for i in range(len(trials))]
+
+    if len(trials) != len(model_selections) or len(trials) != len(trial_names):
+        raise ValueError(
+            "Number of trials, model selections, and trial names must match"
+        )
+
+    combined_df = None
+
+    for trial, models, name in zip(trials, model_selections, trial_names):
+        # Get DataFrame for just the selected models from this trial
+        trial_df = trial.to_df(model_names=models)
+
+        # Rename columns to include trial name (except for 'id')
+        trial_df.columns = [
+            f"{col}_{name}" if col != "id" else col for col in trial_df.columns
+        ]
+
+        # Merge with existing results
+        if combined_df is None:
+            combined_df = trial_df
+        else:
+            combined_df = pd.merge(combined_df, trial_df, on="id", how="outer")
+
+    return combined_df

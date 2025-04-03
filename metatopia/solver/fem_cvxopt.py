@@ -50,6 +50,26 @@ def young_modulus(x, E_0, E_min, p=3):
     return E_min + x**p * (E_0 - E_min)
 
 
+def get_B_matrix(Lx, Ly, Nx, Ny):
+    H = Ly / Ny
+    W = Lx / Nx
+
+    # Strain-displacement matrix (B) - this is the proper scaling!
+    B = (
+        1
+        / (H * W)
+        * np.array(
+            [
+                [-H, 0, H, 0, H, 0, -H, 0],
+                [0, -W, 0, -W, 0, W, 0, W],
+                [-W, -H, -W, H, W, H, W, -H],
+            ]
+        )
+    )
+
+    return B
+
+
 def get_k(stiffness, ke):
     # Constructs a sparse stiffness matrix, k, for use in the displace function.
     Ny, Nx = stiffness.shape
@@ -119,6 +139,48 @@ def displace_cvxopt(
 
     return u_values[index_map]
 
+
+def get_stress(x_phys, u, B, young, young_min, poisson, penalty):
+    # Index map
+    Ny, Nx = x_phys.shape
+    ely, elx = np.meshgrid(np.arange(Ny), np.arange(Nx))
+
+    # Quad nodes
+    n1 = (Ny + 1) * (elx + 0) + (ely + 0)
+    n2 = (Ny + 1) * (elx + 1) + (ely + 0)
+    n3 = (Ny + 1) * (elx + 1) + (ely + 1)
+    n4 = (Ny + 1) * (elx + 0) + (ely + 1)
+
+    all_ixs = np.array(
+        [2 * n1, 2 * n1 + 1, 2 * n2, 2 * n2 + 1, 2 * n3, 2 * n3 + 1, 2 * n4, 2 * n4 + 1]
+    )
+
+    # Get element displacements
+    u_selected = u[all_ixs]
+    u_selected = u_selected.reshape(8, Nx, Ny)
+
+    # SIMP interpolation for Young's modulus (elementwise moduli)
+    E = young_min + x_phys**penalty * (young - young_min)
+
+    # Constitutive matrix (D)
+    d = (
+        1.0
+        / (1.0 - poisson**2)
+        * np.array(
+            [
+                [1.0, poisson, 0.0],
+                [poisson, 1.0, 0.0],
+                [0.0, 0.0, (1.0 - poisson) / 2.0],
+            ]
+        )
+    )
+
+    # Calculate stresses using einsum operations
+    D = np.einsum("ij,kl->ijkl", E, d)  # Material matrix for each element
+    T = np.einsum("ijkl,lm->ijkm", D, B)  # Combine with B matrix
+    stress = np.einsum("ijkl, lji->kij", T, u_selected)  # Calculate element stresses
+
+    return stress
 
 def compliance(x_phys, u, ke):
     # index map
@@ -338,7 +400,7 @@ def setup_solver_cvxopt_elementwise(
             try:
                 result = compliance_fn_elementwise(x, normals, forces)
             except ArithmeticError:
-                result = np.zeros_like(x)
+                result = np.ones_like(x)
                 print(
                     f"Skipping problem {id} due to arithmetic error",
                 )

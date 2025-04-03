@@ -3,7 +3,7 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: siren_conditioned
+- base_model: modulated_siren
 - dataset: train
 - _self_
 
@@ -11,38 +11,39 @@ model_key:
   _target_: jax.random.key
   seed: 0
 
-base_model:
-  omega_0: 60.0
 
 resume_from_checkpoint: # Provide a path here
+single_task: False # Used for verificaiton
 
 meta_learner:
-  _target_: metatopia.learners.Reptile
+  _target_: metatopia.learners.MAML
   _partial_: True
   outer_opt:
-    _target_: optax.adam
+    _target_: optax.sgd
     learning_rate: 1e-6
 
   inner_opt:
     _target_: optax.adam
-    learning_rate: 1e-4
+    learning_rate: 1e-2
     eps_root: 1e-8
 
 
   
-filter_name: default # Used to split the model
+filter_name: film # Used to split the model
  
 meta_train:
-  outer_steps: 10
-  inner_steps: 1
+  outer_steps: 100
+  inner_steps: 10
   log_every_n: 1
-  batch_size: 1
+  batch_size: 5
 
 # Specifies the save folder
-experiment_name: LetsGoBack
+experiment_name: ModulatedCAVIA
 
 hydra:
   sweeper:
     params:
-      dataset.meta_train.seed: 0, 1
+      meta_learner.outer_opt.learning_rate: 1e-5, 1e-6
+      meta_learner.inner_opt.learning_rate: 1e-4, 1e-5
+      base_model: siren_conditioned, residual_siren_conditioned, latent_modulated_siren_conditioned
       base_model.omega_0: 30.0, 60.0

@@ -226,9 +226,7 @@ class MAML(AbstractMetaLearner):
             inner_steps,
         )
 
-        updates, outer_opt_state = self.outer_opt.update(
-            meta_grad, outer_opt_state
-        )
+        updates, outer_opt_state = self.outer_opt.update(meta_grad, outer_opt_state)
         outer_params = eqx.apply_updates(outer_params, updates)
 
         return outer_params, outer_static, outer_opt_state, meta_loss, metrics

@@ -19,7 +19,7 @@ from common import (
 )
 from hydra.utils import instantiate
 from metatopia.dataset import get_next
-from metatopia.dataset.to import get_iterator_fn
+from metatopia.dataset.to import get_iterator_fn, to_single_task_iterator_fn
 from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
@@ -186,7 +186,7 @@ def main(cfg_test: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=(cfg_train.base_model.in_features == 3),
+        condition_on_strain_energy=False,  # temporary
     )
     loss_fn = _get_loss_fn(kind="standard")
     thresholded_loss_fn = _get_loss_fn(kind="thresholded")
@@ -210,10 +210,20 @@ def main(cfg_test: DictConfig) -> None:
 
     current_file = Path(__file__).resolve()
 
-    meta_test_iterator_fn = get_iterator_fn(
-        path=current_file.parent / test_path,
-        seed=cfg_test.dataset.seed,
-    )
+    if cfg_train.single_task:
+        meta_test_iterator_fn = partial(
+            to_single_task_iterator_fn,
+            domain_shape=domain_shape,
+            target_vf=0.3,
+            name="mbb_beam",
+        )
+
+        mtp.logger.warning("Single task testing is enabled.")
+    else:
+        meta_test_iterator_fn = get_iterator_fn(
+            path=current_file.parent / test_path,
+            seed=cfg_test.dataset.seed,
+        )
 
     mtp.logger.info(
         f"Testing the meta-learned model with {cfg_test.meta_test.steps} "

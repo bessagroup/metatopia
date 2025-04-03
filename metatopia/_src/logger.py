@@ -5,6 +5,9 @@ Defines the logging settings for the package.
 import logging
 
 
+logging.getLogger("fontTools.subset").level = logging.WARN
+
+
 logger = logging.getLogger("metatopia")
 logger.setLevel(logging.INFO)
 

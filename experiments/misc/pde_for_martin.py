@@ -1,13 +1,12 @@
 # Standard
 from functools import partial
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, Tuple
 
 # Third-party
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax.tree as jt
 import matplotlib.pyplot as plt
 from jax import Array
 from jaxtyping import PyTree

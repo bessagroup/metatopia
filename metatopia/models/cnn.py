@@ -198,7 +198,7 @@ class HoyerCNN(eqx.Module):
 
         latent_key, linear_key, conv_key = jr.split(key, 3)
 
-        linear_init_scale = 1.0 * np.sqrt(max(filters / latent_size, 1))
+        # linear_init_scale = 1.0 * np.sqrt(max(filters / latent_size, 1))
 
         # Build initializers functions for different layers
         latent_init_fn = jax.nn.initializers.normal(latent_scale)

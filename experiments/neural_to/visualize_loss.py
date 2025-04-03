@@ -1,7 +1,4 @@
-from pathlib import Path
-
 import equinox as eqx
-import hydra
 import jax
 import jax.numpy as jnp
 import jax.random as jr
@@ -11,7 +8,6 @@ import metatopia as mtp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 from matplotlib import cm
-from mpl_toolkits.mplot3d import Axes3D
 
 
 def get_random_direction(params, key):
@@ -148,13 +144,3 @@ def visualize_loss_landscape(model, loss_fn, save_path, seed=42, n_points=30):
 def add_loss_landscape_visualization(model, loss_fn, save_path):
     """Wrapper to add loss landscape visualization to the main function."""
     visualize_loss_landscape(model, loss_fn, save_path)
-
-
-# To integrate with your existing code, add the following near the end of your main function:
-# (right after your optimization is complete)
-"""
-# Visualize loss landscape
-model = eqx.combine(params, static)
-save_path = Path(hydra.core.hydra_config.HydraConfig.get().runtime.output_dir)
-add_loss_landscape_visualization(model, loss_fn, save_path)
-"""

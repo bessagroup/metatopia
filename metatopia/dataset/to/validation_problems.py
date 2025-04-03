@@ -3,7 +3,6 @@ from typing import Callable, Literal
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import jax.tree as jt
 import numpy as np
 
 from ..common import AbstractTaskIterator

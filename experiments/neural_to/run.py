@@ -17,8 +17,8 @@ from hydra.utils import instantiate
 from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
 from metatopia.utils import tree_extend
 from omegaconf import DictConfig
-
 from visualize_loss import add_loss_landscape_visualization
+
 
 jax.config.update("jax_enable_x64", True)
 

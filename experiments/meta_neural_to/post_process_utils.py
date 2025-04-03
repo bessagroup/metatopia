@@ -131,7 +131,8 @@ class MetaTestResults:
             models = [m for m in model_names if m in available_models]
             if not models:
                 raise ValueError(
-                    f"None of the requested models {model_names} were found. Available models: {available_models}"
+                    f"None of the requested models {model_names} were found. "
+                    f"Available models: {available_models}"
                 )
         else:
             models = available_models

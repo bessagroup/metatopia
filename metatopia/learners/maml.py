@@ -2,7 +2,6 @@ from typing import Any, Callable, Union
 
 import equinox as eqx
 import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 import optax
 from jaxtyping import PyTree

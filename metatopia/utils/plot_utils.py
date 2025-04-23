@@ -154,14 +154,16 @@ def calculate_performance_ratios(
         solvers: List of solver names found in the data
     """
     # Get relevant columns
-    solvers = [
-        col
-        for col in results_df.columns
-        if col.startswith(metric) and any(name in col for name in solver_names)
-    ]
+    solvers = []
+    for name in solver_names:
+        matching_cols = [
+            col for col in results_df.columns if col.startswith(metric) and name in col
+        ]
+        solvers.extend(matching_cols)
 
-    # Sort alphabetically
-    solvers = sorted(solvers)
+    # Ensure we found columns for each solver
+    if not solvers:
+        raise ValueError(f"No solver columns found for the specified metric '{metric}'")
 
     # Calculate ratios
     best_metrics = results_df[solvers].min(axis=1)
@@ -467,7 +469,7 @@ def plot_losses(
         ax.set_title(title)
 
     if legend:
-        ax.legend(ncols=1, frameon=False)
+        ax.legend(ncols=1)
 
     if save_path and save_name:
         save_figure(fig, save_path, save_name)

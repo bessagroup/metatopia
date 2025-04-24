@@ -23,7 +23,7 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 
 
 def get_filters(
-    name: Literal["default", "ANIL", "CAVIA", "finetune", "latent", "film"],
+    name: Literal["default", "ANIL", "CAVIA", "finetune", "latent", "film", "ngp"],
     model: eqx.Module,
 ) -> Tuple[PyTree, PyTree]:
     """
@@ -78,6 +78,21 @@ def get_filters(
     def _default_filters(model):
         return eqx.is_array, eqx.is_array
 
+    def _ngp_filters(model):
+        if model.encoder is None:
+            raise ValueError(
+                "NGP requires encoder attribute in the model " "that is not None."
+            )
+        inner_filter = jt.map(eqx.is_array, model.mlp)  # Only train the mlp for inner
+        inner_filter = eqx.tree_at(lambda tree: tree.mlp, base_filter, inner_filter)
+
+        outer_filter = jt.map(
+            eqx.is_array, model.encoder
+        )  # Only train the encoder for the outer
+        outer_filter = eqx.tree_at(lambda tree: tree.encoder, base_filter, inner_filter)
+
+        return inner_filter, outer_filter
+
     def _ANIL_filters(model):
         inner_filter = eqx.tree_at(lambda tree: tree.layers[-1], base_filter, True)
         outer_filter = eqx.tree_at(
@@ -103,7 +118,7 @@ def get_filters(
 
         return inner_filter, outer_filter
 
-    def _latent_filter(model):
+    def _latent_filters(model):
         inner_filter = jt.map(eqx.is_array, model.latent_vector)
         inner_filter = eqx.tree_at(
             lambda tree: tree.latent_vector, base_filter, inner_filter
@@ -115,7 +130,7 @@ def get_filters(
 
         return inner_filter, outer_filter
 
-    def _film_filter(model):
+    def _film_filters(model):
         def is_film(x):
             return isinstance(x, FiLM)
 
@@ -133,8 +148,9 @@ def get_filters(
         "default": _default_filters,
         "ANIL": _ANIL_filters,
         "CAVIA": _CAVIA_filters,
-        "film": _film_filter,
-        "latent": _latent_filter,
+        "film": _film_filters,
+        "latent": _latent_filters,
+        "ngp": _ngp_filters,
     }
 
     if name not in filters.keys():

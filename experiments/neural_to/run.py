@@ -15,6 +15,7 @@ import metatopia.utils as mtpu
 import numpy as np
 from hydra.utils import instantiate
 from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
+from metatopia.models import InstantNGP
 from metatopia.utils import tree_extend
 from omegaconf import DictConfig
 from visualize_loss import add_loss_landscape_visualization
@@ -54,24 +55,32 @@ def main(cfg: DictConfig) -> None:
     sample = eqx.tree_at(lambda x: x["strain_energy"], sample, reference_se)
 
     # Reparameterization model
-    init_model = instantiate(cfg.model)
-    model = init_model
+    # init_model = instantiate(cfg.model)
+    # model = init_model
+
+    model = InstantNGP(in_size=2, n_levels=16, out_size=1)
+    init_model = model
 
     density_filter = partial(
         cone_filter, domain_shape=domain_shape, r_min=cfg.top_opt.filter_radius
     )
     hoyer_filter = partial(hoyer_volume_enforcing_filter, target_vf=sample["target_vf"])
 
-    if cfg.model.in_features == 3:
-        e = sample["strain_energy"].reshape(-1, 1)
-        input = jnp.concatenate([coords, e], axis=1)
-    else:
-        input = coords
+    # if cfg.model.in_features == 3:
+    #     e = sample["strain_energy"].reshape(-1, 1)
+    #     input = jnp.concatenate([coords, e], axis=1)
+    # else:
+
+    # Change from -1 to 1 to 0 to 1
+    coords = 0.5 * (coords + 1.0)
+    input = coords
+
+
 
     def design_parameterisation(input, sample, params, static):
         model = eqx.combine(params, static)
         rho = jax.vmap(model)(input)
-        rho *= 10.0  # Boost the signal prior to filtering
+        # rho *= 10.0  # Boost the signal prior to filtering
         rho = density_filter(rho)  # Volume preserving
         rho = hoyer_filter(rho)  # Enforce volume
 
@@ -91,15 +100,15 @@ def main(cfg: DictConfig) -> None:
 
         def value_fn(params):
             return loss
-
+        
         updates, new_opt_state = opt.update(
             grads, prev_opt_state, params, grad=grads, value=loss, value_fn=value_fn
         )
 
         # Type correction for optimizer state (need in LBFGS)
-        new_opt_state = jt.map(
-            lambda x, y: x.astype(y.dtype), new_opt_state, prev_opt_state
-        )
+        # new_opt_state = jt.map(
+        #     lambda x, y: x.astype(y.dtype), new_opt_state, prev_opt_state
+        # )
 
         params = eqx.apply_updates(params, updates)
 
@@ -114,6 +123,7 @@ def main(cfg: DictConfig) -> None:
     partial_filter_1 = instantiate(cfg.filter_1)
     filter_1, _ = partial_filter_1(model=model)
     params, static = eqx.partition(model, filter_1)
+
 
     t0 = time.time()
     opt = instantiate(cfg.opt_1)

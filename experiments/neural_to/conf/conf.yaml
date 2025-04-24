@@ -4,7 +4,7 @@ defaults:
   - model: modulated_siren_conditioned
   - _self_
 
-experiment_name: Exploration
+experiment_name: InstantNGP
 two_stage: False
 
 filter_1:
@@ -14,11 +14,11 @@ filter_1:
 filter_2:
   _target_: metatopia.learners.get_filters
   _partial_: true
-  name: latent
+  name: default
 
 opt_1:
   _target_: optax.adam
-  learning_rate: 1e-4
+  learning_rate: 1e-2
 
 opt_2:
   _target_: optax.sgd
@@ -28,8 +28,8 @@ n_steps_1: 100
 n_steps_2: 0
 
 top_opt: 
-  Nx: 128 # Number of elements in x direction
-  Ny: 64 # Number of elements in y direction
+  Nx: 256 # Number of elements in x direction
+  Ny: 128 # Number of elements in y direction
 
   Lx: 2.0
   Ly: 1.0
@@ -45,7 +45,7 @@ problem:
   _target_: metatopia.dataset.to.mbb_beam
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
-  target_vf: 0.2
+  target_vf: 0.3
 
 # Hydra grid sweeper configuration
 

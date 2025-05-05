@@ -5,10 +5,11 @@ import hydra
 import jax
 import jax.numpy as jnp
 import metatopia as mtp
+from metatopia.dataset.common import get_next
 import nlopt
 import numpy as np
 import pandas as pd
-from metatopia.dataset.to import get_iterator_fn
+from metatopia.dataset.to import get_iterator_fn, to_single_task_iterator_fn
 from metatopia.filters import cone_filter, threshold_design
 from omegaconf import OmegaConf
 
@@ -129,10 +130,22 @@ def main(cfg):
 
         return wrapper
 
-    test_iterator_fn = get_iterator_fn(
-        path=current_file.parent / test_path,
-        seed=cfg.dataset.seed,
-    )
+    if cfg.single_task:
+        test_iterator_fn = partial(
+            to_single_task_iterator_fn,
+            domain_shape=domain_shape,
+            name="cantilever_beam",
+            to_cfg=dataset_cfg,
+            batch_size=cfg.meta_test.batch_size,
+        )
+
+        mtp.logger.warning("Single task testing is enabled.")
+    else:
+        # Load the meta_learner
+        test_iterator_fn = get_iterator_fn(
+            path=current_file.parent / test_path,
+            seed=cfg.dataset.seed,
+        )
 
     iterator = test_iterator_fn(batch_size=1)
     solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
@@ -148,7 +161,12 @@ def main(cfg):
 
         return x0.astype(np.float64)
 
-    for i, problem in enumerate(iterator):
+    sample_size = cfg.meta_test.sample_size
+
+    for i in range(sample_size):
+        problem = get_next(iterator)
+
+        print(problem["id"].item())
         # Get a random problem id between 30k and 31k
         if (i + 1) % 100 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")

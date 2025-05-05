@@ -87,14 +87,17 @@ def main(cfg: DictConfig) -> None:
 
     # Topology optimization setup
     domain_shape = (dataset_cfg.Ny, dataset_cfg.Nx)
-    coords = get_grid_coords(domain_shape)
-
-    solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
 
     # Reparameterization setup
     base_model_partial = instantiate(cfg.base_model)
     model_key = instantiate(cfg.model_key)
     base_model = base_model_partial(key=model_key)
+
+    lb = -1
+    ub = 1
+
+    coords = get_grid_coords(domain_shape, lb, ub)
+    solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
 
     # (Optional) Load a training checkpoint
     if cfg.resume_from_checkpoint:

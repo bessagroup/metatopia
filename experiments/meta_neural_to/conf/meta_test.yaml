@@ -5,10 +5,10 @@ defaults:
 - _self_
 
 single_task: True
-model_path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
+model_path: /home/igork/projects/saved_runs/NewExperiments/07-03_23-29/14
 
 meta_test:
-  steps: 1
+  steps: 200
   min_steps: 0
   batch_size: 1
   sample_size: 1
@@ -16,7 +16,7 @@ meta_test:
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
+  path: /home/igork/projects/saved_runs/NewExperiments/07-03_23-29/15
   n_inits: 3
 
 

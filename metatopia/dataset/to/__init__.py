@@ -5,6 +5,7 @@ from .validation_problems import (
     tensile,
     to_single_task_iterator_fn,
     TOSingleTaskIterator,
+    process_strain_energy,
 )
 
 
@@ -15,4 +16,5 @@ __all__ = [
     "tensile",
     "TOSingleTaskIterator",
     "to_single_task_iterator_fn",
+    "process_strain_energy",
 ]

@@ -1,10 +1,11 @@
 # @package _global_
 
 defaults: 
-  - model: modulated_siren_conditioned
+  - model: residual_siren_conditioned
   - _self_
 
-experiment_name: InstantNGP
+model_chkp: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34/base_model.eqx
+experiment_name: Bruhh
 two_stage: False
 
 filter_1:
@@ -18,13 +19,13 @@ filter_2:
 
 opt_1:
   _target_: optax.adam
-  learning_rate: 1e-2
+  learning_rate: 1e-4
 
 opt_2:
   _target_: optax.sgd
   learning_rate: 0.1
 
-n_steps_1: 100
+n_steps_1: 200
 n_steps_2: 0
 
 top_opt: 
@@ -46,6 +47,7 @@ problem:
   width: ${top_opt.Nx}
   height: ${top_opt.Ny}
   target_vf: 0.3
+  
 
 # Hydra grid sweeper configuration
 

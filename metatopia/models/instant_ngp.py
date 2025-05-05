@@ -32,11 +32,7 @@ def fast_hash(ind: jnp.ndarray, primes: jnp.ndarray, hashmap_size: int) -> jnp.n
     """
     d = ind.shape[-1]
     ind = (ind * primes[:d]).astype(jnp.uint32)
-
-    # TODO: Rewrite as scan (if you can)
-    folded = ind[..., 0]
-    for i in range(1, d):
-        folded ^= ind[..., i]
+    folded = jax.lax.fori_loop(1, d, lambda i, x: x ^ ind[..., i], ind[..., 0])
 
     return folded % hashmap_size
 
@@ -120,8 +116,8 @@ class _HashGrid(eqx.Module):
             fast_hash(inds, PRIMES, self.hashmap_size)
         )  # (b..., neig)
 
-        # JAX equivalent of embedding lookup
-        neig_data = self.embedding[hash_ids]  # (b..., neig, feat)
+        # This is quicker than native indexing!
+        neig_data = jnp.take(self.embedding, hash_ids, axis=0)  # (b..., neig, feat)
 
         # Sum weighted features
         return jnp.sum(neig_data * w, axis=-2)  # (b..., feat)
@@ -135,8 +131,8 @@ class MultiResHashGrid(eqx.Module):
     coarsest_resolution: int  # N_min
     finest_resolution: int  # N_max
     levels: List[_HashGrid]
-    in_size: int
-    out_size: int
+    in_features: int
+    out_features: int
 
     def __init__(
         self,
@@ -153,7 +149,7 @@ class MultiResHashGrid(eqx.Module):
         https://nvlabs.github.io/instant-ngp/
 
         The output dimensions is `n_levels` * `n_features_per_level`,
-        or your can simply access `model.out_size` to get the output dimensions
+        or your can simply access `model.out_features` to get the output dimensions
 
         Args:
           dim (int): input dimensions, supports at most 7D data.
@@ -199,8 +195,8 @@ class MultiResHashGrid(eqx.Module):
                 )
             )
         self.levels = levels
-        self.in_size = dim
-        self.out_size = n_levels * n_features_per_level
+        self.in_features = dim
+        self.out_features = n_levels * n_features_per_level
 
     def __call__(self, x: jnp.ndarray) -> jnp.ndarray:
         # Apply each level and concatenate results
@@ -212,7 +208,7 @@ class InstantNGP(eqx.Module):
     """Neural representation of an image using MultiResHashGrid encoding.
 
 
-    in_size: input size
+    in_features: input size
     n_levels: number of levels in the hash grid
     n_features_per_level: number of features per level
     """
@@ -222,10 +218,11 @@ class InstantNGP(eqx.Module):
 
     def __init__(
         self,
-        in_size: int = 2,
-        out_size: int = 1,
+        in_features: int = 2,
+        out_features: int = 1,
         log2_hashmap_size: int = 14,
         finest_resolution: int = 512,
+        coarsest_resolution: int = 16,
         n_levels: int = 16,
         n_features_per_level: int = 2,
         mlp_width_size: int = 64,
@@ -239,19 +236,20 @@ class InstantNGP(eqx.Module):
         encoder_key, mlp_key = jr.split(key)
 
         self.encoder = MultiResHashGrid(
-            dim=in_size,
+            dim=in_features,
             n_levels=n_levels,
             n_features_per_level=n_features_per_level,
             log2_hashmap_size=log2_hashmap_size,
             finest_resolution=finest_resolution,
+            coarsest_resolution=coarsest_resolution,
             key=encoder_key,
         )
 
         self.mlp = eqx.nn.MLP(
-            in_size=self.encoder.out_size,
+            in_size=self.encoder.out_features,
+            out_size=out_features,
             width_size=mlp_width_size,
             depth=mlp_depth,
-            out_size=out_size,
             key=mlp_key,
         )
 
@@ -431,11 +429,11 @@ def test_multires_hashgrid_simple():
     print(f"Dimension: {multires_grid.dim}")
     print(f"Number of levels: {multires_grid.n_levels}")
     print(f"Features per level: {multires_grid.n_features_per_level}")
-    print(f"Total output dimension: {multires_grid.out_size}")
+    print(f"Total output dimension: {multires_grid.out_features}")
 
     # Verify output dimension
-    expected_out_size = n_levels * n_features_per_level
-    assert multires_grid.out_size == expected_out_size, "Output dimension mismatch"
+    expected_out_features = n_levels * n_features_per_level
+    assert multires_grid.out_features == expected_out_features, "Output dimension mismatch"
 
     # Print resolution of each level
     b = math.exp(
@@ -455,7 +453,7 @@ def test_multires_hashgrid_simple():
     print(f"Output features: {features}")
 
     # Check shape
-    assert features.shape == (expected_out_size,), "Output shape mismatch"
+    assert features.shape == (expected_out_features,), "Output shape mismatch"
 
     # Test 3: Batch evaluation
     print("\n=== Test 3: Batch Evaluation ===")
@@ -474,7 +472,7 @@ def test_multires_hashgrid_simple():
     # Check shape
     assert batch_features.shape == (
         batch_size,
-        expected_out_size,
+        expected_out_features,
     ), "Batch output shape mismatch"
 
     # Test 4: Different inputs produce different outputs
@@ -525,7 +523,7 @@ def test_multires_hashgrid_simple():
         "configuration": {
             "dim": dim,
             "n_levels": n_levels,
-            "out_size": multires_grid.out_size,
+            "out_features": multires_grid.out_features,
         },
         "single_point_features": features,
         "gradient_at_test_point": gradient,

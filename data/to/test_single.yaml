@@ -1,7 +1,7 @@
 name: test_single
-Nx: 128
+Nx: 64
 Ny: 64
-Lx: 2
+Lx: 1
 Ly: 1
 young: 1.0
 poisson: 0.3

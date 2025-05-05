@@ -7,18 +7,12 @@ import jax.numpy as jnp
 import metatopia as mtp
 import numpy as np
 import numpy.random as npr
+from metatopia.dataset.to import process_strain_energy
 from omegaconf import DictConfig, OmegaConf
 from utils import random_problem
 
 
 jax.config.update("jax_enable_x64", True)
-
-
-def process_strain_energy(ce):
-    ce = np.log(ce)
-    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
-    return ce
-
 
 def process_files(directory, remove_npz=False):
     """

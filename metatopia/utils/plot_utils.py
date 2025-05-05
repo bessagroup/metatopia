@@ -447,6 +447,7 @@ def plot_losses(
         linestyle=linestyle,
         linewidth=2.0,
         label=label,
+        zorder=10,
     )
 
     ax.scatter(
@@ -455,6 +456,7 @@ def plot_losses(
         facecolor="none",
         edgecolor=color,
         clip_on=False,
+        zorder=1,
     )
 
     # ax.set_box_aspect(1)

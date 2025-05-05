@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 from nvidia.dali import fn
 from nvidia.dali.plugin.jax import data_iterator
 
@@ -58,3 +59,9 @@ def get_iterator_fn(path: Path, seed: int):
         )
 
     return iterator_fn
+
+
+def process_strain_energy(ce):
+    ce = np.log(ce)
+    ce = 2.0 * (ce - np.min(ce)) / (np.max(ce) - np.min(ce)) - 1.0
+    return ce

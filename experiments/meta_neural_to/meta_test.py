@@ -186,7 +186,7 @@ def main(cfg_test: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=False,  # temporary
+        condition_on_strain_energy=True,  # TEMPORARY
     )
     loss_fn = _get_loss_fn(kind="standard")
     thresholded_loss_fn = _get_loss_fn(kind="thresholded")
@@ -210,12 +210,13 @@ def main(cfg_test: DictConfig) -> None:
 
     current_file = Path(__file__).resolve()
 
-    if cfg_train.single_task:
+    if cfg_test.single_task:
         meta_test_iterator_fn = partial(
             to_single_task_iterator_fn,
             domain_shape=domain_shape,
-            target_vf=0.3,
-            name="mbb_beam",
+            name="cantilever_beam",
+            to_cfg=dataset_cfg,
+            batch_size=cfg_test.meta_test.batch_size,
         )
 
         mtp.logger.warning("Single task testing is enabled.")

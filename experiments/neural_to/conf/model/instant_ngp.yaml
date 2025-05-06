@@ -1,0 +1,8 @@
+_target_: metatopia.models.InstantNGP
+in_features: 2
+n_levels: 16
+out_features: 1
+finest_resolution: 512
+log2_hashmap_size: 24
+mlp_width_size: 64
+mlp_depth: 2

@@ -228,10 +228,9 @@ class InstantNGP(eqx.Module):
         mlp_width_size: int = 64,
         mlp_depth: int = 2,
         *,
-        key=None,
+        key=jr.key(0),
     ):
-        if key is None:
-            key = jr.key(0)
+
 
         encoder_key, mlp_key = jr.split(key)
 

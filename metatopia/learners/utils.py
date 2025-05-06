@@ -25,6 +25,7 @@ def get_meta_learner_by_name(learner_name) -> AbstractMetaLearner:
 def get_filters(
     name: Literal["default", "ANIL", "CAVIA", "finetune", "latent", "film", "ngp"],
     model: eqx.Module,
+    flip_order: bool = False,
 ) -> Tuple[PyTree, PyTree]:
     """
     Creates outer and inner filters for common meta-learning
@@ -43,6 +44,8 @@ def get_filters(
     model : eqx.Module
         The model to create filters for. Must have appropriate structure for
         the chosen filter type.
+    flip_order: bool
+        Boolean specifying whether the inner/ outer filters order should be changed.
 
     Returns
     -------
@@ -78,18 +81,14 @@ def get_filters(
     def _default_filters(model):
         return eqx.is_array, eqx.is_array
 
-    def _ngp_filters(model):
-        if model.encoder is None:
-            raise ValueError(
-                "NGP requires encoder attribute in the model " "that is not None."
-            )
+    def _mlp_encoder_filters(model):
         inner_filter = jt.map(eqx.is_array, model.mlp)  # Only train the mlp for inner
         inner_filter = eqx.tree_at(lambda tree: tree.mlp, base_filter, inner_filter)
 
         outer_filter = jt.map(
             eqx.is_array, model.encoder
         )  # Only train the encoder for the outer
-        outer_filter = eqx.tree_at(lambda tree: tree.encoder, base_filter, inner_filter)
+        outer_filter = eqx.tree_at(lambda tree: tree.encoder, base_filter, outer_filter)
 
         return inner_filter, outer_filter
 
@@ -150,7 +149,7 @@ def get_filters(
         "CAVIA": _CAVIA_filters,
         "film": _film_filters,
         "latent": _latent_filters,
-        "ngp": _ngp_filters,
+        "mlp_encoder": _mlp_encoder_filters,
     }
 
     if name not in filters.keys():
@@ -158,4 +157,10 @@ def get_filters(
             f"Unknown filter set: {name}. "
             f"Available names are: {list(filters.keys())}"
         )
-    return filters[name](model)
+    
+    inner, outer = filters[name](model)
+
+    if flip_order:
+        return outer, inner
+    else:
+        return inner, outer

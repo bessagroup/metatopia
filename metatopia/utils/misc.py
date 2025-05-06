@@ -13,7 +13,7 @@ def process_strain_energy(ce):
 
 
 def get_grid_coords(
-    shape: Tuple[int, int], lb: float = -1.0, ub: float = 1.0
+    shape: Tuple[int, int], lower_bound: float = -1.0, upper_bound: float = 1.0
 ) -> jax.Array:
     """
     Create a 2D grid of coordinates normalized between -1 and 1 or 0 and 1.
@@ -37,8 +37,8 @@ def get_grid_coords(
     """
     Ny, Nx = shape
 
-    x = jnp.linspace(lb, ub, Nx)
-    y = jnp.linspace(lb, ub, Ny)
+    x = jnp.linspace(lower_bound, upper_bound, Nx)
+    y = jnp.linspace(lower_bound, upper_bound, Ny)
 
     coords = jnp.meshgrid(x, y)
     coords = jnp.stack(coords, axis=-1)

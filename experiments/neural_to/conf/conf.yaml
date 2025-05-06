@@ -1,17 +1,18 @@
 # @package _global_
 
 defaults: 
-  - model: residual_siren_conditioned
+  - model: instant_ngp
   - _self_
 
-model_chkp: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34/base_model.eqx
-experiment_name: Bruhh
+model_chkp: # /home/igork/projects/saved_runs/NewExperiments/24-01_10-34/base_model.eqx
+experiment_name: Instant
 two_stage: False
 
 filter_1:
   _target_: metatopia.learners.get_filters
   _partial_: true
   name: default
+  flip_order: False
 filter_2:
   _target_: metatopia.learners.get_filters
   _partial_: true
@@ -19,7 +20,8 @@ filter_2:
 
 opt_1:
   _target_: optax.adam
-  learning_rate: 1e-4
+  learning_rate: 1e-2
+  eps: 1e-15
 
 opt_2:
   _target_: optax.sgd

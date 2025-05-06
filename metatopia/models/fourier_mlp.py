@@ -77,7 +77,7 @@ class FourierMLP(eqx.Module):
            Frequency Functions in Low Dimensional Domains"
     """
 
-    fourier_layer: FourierFeatures
+    encoder: FourierFeatures
     mlp: eqx.nn.MLP
     name: str = "FourierMLP"
 
@@ -94,7 +94,7 @@ class FourierMLP(eqx.Module):
     ):
         keys = jr.split(key, 2)
 
-        self.fourier_layer = FourierFeatures(
+        self.encoder = FourierFeatures(
             in_features=in_features,
             fourier_features=fourier_features,
             scale=fourier_scale,
@@ -110,5 +110,5 @@ class FourierMLP(eqx.Module):
         )
 
     def __call__(self, x):
-        x = self.fourier_layer(x)
+        x = self.encoder(x)
         return self.mlp(x)

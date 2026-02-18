@@ -15,10 +15,12 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 import jax.tree as jt
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import metatopia as mtp
 import numpy as np
 import optax
+import seaborn as sns
 from common import get_design_parameterisation, get_loss_fn, load_learned_model
 from hydra.utils import instantiate
 from metatopia.dataset import get_next
@@ -30,8 +32,36 @@ from omegaconf import OmegaConf
 
 jax.config.update("jax_enable_x64", True)
 
+# Matplotlib styling to match plot_utils.py
+plt.set_loglevel("ERROR")
+MM = 0.0393701  # millimeter in inches
+
+# Apply matplotlib style settings
+mpl.rcdefaults()
+mpl.rcParams["font.size"] = 7
+mpl.rcParams["axes.labelsize"] = 7
+mpl.rcParams["xtick.labelsize"] = 7
+mpl.rcParams["ytick.labelsize"] = 7
+mpl.rcParams["legend.fontsize"] = 7
+mpl.rcParams["font.family"] = "sans-serif"
+mpl.rcParams["font.sans-serif"] = ["Arial"]
+mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["svg.fonttype"] = "none"  # Embed fonts as text for editable SVGs
+mpl.rcParams["axes.linewidth"] = 0.5
+mpl.rcParams["grid.linewidth"] = 0.5
+mpl.rcParams["lines.linewidth"] = 1.0
+mpl.rcParams["lines.markersize"] = 3
+
+# Seaborn color palette
+palette = sns.color_palette("Dark2")
+sns.set_palette(palette)
+
+DPI = 300
+FIG_WIDTH_MM = 60
+FIG_WIDTH = FIG_WIDTH_MM * MM  # 60mm in inches
+
 # UPDATE THESE PATHS
-META_MODEL_PATH = "/home/igork/projects/saved_runs/NewExperiments/07-03_23-29/15"
+META_MODEL_PATH = "/home/igork/projects/saved_runs/NewExperiments/24-01_10-34"
 STD_MODEL_PATH = "/home/igork/projects/saved_runs/NewExperiments/07-03_23-29/14"
 DATASET_NAME = "test_id"
 
@@ -45,7 +75,7 @@ BEST_ID = 30736
 def load_task(dataset_name, task_id, seed=0):
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
-    data_path = root_path / "data" / "to" / dataset_name
+    data_path = root_path / "data" / "to_new" / dataset_name
     iterator_fn = get_iterator_fn(path=data_path, seed=seed)
     iterator = iterator_fn(batch_size=1)
     for _ in range(len(iterator)):
@@ -91,7 +121,7 @@ def compute_1d_landscape(
     loss_fn,
     alpha_min=0.0,
     alpha_max=1.0,
-    n_points=200,
+    n_points=1_000,
 ):
     """
     Evaluate loss along the line: theta(alpha) = theta_init + alpha * (theta_final - theta_init)
@@ -139,116 +169,85 @@ def plot_1d_comparison(
     save_dir = save_path.parent
     task_id = save_path.stem.split("task")[-1]
 
+    # Get colors from seaborn palette
+    colors = sns.color_palette()
+
     # Subplot 1: Meta design
-    fig1, ax1 = plt.subplots(figsize=(5, 5))
+    fig1, ax1 = plt.subplots(figsize=(FIG_WIDTH, FIG_WIDTH), layout="constrained")
     ax1.imshow(design_meta, cmap="gray_r", origin="upper", vmin=0, vmax=1)
-    ax1.set_title("Meta-neural TO Final Design", fontsize=12)
+    ax1.set_title("Meta-neural TO Final Design")
     ax1.axis("off")
-    fig1.tight_layout()
     fig1.savefig(
         save_dir / f"design_meta_task{task_id}.svg",
         format="svg",
+        dpi=DPI,
         bbox_inches="tight",
     )
     plt.close(fig1)
 
     # Subplot 2: Standard design
-    fig2, ax2 = plt.subplots(figsize=(5, 5))
+    fig2, ax2 = plt.subplots(figsize=(FIG_WIDTH, FIG_WIDTH), layout="constrained")
     ax2.imshow(design_std, cmap="gray_r", origin="upper", vmin=0, vmax=1)
-    ax2.set_title("Neural TO Final Design", fontsize=12)
+    ax2.set_title("Neural TO Final Design")
     ax2.axis("off")
-    fig2.tight_layout()
     fig2.savefig(
         save_dir / f"design_std_task{task_id}.svg",
         format="svg",
+        dpi=DPI,
         bbox_inches="tight",
     )
     plt.close(fig2)
 
     # Subplot 3: Loss landscape
-    fig3, ax3 = plt.subplots(figsize=(6, 6))
+    fig3, ax3 = plt.subplots(
+        figsize=(FIG_WIDTH, FIG_WIDTH),
+        subplot_kw=dict(box_aspect=1),
+        layout="constrained",
+    )
 
     # 1. Meta-Learned Trajectory
     ax3.plot(
         alphas_meta,
         losses_meta,
-        color="#2ca02c",
-        linewidth=2.5,
+        color=colors[0],  # Dark2 palette color 0 (green)
+        linewidth=1.5,
         label="Meta-neural TO",
-    )
-    ax3.scatter(
-        [0],
-        [loss_init_meta],
-        color="#2ca02c",
-        marker="o",
-        s=100,
-        zorder=5,
-        edgecolors="k",
-        label="Meta Init",
-    )
-    ax3.scatter(
-        [1],
-        [loss_final_meta],
-        color="#2ca02c",
-        marker="*",
-        s=200,
-        zorder=5,
-        edgecolors="k",
-        label="Meta Final",
     )
 
     # 2. Standard Trajectory
-    ax3.plot(alphas_std, losses_std, color="#ff7f0e", linewidth=2.5, label="Neural TO")
-    ax3.scatter(
-        [0],
-        [loss_init_std],
-        color="#ff7f0e",
-        marker="o",
-        s=100,
-        zorder=5,
-        edgecolors="k",
-        label="Std Init",
+    ax3.plot(
+        alphas_std,
+        losses_std,
+        color=colors[1],  # Dark2 palette color 1 (orange)
+        linewidth=1.5,
+        label="Neural TO",
     )
-    ax3.scatter(
-        [1],
-        [loss_final_std],
-        color="#ff7f0e",
-        marker="*",
-        s=200,
-        zorder=5,
-        edgecolors="k",
-        label="Std Final",
-    )
-
-    # 3. Reference Lines
-    ax3.axhline(
-        y=1.0, color="gray", linestyle="--", linewidth=1.0, alpha=0.5, label="Loss=1.0"
-    )
-    ax3.axvline(x=0, color="gray", linestyle=":", linewidth=1.0, alpha=0.5)
-    ax3.axvline(x=1, color="gray", linestyle=":", linewidth=1.0, alpha=0.5)
 
     # 4. Labels
-    ax3.set_xlabel(r"Interpolation $\alpha$ (0=Init, 1=Final)", fontsize=12)
-    ax3.set_ylabel("Loss", fontsize=12)
-    ax3.set_title("1D Loss Landscape along Optimization Path", fontsize=14)
-    ax3.legend(fontsize=10, loc="upper right")
-    ax3.grid(True, alpha=0.3)
+    ax3.set_xlabel(r"Interpolation $\beta$ (0=Init, 1=Final)")
+    ax3.set_ylabel("Loss")
+    ax3.set_title("1D Loss Landscape")
+    ax3.legend(loc="upper right", frameon=False)
+    ax3.grid(True, alpha=0.3, linewidth=0.5)
 
     # 5. Y-Limits and Aspect
-    ax3.set_ylim(bottom=0)
+    ax3.set_ylim(0, 1)
     ax3.set_xlim(0, 1)
-    ax3.set_box_aspect(1)
 
-    fig3.tight_layout()
     fig3.savefig(
         save_dir / f"landscape_1d_task{task_id}.svg",
         format="svg",
+        dpi=DPI,
         bbox_inches="tight",
     )
     plt.close(fig3)
 
     # Subplot 4: Loss vs. Iteration
-    fig4, ax4 = plt.subplots(figsize=(6, 6))
+    fig4, ax4 = plt.subplots(
+        figsize=(FIG_WIDTH, FIG_WIDTH),
+        subplot_kw=dict(box_aspect=1),
+        layout="constrained",
+    )
 
     # Plot optimization trajectories
     iterations_meta = np.arange(1, len(opt_losses_meta) + 1)
@@ -257,36 +256,36 @@ def plot_1d_comparison(
     ax4.plot(
         iterations_meta,
         opt_losses_meta,
-        color="#2ca02c",
-        linewidth=2.5,
+        color=colors[0],  # Dark2 palette color 0 (green)
+        linewidth=1.5,
         label="Meta-neural TO",
     )
     ax4.plot(
         iterations_std,
         opt_losses_std,
-        color="#ff7f0e",
-        linewidth=2.5,
+        color=colors[1],  # Dark2 palette color 1 (orange)
+        linewidth=1.5,
         label="Neural TO",
     )
 
     # Reference line
     ax4.axhline(
-        y=1.0, color="gray", linestyle="--", linewidth=1.0, alpha=0.5, label="Loss=1.0"
+        y=1.0, color="gray", linestyle="--", linewidth=0.5, alpha=0.5, label="Loss=1.0"
     )
 
     # Labels
-    ax4.set_xlabel("Iteration", fontsize=12)
-    ax4.set_ylabel("Loss", fontsize=12)
-    ax4.set_title("Loss vs. Iteration", fontsize=14)
-    ax4.legend(fontsize=10, loc="upper right")
-    ax4.grid(True, alpha=0.3)
-    ax4.set_ylim(bottom=0)
-    ax4.set_box_aspect(1)
+    ax4.set_xlabel("Iteration")
+    ax4.set_ylabel("Loss")
+    ax4.set_title("Loss vs. Iteration")
+    ax4.legend(loc="upper right", frameon=False)
+    ax4.grid(True, alpha=0.3, linewidth=0.5)
+    ax4.set_ylim(0, 1)
+    ax4.set_xlim(1, len(opt_losses_meta))
 
-    fig4.tight_layout()
     fig4.savefig(
         save_dir / f"loss_vs_iteration_task{task_id}.svg",
         format="svg",
+        dpi=DPI,
         bbox_inches="tight",
     )
     plt.close(fig4)
@@ -310,7 +309,7 @@ def main():
     parser.add_argument("--alpha_max", type=float, default=1.0)
     parser.add_argument("--n_points", type=int, default=200)
     parser.add_argument("--steps", type=int, default=200)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=5)
     parser.add_argument(
         "--std_seed",
         type=int,
@@ -329,7 +328,7 @@ def main():
     # Load dataset configuration
     current_file = Path(__file__).resolve()
     root_path = current_file.parents[2]
-    data_path = root_path / "data" / "to"
+    data_path = root_path / "data" / "to_new"
     dataset_cfg = OmegaConf.load(data_path / f"{DATASET_NAME}.yaml")
 
     # 1. Setup Meta Model with its own config
@@ -474,6 +473,12 @@ def main():
     l_meta_final = float(eval_loss_meta(meta_final, meta_static))
     l_std_init = float(eval_loss_std(std_init, std_static))
     l_std_final = float(eval_loss_std(std_final, std_static))
+
+    improvement = 100.0 * (l_std_final - l_meta_final) / l_std_final
+    mtp.logger.info(
+        f"Final losses — Meta: {l_meta_final:.6f}, Std: {l_std_final:.6f}\n"
+        f"  Meta-neural TO improvement over Standard TO: {improvement:.2f}%"
+    )
 
     # 7. Extract final designs using model-specific components
     mtp.logger.info("Extracting final designs...")

@@ -1,0 +1,12 @@
+# @package _global_
+
+defaults:
+- top_opt: default
+- dataset: train_low_vf
+- _self_
+
+low_vf_model_path: /home/igork/projects/metatopia/runs/LowVolumeMTO/18-02_18-22  # Path to low-VF trained run directory
+full_model_path: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34 # Path to full trained run directory
+
+n_tasks: 5 # Number of tasks to evaluate on
+task_ids: 

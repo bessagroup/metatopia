@@ -19,6 +19,7 @@ from metatopia.utils import (
 )
 from omegaconf import DictConfig, OmegaConf
 
+
 # Add meta_neural_to to path so we can import common
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "meta_neural_to")

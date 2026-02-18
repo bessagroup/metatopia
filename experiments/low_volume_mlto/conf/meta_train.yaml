@@ -3,7 +3,7 @@
 defaults:
 - hydra: default
 - top_opt: default
-- base_model: modulated_siren
+- base_model: residual_siren_conditioned
 - dataset: train_low_vf
 - _self_
 
@@ -15,20 +15,20 @@ model_key:
 resume_from_checkpoint: # Provide a path here
 
 meta_learner:
-  _target_: metatopia.learners.MAML
+  _target_: metatopia.learners.Reptile
   _partial_: True
   outer_opt:
-    _target_: optax.sgd
+    _target_: optax.adam
     learning_rate: 1e-6
 
   inner_opt:
     _target_: optax.adam
-    learning_rate: 1e-2
+    learning_rate: 1e-4
     eps_root: 1e-8
 
 
 
-filter_name: film # Used to split the model
+filter_name: default # Used to split the model
 
 meta_train:
   outer_steps: 100

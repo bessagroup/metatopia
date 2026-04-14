@@ -1,14 +1,14 @@
 # @package _global_
 defaults:
 - top_opt: default
-- dataset: test_single
+- dataset: test_cr_ood
 - _self_
 
-single_task: True
-model_path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
+single_task: False
+model_path: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34
 
 meta_test:
-  steps: 1
+  steps: 10
   min_steps: 0
   batch_size: 1
   sample_size: 1
@@ -16,7 +16,7 @@ meta_test:
 
 std_model:
   test: True
-  path: /home/igork/projects/metatopia/runs/SingleTaskTO/06-03_09-52
+  path: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34
   n_inits: 3
 
 

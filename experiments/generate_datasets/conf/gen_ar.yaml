@@ -1,5 +1,5 @@
 name: test_ar
-data_subdir: to_new
+data_subdir: to
 # Domain parameters
 Nx: 128
 Ny: 64

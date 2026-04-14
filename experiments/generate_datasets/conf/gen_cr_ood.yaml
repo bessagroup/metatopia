@@ -1,5 +1,5 @@
 name: test_cr_ood
-data_subdir: to_new
+data_subdir: to
 # Domain parameters
 Nx: 256
 Ny: 256

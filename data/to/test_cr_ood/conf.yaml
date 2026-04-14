@@ -1,0 +1,16 @@
+name: test_cr_ood
+data_subdir: to
+Nx: 256
+Ny: 256
+Lx: 64
+Ly: 64
+young: 1.0
+poisson: 0.3
+young_min: 1.0e-09
+penalty: 3.0
+seed: 2
+n_problems: 10
+distributed: true
+vf_min: 0.1
+vf_max: 0.5
+p_edge: 100.0

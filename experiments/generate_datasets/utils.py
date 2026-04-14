@@ -356,6 +356,7 @@ def random_problem(
             target_vf,
             r_scale,
             p_edge,
+            distributed,
             n_distributed_poisson,
             min_n_distributed,
             distributed_bcs_angles,

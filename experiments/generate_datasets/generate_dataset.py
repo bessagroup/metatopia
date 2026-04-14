@@ -72,8 +72,8 @@ def process_files(directory, remove_npz=False):
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig):
     current_file = Path(__file__).resolve()
-    project_root = current_file.parents[4]
-    data_path = project_root / "data" / cfg.name
+    project_root = current_file.parents[2]
+    data_path = project_root / "data" / cfg.data_subdir / cfg.name
     data_path.mkdir(parents=True, exist_ok=True)
 
     solver = mtp.solver.setup_solver_cvxopt_elementwise(

@@ -26,4 +26,8 @@ conda activate jax
 SCRATCHDIR=$HOME/scratch
 
 cd $SCRATCHDIR/metatopia/experiments/low_volume_mlto
+
+# Create filtered dataset (symlinks) if it doesn't exist yet
+python filter_dataset.py
+
 python meta_train.py

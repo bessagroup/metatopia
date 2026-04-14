@@ -20,7 +20,7 @@
 mkdir -p logs
 
 # Activate the conda environment
-conda activate jax
+conda activate metatopia_env
 
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch

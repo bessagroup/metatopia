@@ -41,8 +41,13 @@ def cone_filter(design: jax.Array, domain_shape: Tuple, r_min: float) -> jax.Arr
     dx, dy = np.meshgrid(range_, range_)
     window = np.maximum(0, r_min - np.sqrt(dx**2 + dy**2))
 
-    weights = jsps.convolve(np.ones(domain_shape), window, mode="same")
-    filtered_design = jsps.convolve(design, window, mode="same") / weights
+    # Use FFT-based convolution to avoid cuDNN workspace allocation failures
+    # on large grids (e.g. 256x256 with f64) — cuDNN can hit CUDNN_STATUS_ALLOC_FAILED
+    # even when memory is technically available.
+    weights = jsps.convolve(np.ones(domain_shape), window, mode="same", method="fft")
+    filtered_design = (
+        jsps.convolve(design, window, mode="same", method="fft") / weights
+    )
 
     return filtered_design.ravel()
 

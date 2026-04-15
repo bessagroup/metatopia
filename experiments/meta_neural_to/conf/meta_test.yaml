@@ -1,26 +1,26 @@
 # @package _global_
 defaults:
 - top_opt: default
-- dataset: test_cr_ood
+- dataset: test_ar
 - _self_
 
 single_task: False
-model_path: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34
+model_path: /mnt/beegfs/scratch/igor.kuszczak/metatopia_old/experiments/meta_neural_to/runs/NewExperiments/24-01_10-34
 
 meta_test:
   steps: 10
   min_steps: 0
   batch_size: 1
-  sample_size: 1
+  sample_size: 2  # quick smoke test — increase for full eval
   tol: 1e-5
 
 std_model:
   test: True
-  path: /home/igork/projects/saved_runs/NewExperiments/24-01_10-34
-  n_inits: 3
+  path: /mnt/beegfs/scratch/igor.kuszczak/metatopia_old/experiments/meta_neural_to/multiruns/HyperparamSearch/07-03_23-29/14
+  n_inits: 1  # quick smoke test — increase for full eval
 
 
 hydra:
   sweeper:
     params:
-      dataset: test_id, test_ood
+      dataset: test_ar, test_cr_ood

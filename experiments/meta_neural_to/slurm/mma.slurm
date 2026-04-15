@@ -11,7 +11,7 @@
 
 # Number of nodes
 #SBATCH --nodes=1
-#SBATCH --nodelist=gnode03
+#SBATCH --nodelist=gnode04
 
 # Output file
 #SBATCH --output=logs/mma-%j.out

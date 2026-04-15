@@ -22,6 +22,11 @@ mkdir -p logs
 # Activate the conda environment
 conda activate metatopia_env
 
+# Let cuDNN get scratch space for large f64 convs (e.g. 256x256 cone filter),
+# and fall back off the strict conv algorithm picker if autotune fails.
+export XLA_PYTHON_CLIENT_PREALLOCATE=false
+export XLA_FLAGS="--xla_gpu_strict_conv_algorithm_picker=false --xla_gpu_force_compilation_parallelism=1"
+
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch
 

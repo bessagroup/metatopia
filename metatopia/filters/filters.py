@@ -78,7 +78,7 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+    bisection = optx.Bisection(atol=1e-4, rtol=1e-4)
 
     b = optx.root_find(
         fn=volume_violation_fn,
@@ -165,7 +165,7 @@ def xu_volume_preserving_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+    bisection = optx.Bisection(atol=1e-4, rtol=1e-4)
 
     sol = optx.root_find(
         fn=volume_violation_fn,

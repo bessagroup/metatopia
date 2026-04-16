@@ -1,7 +1,14 @@
+import logging
+import os
 import time
 from functools import partial
 from os.path import join
 from pathlib import Path
+
+# Suppress massive JAX/XLA error tracebacks — failed batches are caught and
+# logged as one-line warnings by our own code.
+logging.getLogger("jax._src.callback").setLevel(logging.CRITICAL)
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 import equinox as eqx
 import hydra

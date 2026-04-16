@@ -65,6 +65,10 @@ def hoyer_volume_enforcing_filter(
 
     bounds = jnp.asarray([b1, b2])
     lb, ub = jnp.min(bounds), jnp.max(bounds)
+    # Widen the bracket so the bisection always contains the root, even when
+    # all design values cluster near the same extreme (lb ≈ ub).
+    lb = lb - 1.0
+    ub = ub + 1.0
 
     def transform_design(design, b):
         # Sigmoidal transform

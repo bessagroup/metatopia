@@ -157,17 +157,27 @@ def run_meta_testing(
         if not keep_mask.all():
             batch = jt.map(lambda x, m=keep_mask: x[m], batch)
 
-        adaptation_results = adapt_until_convergence(
-            params,
-            static,
-            batch,
-            loss_fn,
-            thresholded_loss_fn,
-            inner_opt,
-            steps=steps,
-            min_steps=min_steps,
-            tol=tol,
-        )
+        try:
+            adaptation_results = adapt_until_convergence(
+                params,
+                static,
+                batch,
+                loss_fn,
+                thresholded_loss_fn,
+                inner_opt,
+                steps=steps,
+                min_steps=min_steps,
+                tol=tol,
+            )
+        except Exception as e:
+            skipped_ids = np.asarray(batch["id"]).astype(int).reshape(-1).tolist()
+            mtp.logger.warning(
+                f"Batch {current_batch} failed ({type(e).__name__}), "
+                f"skipping IDs {skipped_ids}."
+            )
+            processed_ids.update(skipped_ids)
+            samples_processed = len(processed_ids)
+            continue
 
         # Append (or create) — save_batch_data handles both cases.
         save_batch_data(save_dir, adaptation_results, append=True)

@@ -60,14 +60,11 @@ def hoyer_volume_enforcing_filter(
         p = jnp.clip(p, 0, 1)
         return jnp.log(p) - jnp.log(1.0 - p)
 
-    # Clamp design to prevent NaN/Inf from blowing up the bisection bounds.
-    design = jnp.clip(design, -50.0, 50.0)
-
-    b1 = logit(target_vf) - jnp.max(design)
-    b2 = logit(target_vf) - jnp.min(design)
-
-    bounds = jnp.asarray([b1, b2])
-    lb, ub = jnp.min(bounds) - 1.0, jnp.max(bounds) + 1.0
+    # b1 = logit(target_vf) - jnp.max(design)
+    # b2 = logit(target_vf) - jnp.min(design)
+    # bounds = jnp.asarray([b1, b2])
+    # lb, ub = jnp.min(bounds), jnp.max(bounds)
+    lb, ub = -100.0, 100.0
 
     def transform_design(design, b):
         # Sigmoidal transform
@@ -78,7 +75,7 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-4, rtol=1e-4)
+    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
 
     b = optx.root_find(
         fn=volume_violation_fn,
@@ -86,7 +83,7 @@ def hoyer_volume_enforcing_filter(
         y0=ub,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=64,
+        max_steps=128,
         throw=False,
     )
 
@@ -165,7 +162,7 @@ def xu_volume_preserving_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-4, rtol=1e-4)
+    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
 
     sol = optx.root_find(
         fn=volume_violation_fn,
@@ -173,7 +170,7 @@ def xu_volume_preserving_filter(
         y0=0.5,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=64,
+        max_steps=128,
         throw=False,
     )
 

@@ -27,6 +27,11 @@ conda activate metatopia_env
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export XLA_FLAGS="--xla_gpu_strict_conv_algorithm_picker=false --xla_gpu_force_compilation_parallelism=1"
 
+# Suppress C++ error tracebacks from pjrt/XLA — failed batches are caught and
+# logged as one-line warnings by our own code.
+export TF_CPP_MIN_LOG_LEVEL=3
+export GLOG_minloglevel=3
+
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch
 

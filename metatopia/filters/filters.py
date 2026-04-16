@@ -56,15 +56,20 @@ def hoyer_volume_enforcing_filter(
     design: jax.Array,
     target_vf: float,
 ) -> jax.Array:
+    
     def logit(p):
         p = jnp.clip(p, 0, 1)
         return jnp.log(p) - jnp.log(1.0 - p)
 
-    # b1 = logit(target_vf) - jnp.max(design)
-    # b2 = logit(target_vf) - jnp.min(design)
-    # bounds = jnp.asarray([b1, b2])
-    # lb, ub = jnp.min(bounds), jnp.max(bounds)
-    lb, ub = -100.0, 100.0
+    b1 = logit(target_vf) - jnp.max(design)
+    b2 = logit(target_vf) - jnp.min(design)
+    bounds = jnp.asarray([b1, b2])
+
+    lb, ub = jnp.min(bounds), jnp.max(bounds)
+    
+    # HACK: to prevent issues when lb and ub are very close
+    lb -= 1e-3
+    ub += 1e-3
 
     def transform_design(design, b):
         # Sigmoidal transform
@@ -75,15 +80,15 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+    bisection = optx.Bisection(atol=1e-3, rtol=1e-3)
 
     b = optx.root_find(
         fn=volume_violation_fn,
         solver=bisection,
-        y0=ub,
+        y0=(ub+lb)/2.0,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=128,
+        max_steps=750,
         throw=False,
     )
 

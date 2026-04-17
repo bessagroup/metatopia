@@ -113,7 +113,12 @@ def main(cfg: DictConfig):
         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
         init_compliance, init_ce = solver(ref_design, problem)
 
-        if init_compliance > 0.0 and not (init_ce <= 0.0).any():
+        if (
+            init_compliance > 0.0
+            and not (init_ce <= 0.0).any()
+            and not np.any(np.isnan(init_ce))
+            and np.ptp(init_ce) > 0.0
+        ):
             problem["reference_compliance"] = init_compliance
             problem["strain_energy"] = process_strain_energy(init_ce)
             data = problem

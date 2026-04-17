@@ -66,10 +66,19 @@ def hoyer_volume_enforcing_filter(
     bounds = jnp.asarray([b1, b2])
 
     lb, ub = jnp.min(bounds), jnp.max(bounds)
-    
-    # HACK: to prevent issues when lb and ub are very close
-    lb -= 1e-3
-    ub += 1e-3
+
+    # Ensure the bounds are wide enough that the volume violation function
+    # changes sign. When the design has very low variance (e.g. after cone
+    # filtering on certain boundary conditions), the analytical bounds can
+    # be too tight for the bisection solver's root-containment check.
+    # A margin of 10 in logit-space corresponds to sigmoid values near
+    # 0.0000454 and 0.99995, guaranteeing a sign change for any target_vf
+    # in a practical range.
+    min_half_width = 10.0
+    center = (lb + ub) / 2.0
+    half_width = jnp.maximum((ub - lb) / 2.0, min_half_width)
+    lb = center - half_width
+    ub = center + half_width
 
     def transform_design(design, b):
         # Sigmoidal transform

@@ -36,4 +36,13 @@ export GLOG_minloglevel=3
 SCRATCHDIR=$HOME/scratch
 
 cd $SCRATCHDIR/metatopia/experiments/meta_neural_to
+
+# Invalidate results for samples that were resampled due to NaN strain energy
+MODEL_PATH=/mnt/beegfs/scratch/igor.kuszczak/metatopia_old/experiments/meta_neural_to/runs/NewExperiments/24-01_10-34
+for dataset in test_cr_ood test_ar; do
+    for steps_dir in "$MODEL_PATH/$dataset"/meta/*_steps; do
+        [ -d "$steps_dir" ] && python invalidate_samples.py "$steps_dir" --from-dataset "$dataset"
+    done
+done
+
 python meta_test.py --multirun

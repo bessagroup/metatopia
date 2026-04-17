@@ -10,6 +10,7 @@ Usage:
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import jax
@@ -133,6 +134,12 @@ def main():
 
     mtp.logger.info("Resampling...")
     resample(data_path, cfg, bad_ids)
+
+    # Write manifest so downstream scripts know which IDs were resampled.
+    manifest = data_path / "resampled_ids.json"
+    manifest.write_text(json.dumps(bad_ids))
+    mtp.logger.info(f"Wrote manifest to {manifest}")
+
     mtp.logger.info("Done. Verifying...")
 
     # Verify

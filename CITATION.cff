@@ -1,8 +1,10 @@
 cff-version: 1.2.0
 title: "metatopia"
 message: >-
-  If you use this software, please cite both the software itself and the
-  accompanying paper listed under `preferred-citation`.
+  If you use this software, please cite the accompanying paper listed under
+  `preferred-citation`. The datasets and model checkpoints are archived
+  separately at https://doi.org/10.5281/zenodo.15172933; cite that record only
+  when referencing the data or a specific checkpoint.
 type: software
 authors:
   - family-names: Kuszczak
@@ -37,12 +39,6 @@ keywords:
   - scientific machine learning
 license: BSD-3-Clause
 version: 1.0.0
-identifiers:
-  - type: doi
-    value: 10.5281/zenodo.15172933
-    description: >-
-      Concept DOI for the accompanying datasets and model checkpoints. Always
-      resolves to the latest version of the record.
 preferred-citation:
   type: article
   title: >-

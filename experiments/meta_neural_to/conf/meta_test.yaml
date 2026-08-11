@@ -44,6 +44,10 @@ std_model:
 hydra:
   sweeper:
     params:
-      # Main text: test_id, test_ood, test_cr
-      # Appendix (additional datasets): test_ar, test_cr_ood
-      dataset: test_id, test_ood, test_cr, test_ar, test_cr_ood
+      # The three datasets evaluated in the main text, all published on Zenodo.
+      #
+      # The appendix additionally reports `test_ar` (cross-aspect) and
+      # `test_cr_ood` (compound-shift). Those are NOT distributed on Zenodo and
+      # must be regenerated with experiments/generate_datasets before they can
+      # be swept over; see data/to/README.md.
+      dataset: test_id, test_ood, test_cr

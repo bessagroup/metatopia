@@ -1,11 +1,11 @@
 """Download the meta-neural TO datasets and checkpoints from Zenodo.
 
 Usage:
+    pip install "metatopia[data]"
     python data/download_data.py
 
-Requires ``zenodo_get`` and the ``7z`` command line tool:
-    pip install zenodo_get
-    sudo apt install p7zip-full     # or: brew install p7zip
+Datasets are extracted to ``data/to/`` and model checkpoints to
+``checkpoints/`` at the repository root.
 """
 
 import argparse
@@ -32,6 +32,34 @@ STAGING_DIR = DATA_DIR / "to_zenodo"
 CHECKPOINT_ARCHIVES = {"checkpoints.7z"}
 
 
+def extract(archive: Path, dest: Path) -> None:
+    """Extract a .7z archive into ``dest``.
+
+    Prefers the ``7z`` binary when available because it is considerably faster,
+    and otherwise falls back to py7zr so that no system package is required.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+
+    if shutil.which("7z") is not None:
+        subprocess.run(
+            ["7z", "x", str(archive), f"-o{dest}", "-aoa", "-bsp1"],
+            check=True,
+        )
+        return
+
+    try:
+        import py7zr
+    except ImportError as exc:
+        raise RuntimeError(
+            "Extracting the archives needs either the '7z' command line tool "
+            "or the py7zr package. Install py7zr with:\n\n"
+            "    pip install py7zr\n"
+        ) from exc
+
+    with py7zr.SevenZipFile(archive, "r") as handle:
+        handle.extractall(path=dest)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -40,14 +68,6 @@ def main() -> int:
         help="Keep the downloaded .7z archives after extraction.",
     )
     args = parser.parse_args()
-
-    if shutil.which("7z") is None:
-        print(
-            "Error: the '7z' command was not found. Install p7zip-full "
-            "(Linux) or p7zip (macOS) and re-run.",
-            file=sys.stderr,
-        )
-        return 1
 
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
@@ -66,12 +86,10 @@ def main() -> int:
     for archive in archives:
         dest = REPO_ROOT if archive.name in CHECKPOINT_ARCHIVES else TARGET_DIR
         print(f"Extracting {archive.name} -> {dest}")
-        result = subprocess.run(
-            ["7z", "x", str(archive), f"-o{dest}", "-aos", "-bsp1"],
-            check=False,
-        )
-        if result.returncode != 0:
-            print(f"Error: failed to extract {archive.name}", file=sys.stderr)
+        try:
+            extract(archive, dest)
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"Error: failed to extract {archive.name}: {exc}", file=sys.stderr)
             return 1
 
     # The per-dataset .yaml descriptors sit alongside the archives.
@@ -83,10 +101,18 @@ def main() -> int:
             archive.unlink()
 
     print(f"\nDone. Datasets are in {TARGET_DIR}")
-    print("Contents:")
     for entry in sorted(TARGET_DIR.iterdir()):
         if entry.is_dir():
-            print(f"  {entry.name}/  ({len(list(entry.iterdir()))} files)")
+            n = sum(1 for _ in entry.iterdir())
+            print(f"  {entry.name}/  ({n} files, {n // 6} tasks)")
+
+    ckpt_dir = REPO_ROOT / "checkpoints"
+    if ckpt_dir.is_dir():
+        print(f"\nCheckpoints are in {ckpt_dir}")
+        for entry in sorted(ckpt_dir.iterdir()):
+            if entry.is_dir():
+                print(f"  {entry.name}/")
+        print(f"\nNext: export METATOPIA_RUNS={ckpt_dir}")
     return 0
 
 

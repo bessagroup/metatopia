@@ -54,10 +54,12 @@ The task datasets and meta-learned model checkpoints are archived on Zenodo unde
 
 Download and unpack everything with:
 ```
-pip install zenodo_get
+pip install "metatopia[data]"
 python data/download_data.py
 ```
-This places the task datasets in `data/to/` and the model checkpoints in `checkpoints/`. Extraction requires the `7z` command line tool (`apt install p7zip-full` or `brew install p7zip`).
+This downloads 1.3 GB and places the task datasets in `data/to/` and the model checkpoints in `checkpoints/`. See [`data/to/README.md`](data/to/README.md) for the dataset inventory and task file format.
+
+Extraction falls back to the pure-Python `py7zr`, which needs no system packages but is slow (roughly 40 minutes for the full record, most of it unpacking the 180,000 files of `train/`). Installing the `7z` command line tool first (`apt install p7zip-full`, `brew install p7zip`) makes this dramatically faster, and the script will use it automatically when present.
 
 # Quickstart
 With the datasets and checkpoints downloaded, evaluate the meta-learned initialization against a randomly initialized baseline on a handful of tasks:
@@ -90,6 +92,8 @@ python meta_test.py dataset=test_id     # in-distribution
 python meta_test.py dataset=test_ood    # out-of-distribution
 python meta_test.py dataset=test_cr     # cross-resolution
 ```
+
+The appendix additionally reports a cross-aspect (`test_ar`) and a compound-shift (`test_cr_ood`) dataset. These are not distributed on Zenodo and must be regenerated first — see [`data/to/README.md`](data/to/README.md).
 
 Meta-training from scratch (`meta_train.py`) uses 30,000 tasks over 6000 outer steps and requires substantial GPU time; the published checkpoints let you skip it.
 

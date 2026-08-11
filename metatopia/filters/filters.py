@@ -56,7 +56,6 @@ def hoyer_volume_enforcing_filter(
     design: jax.Array,
     target_vf: float,
 ) -> jax.Array:
-    
     def logit(p):
         p = jnp.clip(p, 0, 1)
         return jnp.log(p) - jnp.log(1.0 - p)
@@ -89,6 +88,12 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
+    # NOTE: these tolerances are on the logit shift ``b``, not on the resulting
+    # volume fraction. Combined with the widened bounds above they admit a
+    # volume fraction error of order 1e-4. Tightening them to 1e-9 reduces that
+    # error to ~1e-10 for roughly 20 extra bisection steps (max_steps is 750),
+    # but changes results relative to those reported in the paper, so the
+    # published setting is kept here deliberately.
     bisection = optx.Bisection(atol=1e-3, rtol=1e-3)
 
     b = optx.root_find(

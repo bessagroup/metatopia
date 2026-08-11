@@ -27,6 +27,7 @@ from metatopia.filters import cone_filter, hoyer_volume_enforcing_filter
 from metatopia.models import Siren
 from metatopia.utils import get_grid_coords
 
+
 jax.config.update("jax_enable_x64", True)
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -273,12 +274,29 @@ def main():
     # ── Print summary table ──────────────────────────────────────────────
     print()
     print("=" * 75)
-    header = f"| {'Method':<12}| {'Mesh':<10}| {'Task':<18}| {'Mean (ms)':>10} | {'Std (ms)':>10} |"
-    separator = "|" + "-" * 13 + "|" + "-" * 11 + "|" + "-" * 19 + "|" + "-" * 12 + "|" + "-" * 12 + "|"
+    header = (
+        f"| {'Method':<12}| {'Mesh':<10}| {'Task':<18}| "
+        f"{'Mean (ms)':>10} | {'Std (ms)':>10} |"
+    )
+    separator = (
+        "|"
+        + "-" * 13
+        + "|"
+        + "-" * 11
+        + "|"
+        + "-" * 19
+        + "|"
+        + "-" * 12
+        + "|"
+        + "-" * 12
+        + "|"
+    )
     print(header)
     print(separator)
     for r in results:
-        std_str = f"{r['std_ms']:>10.2f}" if not np.isnan(r["std_ms"]) else f"{'N/A':>10}"
+        std_str = (
+            f"{r['std_ms']:>10.2f}" if not np.isnan(r["std_ms"]) else f"{'N/A':>10}"
+        )
         print(
             f"| {r['method']:<12}| {r['mesh']:<10}| {r['task']:<18}| "
             f"{r['mean_ms']:>10.2f} | {std_str} |"

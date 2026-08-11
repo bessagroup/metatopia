@@ -84,7 +84,9 @@ def select_random_tasks(tasks, n_tasks=3, min_volume=0.3, seed=42):
 
     # Randomly select n_tasks
     rng = np.random.RandomState(seed)
-    indices = rng.choice(len(valid_tasks), size=min(n_tasks, len(valid_tasks)), replace=False)
+    indices = rng.choice(
+        len(valid_tasks), size=min(n_tasks, len(valid_tasks)), replace=False
+    )
     selected = [valid_tasks[i] for i in indices]
 
     # Log selected tasks
@@ -167,7 +169,9 @@ def main():
     # Load all tasks and select random ones
     mtp.logger.info(f"Loading tasks from {DATASET_NAME}...")
     all_tasks = load_all_tasks(DATASET_NAME)
-    selected_tasks = select_random_tasks(all_tasks, args.n_tasks, args.min_volume, args.seed)
+    selected_tasks = select_random_tasks(
+        all_tasks, args.n_tasks, args.min_volume, args.seed
+    )
 
     # Setup meta-learned model
     mtp.logger.info("Loading meta-learned model...")
@@ -212,7 +216,9 @@ def main():
         vf = float(task["target_vf"])
 
         mtp.logger.info(f"\n{'='*60}")
-        mtp.logger.info(f"Task {i+1}/{len(selected_tasks)}: ID={task_id}, volume={vf:.3f}")
+        mtp.logger.info(
+            f"Task {i+1}/{len(selected_tasks)}: ID={task_id}, volume={vf:.3f}"
+        )
         mtp.logger.info(f"{'='*60}")
 
         # Optimize (start from same initial parameters for all tasks)

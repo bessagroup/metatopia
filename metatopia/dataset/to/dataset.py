@@ -1,10 +1,26 @@
 from pathlib import Path
 
-from nvidia.dali import fn
-from nvidia.dali.plugin.jax import data_iterator
+
+_DALI_MISSING_MSG = (
+    "NVIDIA DALI is required for the topology optimization data pipeline. "
+    "Install it with:\n\n"
+    "    pip install --extra-index-url https://pypi.nvidia.com "
+    "--upgrade nvidia-dali-cuda120\n\n"
+    "(assumes CUDA 12.x; see https://docs.nvidia.com/deeplearning/dali/ "
+    "for other builds)"
+)
 
 
 def get_iterator_fn(path: Path, seed: int):
+    # DALI is an optional dependency: it is only needed to iterate over the
+    # generated TO task datasets, so it is imported lazily to keep
+    # ``import metatopia`` working on installs without it.
+    try:
+        from nvidia.dali import fn
+        from nvidia.dali.plugin.jax import data_iterator
+    except ImportError as exc:  # pragma: no cover - depends on environment
+        raise ImportError(_DALI_MISSING_MSG) from exc
+
     # Convert input path to absolute path relative to cwd
     common_kwd = {
         "file_root": path,

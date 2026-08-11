@@ -19,10 +19,16 @@ if pkg_dir.exists():
 
 # -- Project information -----------------------------------------------------
 project = "metatopia"
-copyright = "2025, Igor Kuszczak"
+copyright = "2026, Bessa Research Group"
 author = "Igor Kuszczak"
-version = "0.0.2"
-release = "0.0.2"
+
+# Single source of truth: read the version from the package itself so the
+# docs cannot drift from VERSION / metatopia.__version__.
+from metatopia.__version__ import __version__ as _version  # noqa: E402
+
+
+version = _version
+release = _version
 
 # -- General configuration ---------------------------------------------------
 extensions = [

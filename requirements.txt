@@ -1,8 +1,18 @@
-lineax==0.0.7
-equinox==0.11.10
-optimistix==0.0.9
-optax==0.2.4
-numpy==2.2.0
+# Runtime dependencies.
+#
+# The JAX ecosystem (equinox, lineax, optimistix, optax) tracks JAX closely and
+# introduces breaking changes frequently, so these are pinned exactly to the
+# versions the library is tested and published against. Do not loosen them
+# without re-running the test suite.
+#
+# NOTE: JAX itself is not listed here because the correct wheel depends on the
+# target accelerator. Install it separately, or use the pinned extras declared
+# in setup.cfg: pip install "metatopia[cuda12]" / "metatopia[cpu]".
+equinox==0.13.4
+lineax==0.1.0
+optimistix==0.0.11
+optax==0.2.6
+numpy==2.4.2
 
 matplotlib
 seaborn

@@ -5,6 +5,7 @@ from functools import partial
 from os.path import join
 from pathlib import Path
 
+
 # Suppress massive JAX/XLA error tracebacks — failed batches are caught and
 # logged as one-line warnings by our own code.
 logging.getLogger("jax._src.callback").setLevel(logging.CRITICAL)
@@ -26,7 +27,7 @@ from common import (
 )
 from hydra.utils import instantiate
 from metatopia.dataset import get_next
-from metatopia.dataset.to import get_iterator_fn, to_single_task_iterator_fn
+from metatopia.dataset.to import get_iterator_fn
 from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
@@ -287,7 +288,7 @@ def main(cfg_test: DictConfig) -> None:
         meta_learner.inner_opt,
         loss_fn,
         thresholded_loss_fn,
-        save_path=cfg_test.model_path,
+        save_path=cfg_test.results_root,
         dataset_name=cfg_test.dataset.name,
         model_name="meta",
         **cfg_test.meta_test,
@@ -322,7 +323,7 @@ def main(cfg_test: DictConfig) -> None:
                 inner_opt_std,
                 loss_fn,
                 thresholded_loss_fn,
-                save_path=cfg_test.std_model.path,
+                save_path=cfg_test.results_root,
                 dataset_name=cfg_test.dataset.name,
                 model_name=f"std_{i}",
                 **cfg_test.meta_test,

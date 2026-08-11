@@ -30,6 +30,7 @@ from metatopia.solver import setup_solver_cvxopt
 from metatopia.utils import get_grid_coords
 from omegaconf import OmegaConf
 
+
 jax.config.update("jax_enable_x64", True)
 
 # Matplotlib styling to match plot_utils.py
@@ -124,7 +125,8 @@ def compute_1d_landscape(
     n_points=1_000,
 ):
     """
-    Evaluate loss along the line: theta(alpha) = theta_init + alpha * (theta_final - theta_init)
+    Evaluate loss along the line:
+        theta(alpha) = theta_init + alpha * (theta_final - theta_init)
     Uses jax.tree.map for direct pytree interpolation without flattening.
     """
     # Compute direction in pytree space

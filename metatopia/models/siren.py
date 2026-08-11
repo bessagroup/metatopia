@@ -89,7 +89,7 @@ def init_siren_weights(
 class SineLayer(eqx.Module):
     """
     Linear layer followed by a sine activation with frequency modulation
-    omega_0. Basic building block of SIREN networks [1].
+    omega_0. Basic building block of SIREN networks [sitzmann2020]_.
 
     Parameters
     ----------
@@ -109,8 +109,8 @@ class SineLayer(eqx.Module):
 
     References
     ----------
-    .. [1] Sitzmann et al. (2020) "Implicit Neural Representations with
-           Periodic Activation Functions"
+    .. [sitzmann2020] Sitzmann et al. (2020) "Implicit Neural Representations
+           with Periodic Activation Functions"
     """
 
     omega_0: float
@@ -145,17 +145,13 @@ class SineLayer(eqx.Module):
 ###############################################################################
 class FiLM(eqx.Module):
     """
-    Feature-wise Linear Modulation layer proposed in [1]. Performs
+    Feature-wise Linear Modulation layer proposed in [perez2017]_. Performs
     affine transformation on input features.
-
-
 
     References
     ----------
-    [1] "FiLM: Visual Reasoning with a General Conditioning Layer"
-    Perez et al. (2017).
-    https://arxiv.org/abs/1709.07871
-
+    .. [perez2017] Perez et al. (2017) "FiLM: Visual Reasoning with a General
+           Conditioning Layer" https://arxiv.org/abs/1709.07871
     """
 
     scale: jax.Array | float

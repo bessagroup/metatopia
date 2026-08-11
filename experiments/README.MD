@@ -1,2 +1,18 @@
 # Experiments
-This folder contains four experiments, each using Hydra configurations for parameter management. The `neural_topology_optimizatoin` script implements neural network-based topology optimization, while `sine_regression` serves as a proof-of-concept implementation of meta-learning for sine function regression. These two experiments are also extensively covered in package's tutorials. The remaining experiments create random topology optimization tasks for meta-learning (`generate_datasets`), and finally combine the meta-learning approach with neural topology optimization to find reparameterization that can quickly adapt to new topology optimization tasks.
+
+This folder contains four experiments, each using [Hydra](https://hydra.cc/)
+configurations for parameter management.
+
+| Folder | Description |
+|---|---|
+| `neural_to` | Neural network-based topology optimization for a single task. |
+| `sine_regression` | Proof-of-concept meta-learning on sine function regression. |
+| `generate_datasets` | Generation of pseudorandom topology optimization tasks. |
+| `meta_neural_to` | Meta-learning combined with neural topology optimization — the method described in the paper. |
+
+`neural_to` and `sine_regression` are also covered in the package tutorials.
+
+`meta_neural_to` is the entry point for reproducing the published results. It
+reads checkpoints from `$METATOPIA_RUNS` and writes results to
+`$METATOPIA_RESULTS` (default `./results`). See the repository README for
+download and reproduction instructions.

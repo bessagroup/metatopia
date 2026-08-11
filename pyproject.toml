@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [tool.ruff]
 extend-include = ["*.ipynb"]
 src = []
+target-version = "py311"
 
 [tool.ruff.lint]
 fixable = ["I001", "F401"]

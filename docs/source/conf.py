@@ -44,8 +44,6 @@ extensions = [
 # -- Options for HTML output -------------------------------------------------
 html_theme = "sphinx_book_theme"
 html_static_path = ["_static"]
-html_css_files = ["style.css"]
-html_js_files = ["theme-switch.js"]
 
 # Logo configuration
 html_logo = "_static/metatopia_logo.svg"
@@ -73,4 +71,4 @@ autodoc_default_options = {
 }
 
 myst_enable_extensions = ["amsmath", "dollarmath"]
-jupyter_execute_notebooks = "off"
+nb_execution_mode = "off"

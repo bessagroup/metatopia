@@ -46,12 +46,16 @@ Zenodo:
 - `test_cr_ood/` — compound-shift: out-of-distribution boundary conditions at
   the cross-resolution discretization.
 
-The directories here contain only their generation metadata (`conf.yaml`,
-`resampled_ids.json`), not task data, so evaluation against them will fail with
-a "No files found" error until they are regenerated:
+Their TO property files (`test_ar.yaml`, `test_cr_ood.yaml`) and Hydra dataset
+configs are kept in the repository, but the task data itself is not, so
+evaluating against them fails with a "No files found" error until they are
+regenerated:
 
 ```bash
 cd experiments/generate_datasets
 python generate_dataset.py --config-name gen_ar
 python generate_dataset.py --config-name gen_cr_ood
 ```
+
+This writes `data/to/test_ar/` and `data/to/test_cr_ood/`, after which they can
+be passed to `meta_test.py` like any other dataset.

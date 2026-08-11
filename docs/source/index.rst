@@ -25,5 +25,7 @@ Metatopia
    api/dataset
 
    api/solver
-   
+
+   api/filters
+
    api/utils

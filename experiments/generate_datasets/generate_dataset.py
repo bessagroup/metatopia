@@ -72,8 +72,8 @@ def process_files(directory, remove_npz=False):
 @hydra.main(version_base=None, config_path="conf", config_name="conf")
 def main(cfg: DictConfig):
     current_file = Path(__file__).resolve()
-    project_root = current_file.parents[4]
-    data_path = project_root / "data" / cfg.name
+    project_root = current_file.parents[2]
+    data_path = project_root / "data" / cfg.data_subdir / cfg.name
     data_path.mkdir(parents=True, exist_ok=True)
 
     solver = mtp.solver.setup_solver_cvxopt_elementwise(
@@ -113,7 +113,12 @@ def main(cfg: DictConfig):
         ref_design = jnp.ones(domain_shape) * problem["target_vf"]
         init_compliance, init_ce = solver(ref_design, problem)
 
-        if init_compliance > 0.0 and not (init_ce <= 0.0).any():
+        if (
+            init_compliance > 0.0
+            and not (init_ce <= 0.0).any()
+            and not np.any(np.isnan(init_ce))
+            and np.ptp(init_ce) > 0.0
+        ):
             problem["reference_compliance"] = init_compliance
             problem["strain_energy"] = process_strain_energy(init_ce)
             data = problem

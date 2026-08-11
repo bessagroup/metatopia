@@ -1,4 +1,5 @@
 name: gen_test
+data_subdir: to_new
 # Domain parameters
 Nx: 256
 Ny: 256

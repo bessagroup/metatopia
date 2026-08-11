@@ -1,7 +1,15 @@
+import logging
+import os
 import time
 from functools import partial
 from os.path import join
 from pathlib import Path
+
+
+# Suppress massive JAX/XLA error tracebacks — failed batches are caught and
+# logged as one-line warnings by our own code.
+logging.getLogger("jax._src.callback").setLevel(logging.CRITICAL)
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 import equinox as eqx
 import hydra
@@ -19,7 +27,7 @@ from common import (
 )
 from hydra.utils import instantiate
 from metatopia.dataset import get_next
-from metatopia.dataset.to import get_iterator_fn, to_single_task_iterator_fn
+from metatopia.dataset.to import get_iterator_fn
 from metatopia.learners import get_filters
 
 # import metatopia.learners as mtpl
@@ -34,8 +42,13 @@ from omegaconf import DictConfig, OmegaConf
 jax.config.update("jax_enable_x64", True)
 
 
-def save_batch_data(save_dir, adaptation_results, first_batch=False):
-    """Save a single batch of results."""
+def save_batch_data(save_dir, adaptation_results, append=False):
+    """Save a single batch of results.
+
+    If append=False (or metrics.csv does not exist), writes a fresh file with
+    header. Otherwise appends without header so resumed runs do not clobber
+    earlier batches.
+    """
     save_dir = Path(save_dir)
 
     # Create directories
@@ -59,10 +72,10 @@ def save_batch_data(save_dir, adaptation_results, first_batch=False):
     # Save or append metrics
     metrics_file = save_dir / "metrics.csv"
 
-    if first_batch:
-        metrics_df.to_csv(metrics_file, index=False)
-    else:
+    if append and metrics_file.exists():
         metrics_df.to_csv(metrics_file, mode="a", header=False, index=False)
+    else:
+        metrics_df.to_csv(metrics_file, index=False)
 
     for i, (design, id) in enumerate(
         zip(adaptation_results.outer_metrics["design"], adaptation_results.id)
@@ -102,37 +115,84 @@ def run_meta_testing(
 
     save_dir = Path(save_path) / dataset_name / model_name / f"{steps}_steps"
     save_dir.mkdir(parents=True, exist_ok=True)
+    metrics_file = save_dir / "metrics.csv"
 
     sample_size = sample_size or len(meta_test_iterator) * batch_size
     params, static = eqx.partition(model, inner_filter)
 
-    samples_processed = 0
+    # Resume: dedupe against IDs already present in metrics.csv. Iterator order
+    # is deterministic for a given seed, so re-fetched batches will overlap with
+    # what's already done; we filter those out per batch.
+    processed_ids = set()
+    if metrics_file.exists():
+        try:
+            existing_df = pd.read_csv(metrics_file)
+            processed_ids = set(int(i) for i in existing_df["id"].tolist())
+            mtp.logger.info(
+                f"Resuming {save_dir}: {len(processed_ids)} samples already done."
+            )
+        except (pd.errors.EmptyDataError, KeyError):
+            processed_ids = set()
+
+    samples_processed = len(processed_ids)
+    if samples_processed >= sample_size:
+        mtp.logger.info(
+            f"Target sample_size={sample_size} already reached "
+            f"({samples_processed} done); skipping."
+        )
+        return save_dir
+
     total_batches = (sample_size + batch_size - 1) // batch_size  # ceiling division
     current_batch = 0
 
     while samples_processed < sample_size:
         batch = get_next(meta_test_iterator)
         current_batch += 1
+
+        # Drop samples whose IDs are already in metrics.csv.
+        batch_ids = np.asarray(batch["id"]).astype(int).reshape(-1).tolist()
+        keep_mask = np.array([i not in processed_ids for i in batch_ids])
+
+        # Cap to remaining quota.
         remaining = sample_size - samples_processed
+        if keep_mask.sum() > remaining:
+            cumsum = np.cumsum(keep_mask)
+            keep_mask = keep_mask & (cumsum <= remaining)
 
-        if remaining < batch_size:
-            batch = jt.map(lambda x: x[:remaining], batch)
+        if not keep_mask.any():
+            continue  # entire batch already processed
 
-        adaptation_results = adapt_until_convergence(
-            params,
-            static,
-            batch,
-            loss_fn,
-            thresholded_loss_fn,
-            inner_opt,
-            steps=steps,
-            min_steps=min_steps,
-            tol=tol,
-        )
+        if not keep_mask.all():
+            batch = jt.map(lambda x, m=keep_mask: x[m], batch)
 
-        # Save batch results to HDF5
-        save_batch_data(save_dir, adaptation_results, current_batch == 1)
-        samples_processed += min(remaining, batch_size)
+        try:
+            adaptation_results = adapt_until_convergence(
+                params,
+                static,
+                batch,
+                loss_fn,
+                thresholded_loss_fn,
+                inner_opt,
+                steps=steps,
+                min_steps=min_steps,
+                tol=tol,
+            )
+        except Exception as e:
+            skipped_ids = np.asarray(batch["id"]).astype(int).reshape(-1).tolist()
+            mtp.logger.warning(
+                f"Batch {current_batch} failed ({type(e).__name__}), "
+                f"skipping IDs {skipped_ids}."
+            )
+            processed_ids.update(skipped_ids)
+            samples_processed = len(processed_ids)
+            continue
+
+        # Append (or create) — save_batch_data handles both cases.
+        save_batch_data(save_dir, adaptation_results, append=True)
+
+        new_ids = np.asarray(adaptation_results.id).astype(int).reshape(-1).tolist()
+        processed_ids.update(new_ids)
+        samples_processed = len(processed_ids)
 
         # Log every batch
         progress_percentage = (samples_processed / sample_size) * 100
@@ -186,14 +246,14 @@ def main(cfg_test: DictConfig) -> None:
         solver,
         coords,
         design_parameterisation,
-        condition_on_strain_energy=False,  # temporary
+        condition_on_strain_energy=True,  # temporary
     )
     loss_fn = _get_loss_fn(kind="standard")
     thresholded_loss_fn = _get_loss_fn(kind="thresholded")
 
-    inner_filter, outer_filter = get_filters(
-        name=cfg_train.filter_name, model=base_model
-    )
+    # At test time we always adapt all parameters, regardless of the filter
+    # used during meta-training (e.g. FiLM-only).
+    inner_filter, outer_filter = get_filters(name="default", model=base_model)
 
     # Load the meta_learner
     meta_learner_partial = instantiate(cfg_train.meta_learner)
@@ -210,20 +270,10 @@ def main(cfg_test: DictConfig) -> None:
 
     current_file = Path(__file__).resolve()
 
-    if cfg_train.single_task:
-        meta_test_iterator_fn = partial(
-            to_single_task_iterator_fn,
-            domain_shape=domain_shape,
-            target_vf=0.3,
-            name="mbb_beam",
-        )
-
-        mtp.logger.warning("Single task testing is enabled.")
-    else:
-        meta_test_iterator_fn = get_iterator_fn(
-            path=current_file.parent / test_path,
-            seed=cfg_test.dataset.seed,
-        )
+    meta_test_iterator_fn = get_iterator_fn(
+        path=current_file.parent / test_path,
+        seed=cfg_test.dataset.seed,
+    )
 
     mtp.logger.info(
         f"Testing the meta-learned model with {cfg_test.meta_test.steps} "
@@ -238,7 +288,7 @@ def main(cfg_test: DictConfig) -> None:
         meta_learner.inner_opt,
         loss_fn,
         thresholded_loss_fn,
-        save_path=cfg_test.model_path,
+        save_path=cfg_test.results_root,
         dataset_name=cfg_test.dataset.name,
         model_name="meta",
         **cfg_test.meta_test,
@@ -263,9 +313,7 @@ def main(cfg_test: DictConfig) -> None:
             mtp.logger.info(
                 f"Testing randomly initialized base model {i + 1}/{n_inits}."
             )
-            inner_filter_std, _ = get_filters(
-                name=cfg_std.filter_name, model=base_model
-            )
+            inner_filter_std, _ = get_filters(name="default", model=base_model)
             inner_opt_std = instantiate(cfg_std.meta_learner.inner_opt)
 
             std_save_dir = run_meta_testing(
@@ -275,7 +323,7 @@ def main(cfg_test: DictConfig) -> None:
                 inner_opt_std,
                 loss_fn,
                 thresholded_loss_fn,
-                save_path=cfg_test.std_model.path,
+                save_path=cfg_test.results_root,
                 dataset_name=cfg_test.dataset.name,
                 model_name=f"std_{i}",
                 **cfg_test.meta_test,

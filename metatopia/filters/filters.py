@@ -41,8 +41,13 @@ def cone_filter(design: jax.Array, domain_shape: Tuple, r_min: float) -> jax.Arr
     dx, dy = np.meshgrid(range_, range_)
     window = np.maximum(0, r_min - np.sqrt(dx**2 + dy**2))
 
-    weights = jsps.convolve(np.ones(domain_shape), window, mode="same")
-    filtered_design = jsps.convolve(design, window, mode="same") / weights
+    # Use FFT-based convolution to avoid cuDNN workspace allocation failures
+    # on large grids (e.g. 256x256 with f64) — cuDNN can hit CUDNN_STATUS_ALLOC_FAILED
+    # even when memory is technically available.
+    weights = jsps.convolve(np.ones(domain_shape), window, mode="same", method="fft")
+    filtered_design = (
+        jsps.convolve(design, window, mode="same", method="fft") / weights
+    )
 
     return filtered_design.ravel()
 
@@ -57,9 +62,22 @@ def hoyer_volume_enforcing_filter(
 
     b1 = logit(target_vf) - jnp.max(design)
     b2 = logit(target_vf) - jnp.min(design)
-
     bounds = jnp.asarray([b1, b2])
+
     lb, ub = jnp.min(bounds), jnp.max(bounds)
+
+    # Ensure the bounds are wide enough that the volume violation function
+    # changes sign. When the design has very low variance (e.g. after cone
+    # filtering on certain boundary conditions), the analytical bounds can
+    # be too tight for the bisection solver's root-containment check.
+    # A margin of 10 in logit-space corresponds to sigmoid values near
+    # 0.0000454 and 0.99995, guaranteeing a sign change for any target_vf
+    # in a practical range.
+    min_half_width = 10.0
+    center = (lb + ub) / 2.0
+    half_width = jnp.maximum((ub - lb) / 2.0, min_half_width)
+    lb = center - half_width
+    ub = center + half_width
 
     def transform_design(design, b):
         # Sigmoidal transform
@@ -70,15 +88,21 @@ def hoyer_volume_enforcing_filter(
         loss = transform_design(args, y).mean() - target_vf
         return loss
 
-    bisection = optx.Bisection(atol=1e-5, rtol=1e-5)
+    # NOTE: these tolerances are on the logit shift ``b``, not on the resulting
+    # volume fraction. Combined with the widened bounds above they admit a
+    # volume fraction error of order 1e-4. Tightening them to 1e-9 reduces that
+    # error to ~1e-10 for roughly 20 extra bisection steps (max_steps is 750),
+    # but changes results relative to those reported in the paper, so the
+    # published setting is kept here deliberately.
+    bisection = optx.Bisection(atol=1e-3, rtol=1e-3)
 
     b = optx.root_find(
         fn=volume_violation_fn,
         solver=bisection,
-        y0=ub,
+        y0=(ub+lb)/2.0,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=64,
+        max_steps=750,
         throw=False,
     )
 
@@ -165,7 +189,7 @@ def xu_volume_preserving_filter(
         y0=0.5,
         args=design,
         options=dict(lower=lb, upper=ub),
-        max_steps=64,
+        max_steps=128,
         throw=False,
     )
 

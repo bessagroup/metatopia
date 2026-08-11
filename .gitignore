@@ -172,6 +172,9 @@ multiruns/
 outputs/
 multirun/
 saved_runs/
+results/
+checkpoints/
+data/to_zenodo/
 
 #
 *.pdf
@@ -190,3 +193,4 @@ saved_runs/
 
 # Equinox saved PyTrees
 *.eqx
+zenodo_upload/

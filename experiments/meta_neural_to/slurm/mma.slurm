@@ -11,7 +11,7 @@
 
 # Number of nodes
 #SBATCH --nodes=1
-#SBATCH --nodelist=gnode03
+#SBATCH --nodelist=gnode04
 
 # Output file
 #SBATCH --output=logs/mma-%j.out
@@ -20,7 +20,7 @@
 mkdir -p logs
 
 # Activate the conda environment
-conda activate jax
+conda activate metatopia_env
 
 # Local path of folder scratch
 SCRATCHDIR=$HOME/scratch

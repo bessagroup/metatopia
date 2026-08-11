@@ -305,7 +305,7 @@ def plot_design(
         zorder=0,
         cmap=cmap,
         edgecolors="None",
-        rasterized=False,
+        rasterized=True,
     )
 
     ax.invert_yaxis()

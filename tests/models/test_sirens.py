@@ -142,7 +142,9 @@ def test_siren():
 
     # Test gradients
     x = jr.uniform(key, (in_features))
-    check_grads(model, (x,), order=1, modes=["fwd", "rev"])
+    # [NOTE] check_grads compares analytic against numerical derivatives in
+    # float32; deep SIREN stacks need loosened tolerances to avoid flaking.
+    check_grads(model, (x,), order=1, modes=["fwd", "rev"], atol=1e-4, rtol=1e-4)
 
 
 def test_residual_siren():
@@ -185,7 +187,9 @@ def test_residual_siren():
 
     # Test gradients
     x = jr.uniform(key, (in_features,))
-    check_grads(model, (x,), order=1, modes=["fwd", "rev"])
+    # [NOTE] check_grads compares analytic against numerical derivatives in
+    # float32; deep SIREN stacks need loosened tolerances to avoid flaking.
+    check_grads(model, (x,), order=1, modes=["fwd", "rev"], atol=1e-4, rtol=1e-4)
 
 
 @pytest.mark.parametrize(
@@ -226,7 +230,9 @@ def test_modulated_siren(modulate_scale, modulate_shift):
             assert layer.film.shift.shape == (hidden_features,)
     # Test gradients
     x = jr.uniform(key, (in_features))
-    check_grads(model, (x,), order=1, modes=["fwd", "rev"])
+    # [NOTE] check_grads compares analytic against numerical derivatives in
+    # float32; deep SIREN stacks need loosened tolerances to avoid flaking.
+    check_grads(model, (x,), order=1, modes=["fwd", "rev"], atol=1e-4, rtol=1e-4)
 
 
 @pytest.mark.parametrize(

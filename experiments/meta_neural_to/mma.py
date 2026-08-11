@@ -16,7 +16,7 @@ from omegaconf import OmegaConf
 jax.config.update("jax_enable_x64", True)
 
 ########################################################################
-use_learned_init = True
+use_learned_init = False
 ########################################################################
 
 
@@ -29,7 +29,7 @@ def save_batch_data(
     loss_t,
     losses,
     steps,
-    first_batch=False,
+    append=False,
 ):
     """Save results in a consistent format with meta-testing script."""
     save_dir = Path(save_dir)
@@ -55,10 +55,10 @@ def save_batch_data(
     # Save or append metrics
     metrics_file = save_dir / "metrics.csv"
 
-    if first_batch:
-        metrics_df.to_csv(metrics_file, index=False)
-    else:
+    if append and metrics_file.exists():
         metrics_df.to_csv(metrics_file, mode="a", header=False, index=False)
+    else:
+        metrics_df.to_csv(metrics_file, index=False)
 
     id = problem["id"].item()
 
@@ -137,7 +137,28 @@ def main(cfg):
     iterator = test_iterator_fn(batch_size=1)
     solver = mtp.solver.setup_solver_cvxopt(**dataset_cfg)
 
-    mtp.logger.info("Running MMA on test problems")
+    # Resume support: skip IDs already present in metrics.csv.
+    metrics_file = save_dir / "metrics.csv"
+    processed_ids = set()
+    if metrics_file.exists():
+        try:
+            existing_df = pd.read_csv(metrics_file)
+            processed_ids = set(int(i) for i in existing_df["id"].tolist())
+            mtp.logger.info(
+                f"Resuming {save_dir}: {len(processed_ids)} samples already done."
+            )
+        except (pd.errors.EmptyDataError, KeyError):
+            processed_ids = set()
+
+    sample_size = cfg.meta_test.sample_size or len(iterator)
+    if len(processed_ids) >= sample_size:
+        mtp.logger.info(
+            f"Target sample_size={sample_size} already reached "
+            f"({len(processed_ids)} done); skipping."
+        )
+        return
+
+    mtp.logger.info(f"Running MMA on test problems (target {sample_size}).")
 
     # Get initial design
     def get_initial_design(problem):
@@ -149,65 +170,78 @@ def main(cfg):
         return x0.astype(np.float64)
 
     for i, problem in enumerate(iterator):
-        # Get a random problem id between 30k and 31k
+        if len(processed_ids) >= sample_size:
+            break
+
+        problem_id = int(np.asarray(problem["id"]).reshape(-1)[0])
+        if problem_id in processed_ids:
+            continue
+
         if (i + 1) % 100 == 0:
             mtp.logger.info(f"Solving problem {i + 1}/{len(iterator)}")
 
-        design_parameterisation, objective, constraint = create_optimization_functions(
-            problem
-        )
+        try:
+            design_parameterisation, objective, constraint = (
+                create_optimization_functions(problem)
+            )
 
-        # Pick a single problem to remove the batch dimension
-        problem = jax.tree.map(lambda x: x[0], problem)
+            # Pick a single problem to remove the batch dimension
+            problem = jax.tree.map(lambda x: x[0], problem)
 
-        compliances = []
-        objective = wrap_jax_func(objective, compliances)
-        constraint = wrap_jax_func(constraint)
+            compliances = []
+            objective = wrap_jax_func(objective, compliances)
+            constraint = wrap_jax_func(constraint)
 
-        # Default initial guess
-        x0 = get_initial_design(problem)
+            # Default initial guess
+            x0 = get_initial_design(problem)
 
-        opt = nlopt.opt(nlopt.LD_MMA, x0.size)
-        opt.set_lower_bounds(0.0)
-        opt.set_upper_bounds(1.0)
+            opt = nlopt.opt(nlopt.LD_MMA, x0.size)
+            opt.set_lower_bounds(0.0)
+            opt.set_upper_bounds(1.0)
 
-        tol = cfg.meta_test.tol
-        opt.set_ftol_abs(tol)
-        opt.set_ftol_rel(tol)
+            tol = cfg.meta_test.tol
+            opt.set_ftol_abs(tol)
+            opt.set_ftol_rel(tol)
 
-        opt.set_min_objective(objective)
-        opt.add_inequality_constraint(constraint, 1e-8)
-        max_iterations = cfg.meta_test.steps
-        opt.set_maxeval(max_iterations + 1)
+            opt.set_min_objective(objective)
+            opt.add_inequality_constraint(constraint, 1e-8)
+            max_iterations = cfg.meta_test.steps
+            opt.set_maxeval(max_iterations + 1)
 
-        # Optimise the design
-        x = opt.optimize(x0)
+            # Optimise the design
+            x = opt.optimize(x0)
 
-        # Thresholding
-        rho = design_parameterisation(x)
-        rho_t = threshold_design(rho, problem)
+            # Thresholding
+            rho = design_parameterisation(x)
+            rho_t = threshold_design(rho, problem)
 
-        def design_compliance_and_loss(rho, problem):
-            # Scale the compliance accordingly
-            compliance = solver(rho, problem)
-            loss = compliance / problem["reference_compliance"]
-            return compliance, loss
+            def design_compliance_and_loss(rho, problem):
+                # Scale the compliance accordingly
+                compliance = solver(rho, problem)
+                loss = compliance / problem["reference_compliance"]
+                return compliance, loss
 
-        compliance, loss = design_compliance_and_loss(rho, problem)
-        compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
-        losses = np.array(compliances) / problem["reference_compliance"]
+            compliance, loss = design_compliance_and_loss(rho, problem)
+            compliance_t, loss_t = design_compliance_and_loss(rho_t, problem)
+            losses = np.array(compliances) / problem["reference_compliance"]
 
-        save_batch_data(
-            save_dir,
-            problem,
-            rho,
-            compliance,
-            loss,
-            loss_t,
-            losses,
-            steps=opt.get_numevals() - 1,
-            first_batch=i == 0,
-        )
+            save_batch_data(
+                save_dir,
+                problem,
+                rho,
+                compliance,
+                loss,
+                loss_t,
+                losses,
+                steps=opt.get_numevals() - 1,
+                append=True,
+            )
+        except Exception as e:
+            mtp.logger.warning(
+                f"Problem {problem_id} failed ({type(e).__name__}), skipping."
+            )
+
+        processed_ids.add(problem_id)
 
 
 if __name__ == "__main__":

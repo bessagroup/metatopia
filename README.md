@@ -113,7 +113,7 @@ To get started with `metatopia`, check out the tutorials section of the document
 Engineers learn from every design they create, building intuition that helps them quickly identify promising solutions for new problems. Topology optimization (TO) - a well-established computational method for designing structures with optimized performance - lacks this ability to learn from experience. Existing approaches treat design tasks in isolation, starting from a "blank canvas" design for each new problem and often requiring many computationally expensive iterations to converge, even when solving similar problems like optimizing structures with varying load conditions or material constraints. Metatopia bridges this gap by combining topology optimization with meta-learning techniques. Built on JAX's efficient automatic differentiation and acceleration capabilities, it enables optimization algorithms to learn general-purpose design strategies from collections of related problems, rapidly adapt to new design scenarios, and transfer knowledge between similar design tasks, thereby reducing computational overhead and accelerating the design process.
 
 # Citation
-If you use this software, please cite both the software and the accompanying paper. Machine-readable metadata is in [CITATION.cff](CITATION.cff).
+If you use this software, please cite the paper:
 
 ```bibtex
 @article{kuszczak2026metaneural,
@@ -123,15 +123,11 @@ If you use this software, please cite both the software and the accompanying pap
   year    = {2026},
   doi     = {10.1016/j.engappai.2026.115763}
 }
-
-@software{metatopia,
-  title     = {metatopia},
-  author    = {Kuszczak, Igor and Bessa, Miguel and Ku{\'s}, Gawe{\l} and Bosi, Federico},
-  version   = {1.0.0},
-  doi       = {10.5281/zenodo.15172933},
-  url       = {https://github.com/bessagroup/metatopia}
-}
 ```
+
+If you additionally need to reference a specific version of the datasets or model checkpoints, cite the Zenodo record [10.5281/zenodo.15172933](https://doi.org/10.5281/zenodo.15172933).
+
+Machine-readable metadata is in [CITATION.cff](CITATION.cff).
 
 # Authorship
 This package was created by [Igor Kuszczak](mailto:igor.kuszczak.18@ucl.ac.uk) and [Gaweł Kuś](mailto:gawel_kus@brown.edu).
